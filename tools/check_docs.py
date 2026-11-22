@@ -4,7 +4,8 @@ r"""Check the Markdown documentation: links, task files and the style rules that
 Run it from the repository before every commit that touches a Markdown file. It prints one line for
 each problem, as ``path:line: rule: message``.
 
-Links: each relative link resolves inside the repository, and each anchor exists in its target file.
+Links: each relative link resolves inside the repository, and each anchor exists in its target file,
+as a heading or as an HTML anchor tag such as ``<a id="d54"></a>``.
 
 Tasks: each file in ``tasks/open/`` has one line in the index of ``tasks/TODO.md``, no ID is both open
 and closed, the name of a task file is a task ID, and its title starts with that ID.
@@ -70,6 +71,8 @@ _SCHEME = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*:')
 _SENTENCE_END = re.compile(r'[.!?]["\')*_\]]*\s+')
 _SLASH = re.compile(r'(?<![\w/.:])[A-Za-z][\w-]*/[A-Za-z][\w-]*(?![\w/.])')
 _HEADING = re.compile(r'#+\s+(.*)')
+# An HTML anchor such as <a id="d54"></a> defines the anchor its id or name gives, unchanged.
+_HTML_ANCHOR = re.compile(r'''<a\s(?:[^>]*\s)?(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)')''', re.IGNORECASE)
 _HUNK = re.compile(r'@@ -\S+ \+(\d+)(?:,(\d+))? @@')
 
 
@@ -262,10 +265,16 @@ def classify(text: str) -> list[tuple[int, str, str]]:
 
 
 def anchors(text: str) -> set[str]:
-    """Return the anchors that the headings of a Markdown text define, as GitHub derives them."""
+    """Return the anchors that a Markdown text defines.
+
+    A heading defines the anchor that GitHub derives from its title. An HTML anchor tag, such as
+    ``<a id="d54"></a>``, defines its ``id`` or ``name`` as written. Neither counts in code.
+    """
     seen: Counter[str] = Counter()
-    result = set()
+    result: set[str] = set()
     for _, kind, line in classify(text):
+        if kind != 'skip':
+            result.update(match[1] or match[2] for match in _HTML_ANCHOR.finditer(_CODE.sub('', line)))
         match = _HEADING.match(line.lstrip()) if kind == 'quiet' else None
         if match:
             title = _LINK.sub(r'\1', match[1]).strip().lower()

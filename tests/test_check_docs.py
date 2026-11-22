@@ -240,6 +240,20 @@ def test_anchors_follow_the_derivation_of_the_host(repo, capsys):
     assert lines == ['README.md:7: link: docs/guide.md#not-a-heading names no heading in its target']
 
 
+
+def test_html_anchor_tags_define_anchors_outside_code(repo, capsys):
+    """An id or a name in an HTML anchor tag is an anchor as written, unless it is in code."""
+    repo.write('DESIGN.md', (
+        '# Design\n\n| <a id="d54"></a>D54 | A decision |\n|---|---|\n\n<A class="x" NAME=\'Old-Name\'></a>\n\n'
+        '`<a id="inline"></a>`\n\n```\n<a id="fenced"></a>\n```\n\n<abbr id="abbr">x</abbr> <a data-id="data">y</a>\n'
+    ))
+    links = ['d54', 'Old-Name', 'old-name', 'inline', 'fenced', 'abbr', 'data']
+    repo.write('README.md', '# Project\n\n' + ''.join(f'- [x](DESIGN.md#{link})\n' for link in links))
+    status, lines = repo.check(capsys)
+    assert status == 1
+    assert lines == [f'README.md:{number}: link: DESIGN.md#{link} names no heading in its target'
+                     for number, link in enumerate(links, start=3) if link not in ('d54', 'Old-Name')]
+
 @pytest.mark.parametrize(('line', 'rule'), [
     (LONG, 'sentence'),
     (ITEM_LONG, 'sentence'),
@@ -708,6 +722,14 @@ def test_a_heading_query_finds_only_links_to_that_heading(repo, capsys):
     repo.write('README.md', '# Project\n\n[a](guide.md)\n\n[b](guide.md#part)\n\n[c](guide.md#rest)\n')
     assert report(repo, capsys, 'guide.md#part') == (0, [
         'References to guide.md#part:', 'README.md:5', '', '1 reference found.'])
+
+
+def test_a_query_may_name_an_html_anchor(repo, capsys):
+    """A query for an anchor that an HTML anchor tag defines finds the links to it."""
+    repo.write('DESIGN.md', '# Design\n\n| <a id="d54"></a>D54 | A decision |\n|---|---|\n')
+    repo.write('README.md', '# Project\n\n[a](DESIGN.md#d54)\n')
+    assert report(repo, capsys, 'DESIGN.md#d54') == (0, [
+        'References to DESIGN.md#d54:', 'README.md:3', '', '1 reference found.'])
 
 
 def test_relative_and_encoded_links_name_the_same_target(repo, capsys):

@@ -48,7 +48,7 @@ A project configures the tools in one optional file, `agent-workflow.json`, at t
 
 Run `check_docs.py` from a repository.
 
-- It checks that each relative link and each heading anchor resolves inside the repository.
+- It checks that each relative link resolves inside the repository. Each anchor must be a heading or an HTML anchor tag, such as `<a id="d54"></a>`, in its target.
 - It checks the task files under `tasks/open/` and `tasks/closed/` against the index in `tasks/TODO.md`.
 - It checks the style rules that need no judgment: sentence length, paragraph length, semicolons, alternatives joined by a slash, and one source line for each paragraph.
 - It prints each problem as `path:line: rule: message`.
