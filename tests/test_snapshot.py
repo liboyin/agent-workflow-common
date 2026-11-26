@@ -17,7 +17,7 @@ from unittest.mock import patch
 import pytest
 
 # The tool is a standalone script, so the tests load it by file path.
-SCRIPT = Path(__file__).resolve().parents[1] / 'tools' / 'snapshot.py'
+SCRIPT = Path(__file__).resolve().parents[1] / '.agents' / 'tools' / 'snapshot.py'
 SPEC = importlib.util.spec_from_file_location('review_snapshot', SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 testee = importlib.util.module_from_spec(SPEC)

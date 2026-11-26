@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 
 # The tool is a standalone script, so the tests load it by file path.
-SCRIPT = Path(__file__).resolve().parents[1] / 'tools' / 'dispatch.py'
+SCRIPT = Path(__file__).resolve().parents[1] / '.agents' / 'tools' / 'dispatch.py'
 SPEC = importlib.util.spec_from_file_location('dispatch', SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 dispatch = importlib.util.module_from_spec(SPEC)

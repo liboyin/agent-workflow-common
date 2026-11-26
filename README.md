@@ -4,9 +4,9 @@ Shared tooling for agent-driven repositories. The tools are standalone Python sc
 
 ## Tools
 
-- [tools/check_docs.py](tools/check_docs.py) checks the Markdown documentation of a repository.
-- [tools/snapshot.py](tools/snapshot.py) records the state of a frozen Git candidate, so that two snapshots show an accidental change.
-- [tools/dispatch.py](tools/dispatch.py) starts or continues an independent reviewer through the Codex CLI.
+- [.agents/tools/check_docs.py](.agents/tools/check_docs.py) checks the Markdown documentation of a repository.
+- [.agents/tools/snapshot.py](.agents/tools/snapshot.py) records the state of a frozen Git candidate, so that two snapshots show an accidental change.
+- [.agents/tools/dispatch.py](.agents/tools/dispatch.py) starts or continues an independent reviewer through the Codex CLI.
 
 Each tool needs Python 3.9 or later and Git, and uses only the standard library. The Python that macOS provides is enough. Each tool's `--help` text describes its arguments.
 
@@ -80,7 +80,7 @@ Run `snapshot.py [UNTRACKED...] > before.json` from a repository, and name each 
 
 ## Use a tool in a project
 
-A project runs a tool from a checkout of this repository beside its own, for example `../agent-workflow-common/tools/check_docs.py`.
+A project runs a tool from a checkout of this repository beside its own, for example `../agent-workflow-common/.agents/tools/check_docs.py`.
 
 - Run `check_docs.py` and `snapshot.py` from the project's repository. Give `dispatch.py` the project with `--target`, or run it from there.
 - Add the tool's object to the project's `agent-workflow.json`, if the project needs one.
@@ -96,7 +96,7 @@ The project uses [uv](https://docs.astral.sh/uv/). `uv sync --locked` creates th
 
 - It runs pytest on Python 3.9 and on the newest stable Python, mypy on 3.9, and ruff on the newest Python. CI runs pytest on every minor version between them.
 - mypy runs on 3.9, because the mypy releases that run on the newest Python cannot target 3.9.
-- pytest requires 100% statement coverage and branch coverage of `tools/`.
+- pytest requires 100% statement coverage and branch coverage of `.agents/tools/`.
 - Tests run in random order. Reproduce an ordering failure with the printed `--randomly-seed=<seed>`.
 - Each test owns its Git repository under a temporary directory.
 - No test reaches the real Codex CLI. The dispatch tests keep it off `PATH` and use a stub.

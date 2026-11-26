@@ -19,7 +19,7 @@ package = false
 [tool.mypy]
 # mypy runs on Python 3.9: the releases that run on the newest Python cannot target 3.9.
 python_version = "3.9"
-files = ["tools"]
+files = [".agents/tools"]
 check_untyped_defs = true
 disallow_untyped_defs = true
 strict_optional = true
@@ -29,7 +29,7 @@ warn_unused_ignores = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-markers --cov=tools --cov-report=term-missing --cov-fail-under=100"
+addopts = "--strict-markers --cov=.agents/tools --cov-report=term-missing --cov-fail-under=100"
 # Any warning fails its test. A test that expects one asserts it with pytest.warns.
 filterwarnings = ["error"]
 xfail_strict = true

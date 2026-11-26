@@ -1,0 +1,7 @@
+{
+  "files": [
+    ".agents/tools/check_docs.py",
+    ".agents/tools/dispatch.py",
+    ".agents/tools/snapshot.py"
+  ]
+}

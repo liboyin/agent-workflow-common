@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 # The tool is a standalone script, so the tests load it by file path.
-SCRIPT = Path(__file__).resolve().parents[1] / 'tools' / 'check_docs.py'
+SCRIPT = Path(__file__).resolve().parents[1] / '.agents' / 'tools' / 'check_docs.py'
 SPEC = importlib.util.spec_from_file_location('check_docs', SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 testee = importlib.util.module_from_spec(SPEC)
