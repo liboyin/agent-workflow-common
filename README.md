@@ -88,17 +88,14 @@ A project runs a tool from a checkout of this repository beside its own, for exa
 
 ## Development
 
-The project uses [uv](https://docs.astral.sh/uv/). Run these checks before a commit:
+The project uses [uv](https://docs.astral.sh/uv/). `uv sync --locked` creates the venv on Python 3.9, which `.python-version` pins. Run the gate before a commit:
 
 ```sh
-uv run --python /usr/bin/python3 pytest
-uv run pytest
-uv run ruff check .
-uv run mypy tools
+./check.sh
 ```
 
-- The first command runs the tests on the Python that macOS provides, which is the oldest supported version.
-
+- It runs pytest on Python 3.9 and on the newest stable Python, mypy on 3.9, and ruff on the newest Python. CI runs pytest on every minor version between them.
+- mypy runs on 3.9, because the mypy releases that run on the newest Python cannot target 3.9.
 - pytest requires 100% statement coverage and branch coverage of `tools/`.
 - Tests run in random order. Reproduce an ordering failure with the printed `--randomly-seed=<seed>`.
 - Each test owns its Git repository under a temporary directory.

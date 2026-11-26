@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: pytest on Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.9', '3.10', '3.11', '3.12', '3.13', '3.14', '3.15']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - name: pytest with the coverage gate
+        # mutate.py needs Python 3.11, and its tests skip below it, so it is not measured there.
+        env:
+          COVERAGE_OMIT_BELOW_3_11: ${{ contains(fromJSON('["3.9", "3.10"]'), matrix.python) && '*/references/mutate.py' || '' }}
+        run: uv run --locked --python ${{ matrix.python }} pytest
+      - name: mypy
+        # The mypy releases that run on the newest Python cannot target 3.9, so mypy runs on the 3.9 leg.
+        if: matrix.python == '3.9'
+        run: uv run --locked --python ${{ matrix.python }} mypy
+
+  lint:
+    name: ruff on the newest Python
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv run --locked --python 3.15 ruff check .

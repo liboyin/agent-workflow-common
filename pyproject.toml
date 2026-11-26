@@ -17,6 +17,9 @@ dev = [
 package = false
 
 [tool.mypy]
+# mypy runs on Python 3.9: the releases that run on the newest Python cannot target 3.9.
+python_version = "3.9"
+files = ["tools"]
 check_untyped_defs = true
 disallow_untyped_defs = true
 strict_optional = true
@@ -33,6 +36,8 @@ xfail_strict = true
 
 [tool.coverage.run]
 branch = true
+# check.sh and CI set this below Python 3.11, where mutate.py's tests skip. Empty, it omits nothing.
+omit = ["${COVERAGE_OMIT_BELOW_3_11-}"]
 
 [tool.ruff]
 line-length = 120
