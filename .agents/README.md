@@ -54,7 +54,7 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 - `check_docs.tasks.id` is a regular expression that matches a whole task ID. The default is `T\d+`.
 - `check_docs.tasks.title_separators` lists each text that may follow the ID in the title of a task file. The default is a colon.
 - `check_docs.tasks.exempt` lists the task files that the task rules skip. The default is none.
-- `dispatch.model` and `dispatch.effort` name the reviewer's model and reasoning effort. Both are required, because no tool or skill names a model.
+- `dispatch.model` and `dispatch.effort` name the reviewer's model and reasoning effort. Both are required and must not be blank, because no tool or skill names a model.
 - `dispatch.skill` is the review skill that the reviewer reads, relative to the root. The example shows the default.
 - `dispatch.safety` is a project rule that the first prompt states. The default is none.
 - `sync` is the manifest that `sync.py` writes. Never edit it by hand.
@@ -72,11 +72,20 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 
 - `--check` reads only the committed manifest. It needs no network and no checkout of `agent-workflow-common`.
 - It fails if a synced file was edited, removed or replaced, if its mode changed, or if the manifest no longer matches its version.
-- An install reads each file from the release's Git objects, so the bytes and modes are exactly the release's.
-- It removes each file that the previous release synced and the new one dropped.
+- A local checkout without `--ref` installs its committed `HEAD`, never its uncommitted changes, and the install says so.
+- An install fetches the release into a temporary repository, with no Git template and none of the caller's hooks.
+- An install reads each file from the release's Git objects, so the bytes are exactly the release's. Like a Git checkout, it applies the umask to each file's mode.
+- It removes each file that the previous release synced and the new one dropped. It refuses a previous manifest that no longer matches its digest, because that manifest decides the removals.
 - It never touches a file outside the release and the previous manifest.
-- It refuses a project with uncommitted changes in those paths, and an untracked file at a path that the release manages.
+- It replaces or removes only a file that Git can restore exactly. Every check runs before the first write.
+  - It refuses uncommitted changes in those paths, and an untracked or ignored file at a path that the release manages.
+  - It also refuses a path whose state `git status` hides: an entry with `--assume-unchanged` or `--skip-worktree`, which a sparse checkout sets, and a mode change with `core.filemode` off. Each existing file must equal what a checkout of `HEAD` writes.
+  - It refuses a file that Git would convert when it commits or checks it out, because a synced file must have the same bytes in every clone. It checks the attribute files that the commit will hold, as a new clone sees them, and then this clone's `.git/info/attributes`, `core.attributesFile`, `core.autocrlf` and `core.eol` too. When `core.attributesFile` names a file that the sync writes or removes, its content after the sync decides. Attributes that change nothing, such as `text=auto` on files with LF endings, are fine. A `filter` attribute on a synced file or on a tracked `.gitattributes` is refused, because a filter is a program. That check runs before any Git command that could run the filter. So is a filter driver named `unset` or `unspecified`, which `git check-attr` cannot tell from no filter.
+  - It refuses a `.gitattributes` file with an uncommitted change, or one that is untracked or ignored, because it could mask a committed rule. So does one whose state `--assume-unchanged` or `--skip-worktree` hides.
+  - These checks run in a temporary repository, without a Git template and without the variables that route Git to another repository, such as `GIT_OBJECT_DIRECTORY`. A refused install then leaves nothing in the project's object store. A clone that turns on `core.autocrlf` later can still convert files that `text=auto` marks, and `--check` then reports them there.
+  - It refuses a symlink in a path, and a path inside another Git repository, such as a submodule.
 - It replaces a tracked file at a path that the release newly manages, such as a project's old copy at the first sync.
+- `agent-workflow.json` must be a regular file, not a symlink. An install keeps its permissions.
 - It prints what it added, replaced and removed. Review the diff, run the gates, and commit the files with `agent-workflow.json`.
 - The exit status is 0 on success, 1 when `--check` finds a difference, and 2 when the command cannot run.
 

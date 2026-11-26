@@ -12,6 +12,7 @@
     ".agents/tools/check_docs.py",
     ".agents/tools/dispatch.py",
     ".agents/tools/snapshot.py",
+    ".agents/tools/sync.py",
     "STYLE.md",
     "WORKFLOW.md",
     "check-coverage.sh",
