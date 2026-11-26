@@ -7,8 +7,8 @@ input is closed, because the CLI otherwise waits for more prompt text. The raw e
 error to compare integrity snapshots before any edit. A missing CLI or login stops the dispatch
 before anything is sent. A task group passes ``--boundary`` once for each task.
 
-Configuration: the optional ``dispatch`` object of ``agent-workflow.json`` at the root of the target.
-Every key is optional, and every value is a string.
+Configuration: the ``dispatch`` object of ``agent-workflow.json`` at the root of the target. Every
+value is a string.
 
     {"dispatch": {
         "model": "gpt-6.2-sol",
@@ -17,8 +17,10 @@ Every key is optional, and every value is a string.
         "safety": "Never contact the live service."
     }}
 
-``model``, ``effort`` and ``skill`` show their defaults. ``skill`` is the path of the review skill.
-``safety`` is a project rule that the first prompt states, and its default is none.
+``model`` and ``effort`` name the reviewer's model and reasoning effort. They are required, because the
+configuration is the only place that names them. ``skill`` is the path of the review skill, and the
+example shows its default. ``safety`` is a project rule that the first prompt states, and its default
+is none.
 
 The tool needs Python 3.9 or later, Git and the Codex CLI. It uses only the standard library.
 """
@@ -63,23 +65,24 @@ class Config:
         safety: A project rule that every prompt for a first assessment states, or an empty string.
     """
 
-    model: str = 'gpt-6.2-sol'
-    effort: str = 'high'
+    model: str
+    effort: str
     skill: str = '.agents/skills/adversarial-review/SKILL.md'
     safety: str = ''
 
 
 def load_config(target: Path) -> Config:
-    """Return the settings in the target's configuration file, or the defaults if it has none.
+    """Return the settings in the target's configuration file.
 
     The other objects of the file belong to other tools, and they are not read.
 
     Raises:
-        ValueError: If the file is not valid JSON, or a key is unknown or is not a string.
+        ValueError: If the file is missing or is not valid JSON, a key is unknown or is not a string, or the
+            model or the effort is missing or blank.
     """
     path = target / CONFIG_FILE
     if not path.is_file():
-        return Config()
+        raise ValueError(f'{CONFIG_FILE} is missing; its dispatch object names the reviewer\'s model and effort')
     try:
         document = json.loads(path.read_text(encoding='utf-8'))
     except (json.JSONDecodeError, UnicodeDecodeError) as error:
@@ -93,6 +96,9 @@ def load_config(target: Path) -> Config:
             raise ValueError(f'{CONFIG_FILE}: unknown key dispatch.{key}')
         if not isinstance(value, str):
             raise ValueError(f'{CONFIG_FILE}: dispatch.{key} is not a string')
+    missing = [key for key in ('model', 'effort') if not table.get(key, '').strip()]
+    if missing:
+        raise ValueError(f'{CONFIG_FILE}: dispatch.{" and dispatch.".join(missing)} must name the reviewer')
     return Config(**table)
 
 

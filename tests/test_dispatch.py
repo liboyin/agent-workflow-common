@@ -28,14 +28,18 @@ def git(root, *args):
     ).stdout
 
 
+CONFIG = {'dispatch': {'model': 'gpt-6.2-sol', 'effort': 'high'}}
+
+
 @pytest.fixture
 def repo(tmp_path):
-    """Provide an owned repository with one commit."""
+    """Provide an owned repository with one commit, whose configuration names the reviewer."""
     root = tmp_path / 'repo'
     root.mkdir()
     (root / 'README.md').write_text('# Project\n', encoding='utf-8')
+    (root / 'agent-workflow.json').write_text(json.dumps(CONFIG), encoding='utf-8')
     git(root, 'init', '-q', '-b', 'main')
-    git(root, 'add', 'README.md')
+    git(root, 'add', 'README.md', 'agent-workflow.json')
     git(root, 'commit', '-q', '-m', 'start')
     return root
 
@@ -140,7 +144,7 @@ def test_dispatch_uses_the_settings_of_the_target(tmp_path, repo, monkeypatch):
 def test_dispatch_resumes_the_recorded_reviewer(tmp_path, repo, monkeypatch):
     """A follow-up continues the named session with the configured model rather than starting another."""
     record = stub_codex(tmp_path, monkeypatch, REPORT)
-    (repo / 'agent-workflow.json').write_text('{"dispatch": {"model": "model-x"}}', encoding='utf-8')
+    (repo / 'agent-workflow.json').write_text('{"dispatch": {"model": "model-x", "effort": "low"}}', encoding='utf-8')
     status = dispatch.main([
         '--record', 'rec.md', '--target', str(repo), '--log', str(tmp_path / 'log'),
         '--resume', 'abc', '--delta', 'A fix.',
@@ -159,6 +163,11 @@ def test_dispatch_resumes_the_recorded_reviewer(tmp_path, repo, monkeypatch):
     ('[]', 'agent-workflow.json: the file or dispatch is not an object'),
     ('{"dispatch": {"modle": "x"}}', 'agent-workflow.json: unknown key dispatch.modle'),
     ('{"dispatch": {"effort": 3}}', 'agent-workflow.json: dispatch.effort is not a string'),
+    ('{}', 'agent-workflow.json: dispatch.model and dispatch.effort must name the reviewer'),
+    ('{"dispatch": {"model": "m"}}', 'agent-workflow.json: dispatch.effort must name the reviewer'),
+    ('{"dispatch": {"effort": "e"}}', 'agent-workflow.json: dispatch.model must name the reviewer'),
+    ('{"dispatch": {"model": "", "effort": "e"}}', 'agent-workflow.json: dispatch.model must name the reviewer'),
+    ('{"dispatch": {"model": "m", "effort": " "}}', 'agent-workflow.json: dispatch.effort must name the reviewer'),
 ])
 def test_dispatch_stops_on_an_invalid_configuration(tmp_path, repo, monkeypatch, capsys, text, message):
     """A file that is not JSON, an unknown key and a value that is no string stop the dispatch unsent."""
@@ -166,6 +175,17 @@ def test_dispatch_stops_on_an_invalid_configuration(tmp_path, repo, monkeypatch,
     (repo / 'agent-workflow.json').write_text(text, encoding='utf-8')
     assert dispatch.main([*FIRST, '--target', str(repo), '--log', str(tmp_path / 'log')]) == 2
     assert f'dispatch: {message}' in capsys.readouterr().err
+    assert not record.exists()
+
+
+def test_dispatch_stops_without_a_configuration(tmp_path, repo, monkeypatch, capsys):
+    """No tool or skill names a model, so a target without a configuration cannot be dispatched."""
+    record = stub_codex(tmp_path, monkeypatch, STARTED, REPORT)
+    (repo / 'agent-workflow.json').unlink()
+    assert dispatch.main([*FIRST, '--target', str(repo), '--log', str(tmp_path / 'log')]) == 2
+    assert "dispatch: agent-workflow.json is missing; its dispatch object names the reviewer's model" in (
+        capsys.readouterr().err
+    )
     assert not record.exists()
 
 

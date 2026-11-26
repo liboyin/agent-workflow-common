@@ -12,7 +12,7 @@ Each tool needs Python 3.9 or later and Git, and uses only the standard library.
 
 ## Configuration
 
-A project configures the tools in one optional file, `agent-workflow.json`, at the root of its repository. Each tool reads only its own object, and every key is optional.
+A project configures the tools in one file, `agent-workflow.json`, at the root of its repository. Each tool reads only its own object. Every key is optional, except the reviewer's model and effort.
 
 ```json
 {
@@ -38,7 +38,7 @@ A project configures the tools in one optional file, `agent-workflow.json`, at t
 - `check_docs.tasks.id` is a regular expression that matches a whole task ID. The default is `T\d+`.
 - `check_docs.tasks.title_separators` lists each text that may follow the ID in the title of a task file. The default is a colon.
 - `check_docs.tasks.exempt` lists the task files that the task rules skip. The default is none.
-- `dispatch.model` and `dispatch.effort` name the reviewer's model and reasoning effort. The example shows the defaults.
+- `dispatch.model` and `dispatch.effort` name the reviewer's model and reasoning effort. Both are required, because no tool or skill names a model.
 - `dispatch.skill` is the review skill that the reviewer reads, relative to the root. The example shows the default.
 - `dispatch.safety` is a project rule that the first prompt states. The default is none.
 
