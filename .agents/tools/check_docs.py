@@ -37,7 +37,7 @@ task rules skip, and its default is none.
 The tool needs Python 3.9 or later and Git. It uses only the standard library.
 
 With ``--references``, it runs no check. It lists each line that links to a file, a directory or a
-heading, for example ``--references AGENTS.md`` or ``--references 'AGENTS.md#governance-files'``. The
+heading, for example ``--references AGENTS.md`` or ``--references 'WORKFLOW.md#governance-files'``. The
 path is relative to the root of the repository. A file query includes the links to its headings.
 """
 

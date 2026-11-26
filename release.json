@@ -1,11 +1,21 @@
 {
   "files": [
+    ".agents/README.md",
+    ".agents/skills/adversarial-review/SKILL.md",
+    ".agents/skills/adversarial-review/references/evidence-reuse.md",
     ".agents/skills/adversarial-review/references/mutate.py",
+    ".agents/skills/adversarial-review/references/parallel-candidates.md",
+    ".agents/skills/adversarial-review/references/review-record.md",
+    ".agents/skills/adversarial-review/references/scratch-testing.md",
     ".agents/skills/adversarial-review/references/worktree_gates.py",
+    ".agents/skills/grouped-task-execution/SKILL.md",
     ".agents/tools/check_docs.py",
     ".agents/tools/dispatch.py",
     ".agents/tools/snapshot.py",
+    "STYLE.md",
+    "WORKFLOW.md",
     "check-coverage.sh",
+    "tasks/README.md",
     "update-dependencies.sh"
   ]
 }

@@ -1,0 +1,144 @@
+# The shared workflow
+
+This file describes the shared tools, the shared scripts and their configuration. It is synced from [agent-workflow-common](https://github.com/liboyin/agent-workflow-common) at the release that `agent-workflow.json` records, so do not edit it in a project. [WORKFLOW.md](../WORKFLOW.md) owns the rules that use these tools.
+
+## Synced files
+
+`.agents/tools/sync.py` installs these files from a release, and the `sync` object of `agent-workflow.json` records each one:
+
+- `WORKFLOW.md`, `STYLE.md` and `tasks/README.md`.
+- The two skills under `.agents/skills/`, with their references, `mutate.py` and `worktree_gates.py`.
+- This file and the tools under `.agents/tools/`.
+- `check-coverage.sh` and `update-dependencies.sh`.
+
+A project keeps its own rules in files that a sync never touches: AGENTS.md, `.agents/review-profile.md`, `tests/README.md`, DESIGN.md, the tasks, and its own objects in `agent-workflow.json`.
+
+## Python versions
+
+| File | Minimum Python | Runs on |
+|---|---|---|
+| `.agents/tools/*.py` | 3.9, standard library only | Any Python, including the one that macOS provides |
+| `worktree_gates.py` | 3.9, standard library only | Any Python |
+| `mutate.py` | 3.11, with pytest | The project's Python |
+| `check-coverage.sh` | 3.11, with pytest and pytest-cov | The project's Python |
+
+Python 3.9 is supported only because macOS provides it. It is end-of-life.
+
+## Configuration
+
+A project configures the tools in `agent-workflow.json`, at the root of its repository. Each tool reads only its own part. Every key is optional, except the reviewer's model and effort and, for the review tools, the package.
+
+```json
+{
+  "package": "my_app",
+  "check_docs": {
+    "changed_lines_only": ["DESIGN.md", "tasks/closed/"],
+    "tasks": {
+      "id": "(?:T|NB)\\d+",
+      "title_separators": [":", " —"],
+      "exempt": ["tasks/closed/an-old-record.md"]
+    }
+  },
+  "dispatch": {
+    "model": "gpt-6.2-sol",
+    "effort": "high",
+    "skill": ".agents/skills/adversarial-review/SKILL.md",
+    "safety": "Never contact the live service, and never read .env."
+  }
+}
+```
+
+- `package` names the application package. `mutate.py` checks that its modules come from the scratch copy, and `worktree_gates.py` passes it to mypy. It equals the `pyproject.toml` project name with dashes replaced by underscores.
+- `check_docs.changed_lines_only` lists path prefixes of the files whose style is checked on changed lines only. The default is none.
+- A line whose only change is a link destination does not count as changed. Repointing the links to a moved file then brings no old text into scope.
+- `check_docs.tasks.id` is a regular expression that matches a whole task ID. The default is `T\d+`.
+- `check_docs.tasks.title_separators` lists each text that may follow the ID in the title of a task file. The default is a colon.
+- `check_docs.tasks.exempt` lists the task files that the task rules skip. The default is none.
+- `dispatch.model` and `dispatch.effort` name the reviewer's model and reasoning effort. Both are required, because no tool or skill names a model.
+- `dispatch.skill` is the review skill that the reviewer reads, relative to the root. The example shows the default.
+- `dispatch.safety` is a project rule that the first prompt states. The default is none.
+- `sync` is the manifest that `sync.py` writes. Never edit it by hand.
+
+## sync.py
+
+`sync.py` installs a release into a project, and checks that a project's synced files match their release.
+
+```sh
+.agents/tools/sync.py --check                 # the gate: run from the project's root
+.agents/tools/sync.py PROJECT --ref v1.0.0    # install a release from GitHub
+.agents/tools/sync.py PROJECT --source ../agent-workflow-common             # install that checkout's HEAD
+.agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v1.0.0  # install a tag from that checkout
+```
+
+- `--check` reads only the committed manifest. It needs no network and no checkout of `agent-workflow-common`.
+- It fails if a synced file was edited, removed or replaced, if its mode changed, or if the manifest no longer matches its version.
+- An install reads each file from the release's Git objects, so the bytes and modes are exactly the release's.
+- It removes each file that the previous release synced and the new one dropped.
+- It never touches a file outside the release and the previous manifest.
+- It refuses a project with uncommitted changes in those paths, and an untracked file at a path that the release manages.
+- It replaces a tracked file at a path that the release newly manages, such as a project's old copy at the first sync.
+- It prints what it added, replaced and removed. Review the diff, run the gates, and commit the files with `agent-workflow.json`.
+- The exit status is 0 on success, 1 when `--check` finds a difference, and 2 when the command cannot run.
+
+## check_docs.py
+
+Run `.agents/tools/check_docs.py` from a repository.
+
+- It checks that each relative link resolves inside the repository. Each anchor must be a heading or an HTML anchor tag, such as `<a id="d54"></a>`, in its target.
+- It checks the task files under `tasks/open/` and `tasks/closed/` against the index in `tasks/TODO.md`.
+- It checks the style rules that need no judgment: sentence length, paragraph length, semicolons, alternatives joined by a slash, and one source line for each paragraph.
+- It prints each problem as `path:line: rule: message`.
+- The exit status is 0 without problems, 1 with problems, and 2 if the check cannot run.
+
+`check_docs.py --references TARGET` runs no check. It lists each line that links to a file, a directory or a `FILE#heading`.
+
+## snapshot.py
+
+Run `.agents/tools/snapshot.py [UNTRACKED...] > before.json` from a repository, and name each in-scope untracked file. Write the snapshot outside the repository.
+
+- The snapshot holds `HEAD`, the status, the complete index, and the hash and mode of each changed or named file.
+- It records the target of a symlink and never follows it. It never reads ignored content.
+- It fails with status 2 for a submodule, or for a tracked path below a working-tree symlink.
+- Take a second snapshot later and compare the two files, for example with `diff`. Compare only successful runs.
+- The snapshot detects accidents. It does not protect against a concurrent change of the files.
+
+## dispatch.py
+
+`.agents/tools/dispatch.py` writes the reviewer's prompt, runs the Codex CLI with closed standard input, and prints the session ID and the report.
+
+- A first assessment needs `--record`, `--log`, `--boundary` and `--purpose`. Name each in-scope untracked file with `--untracked`.
+- A task group passes `--boundary` once for each task, and the prompt names every boundary.
+- A follow-up needs `--record`, `--log`, `--resume SESSION` and `--delta`.
+- `--target` names the repository or the frozen worktree. The default is the working directory.
+- After a report, the tool reminds the main agent on standard error to compare integrity snapshots before any edit.
+- The exit status is the CLI's status. It is 1 for a run without a report, and 2 for a missing CLI, a missing login or an invalid configuration.
+- The tool runs the CLI with `--dangerously-bypass-approvals-and-sandbox`. Use it only where the user accepts that.
+
+## The review tools
+
+The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Each one's `--help` text describes its arguments.
+
+- [mutate.py](skills/adversarial-review/references/mutate.py) runs tests and mutants in an isolated scratch copy, and checks that the modules came from the copy.
+- [worktree_gates.py](skills/adversarial-review/references/worktree_gates.py) freezes a candidate in its own Git worktree and runs the gates there: `./check-coverage.sh`, `mypy <package>`, `ruff check .` and `.agents/tools/sync.py --check`.
+
+## check-coverage.sh
+
+`./check-coverage.sh [pytest options...]` runs the test suite from the project's root and enforces the coverage policy.
+
+- Statement coverage and branch coverage must each reach the threshold, for every measured file and for the project. `COVERAGE_THRESHOLD` sets it, and the default is 80.
+- It refuses a `python3` that does not match `.python-version`.
+- It derives the package from the `pyproject.toml` project name, with dashes replaced by underscores. It refuses a package that resolves outside the working directory.
+- Pass pytest options, not test paths. A selection of tests makes the per-file check meaningless.
+
+## Updating dependencies
+
+`pyproject.toml` declares the dependencies, and `uv.lock` pins the full resolution. The lock changes only through deliberate commands: `uv lock`, `update-dependencies.sh` or `uv add`.
+
+```sh
+./update-dependencies.sh             # move every package to the newest version pyproject.toml allows
+./update-dependencies.sh requests    # move only the named packages
+```
+
+- The script locks, and then applies the new lock to the venv with `uv sync --locked`.
+- It talks to PyPI directly, because a lock resolved through a mirror, such as `PYPI_PROXY`, would record the mirror's URLs.
+- After an update, review the `uv.lock` diff, run the gates, and commit `pyproject.toml` and `uv.lock` together.

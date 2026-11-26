@@ -1,22 +1,30 @@
 This file owns the working principles of this repository and the standards that every change must meet.
 
-- All agents MUST follow this file and the user's explicit instructions.
+- All agents MUST read [WORKFLOW.md](WORKFLOW.md), and follow it, this file and the user's explicit instructions.
 - Platform instructions with a higher priority prevail.
 - The capitalized requirement words, such as MUST and MAY, have the meanings that BCP 14 (RFC 2119 and RFC 8174) defines.
 
-This repository publishes the shared agent workflow that its projects install at a tagged release. It follows the shared rules that it publishes. The sections below add what is specific to this repository.
+This repository publishes the shared agent workflow that its projects install at a tagged release. It follows WORKFLOW.md, the shared rules that it publishes. The sections below add what is specific to this repository.
 
 # This Repository
 
 **Environment.** Development happens on the host, without a devcontainer. [README.md](README.md) describes the setup and the gate.
 
+**Documents.**
+
+- [DESIGN.md](DESIGN.md) owns the release model, the layout that a project installs, and the user's accepted decisions.
+- [release.json](release.json) lists the published files. Each one lives here at the path that a project installs it at.
+- [.agents/README.md](.agents/README.md) is published too. It describes the tools to the projects.
+
 **Python versions.**
 
-- The tools under `tools/`, and every tool that a project runs on the host, MUST run on Python 3.9 and use only the standard library.
+- The tools under `.agents/tools/`, and every tool that a project runs on the host, MUST run on Python 3.9 and use only the standard library.
 - Python 3.9 is supported only because macOS provides it. It is end-of-life.
 - A file that runs on a project's own Python MAY require a newer version. README lists the minimum of each file.
 - A test of such a file skips below that minimum, and the skip states the reason.
 - Confirm with the user any change to a minimum version.
+
+**Gates.** The gate is `./check.sh`, which matches CI. It replaces the Python project's gates that WORKFLOW.md names. This repository is the source of a release, so `sync.py --check` and `worktree_gates.py` do not apply to it.
 
 **Coverage.** `pyproject.toml` requires 100% statement coverage and branch coverage. Confirm a change of that threshold with the user.
 
@@ -24,6 +32,12 @@ This repository publishes the shared agent workflow that its projects install at
 
 - A test MUST NOT read or write a real project checkout, such as a sibling checkout in `~/Code`. It builds each repository that it needs under a temporary directory.
 - No test reaches the network or the real Codex CLI.
+- Each guard in `sync.py` that protects a project's files is a high-impact invariant, and it needs mutation evidence.
+
+**Safety.**
+
+- The projects' checkouts in `~/Code` and their host data are real host data. Never change a project checkout from this repository, and never read a `.env` file.
+- `dispatch.py` runs the Codex CLI without its sandbox, which here means on the host. Ask the user before the first dispatch of each change.
 
 **Releases and tags.**
 

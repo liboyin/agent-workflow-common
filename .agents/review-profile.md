@@ -1,0 +1,19 @@
+# Review Profile
+
+This file names the review focus areas and the scratch-copy safety rules of `agent-workflow-common`. The [review skill](skills/adversarial-review/SKILL.md) tells the reviewer to read it. It is local to this repository, and a sync never installs it in a project.
+
+## Focus areas
+
+- Data loss in `sync.py`: each removal and replacement of a project's file, and the refusals that protect uncommitted and untracked work.
+- Path containment: a path from a release, a manifest or a freeze record that could lead outside the project, the worktree or the copy.
+- The offline check: a project whose synced files differ from their release, but which `sync.py --check` still passes.
+- Content in a synced file that is specific to one project. Every project receives the same bytes.
+- Python 3.9 compatibility, and the standard-library rule for the tools that a project runs on the host.
+- Tests that can pass for the wrong reason, such as a stub that never runs or a fixture that hides the real behavior.
+
+## Scratch-copy safety
+
+- A scratch run MUST NOT read or write a project checkout, such as a sibling in `~/Code`. Every repository that a test uses lives under its own temporary directory.
+- A probe or a mutant of `sync.py` MUST use a temporary project and a local release source. It never reaches GitHub.
+- A mutant that weakens a refusal in `sync.py` or `worktree_gates.py` can delete or overwrite files. Give it only the tests whose repositories live under their own `tmp_path`.
+- Never run the real Codex CLI from a scratch run.
