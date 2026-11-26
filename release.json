@@ -4,6 +4,8 @@
     ".agents/skills/adversarial-review/references/worktree_gates.py",
     ".agents/tools/check_docs.py",
     ".agents/tools/dispatch.py",
-    ".agents/tools/snapshot.py"
+    ".agents/tools/snapshot.py",
+    "check-coverage.sh",
+    "update-dependencies.sh"
   ]
 }
