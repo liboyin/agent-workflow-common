@@ -1,0 +1,8 @@
+{
+  "package": "review_repo",
+  "dispatch": {
+    "model": "gpt-6.2-sol",
+    "effort": "high",
+    "safety": "Never read or write a project checkout other than this repository, such as a sibling in ~/Code, and never read .env."
+  }
+}
