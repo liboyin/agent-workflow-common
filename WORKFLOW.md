@@ -68,7 +68,6 @@ These rules settle conflicts between documents:
 
 - One agent at a time changes the repository, its branches and its worktrees, and it runs one workflow command at a time.
 - A reviewer that runs in parallel reads only its own reviewer worktree and its scratch copies.
-- The shared tools rely on this rule. They guard against mistakes and against the states that Git leaves, not against a concurrent change during one of their commands.
 
 # Design and Documentation
 

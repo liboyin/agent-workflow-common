@@ -102,16 +102,19 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 - The project owns that choice. A lock resolved through a mirror records the mirror's URLs, and the documentation says so.
 - [T6](tasks/open/T6.md) corrects the documentation, which promises a direct connection to PyPI.
 
-<a id="d16"></a>**D16: agentic operations are sequential.** The user decided it on 27 November 2026, and [WORKFLOW.md](WORKFLOW.md#scope-and-decisions) states the rule.
+<a id="d16"></a>**D16: agentic operations are sequential.** The user decided it on 27 November 2026. [WORKFLOW.md](WORKFLOW.md#scope-and-decisions) states the obligation, and this decision holds the reason why the tools rely on it.
 
 - Only one agent changes the repository at a time, so a race inside one tool command is not a risk that the tools carry. Parallel reviewers only read.
+- The shared tools therefore guard against mistakes and against the states that Git leaves, not against a concurrent change during one of their commands.
 - The tools add no locks, compare-and-swap updates or rollbacks for concurrent changes. [D17](#d17) limits which mistakes they guard against.
 - [T4](tasks/closed/T4.md)'s review proposed such guards in its later rounds. They went with this decision, which supersedes the user's earlier choice of a rollback after a racing checkout.
 
-<a id="d17"></a>**D17: the tools guard only against results that Git cannot restore.** The user decided it on 27 November 2026, after T4's review.
+<a id="d17"></a>**D17: the tools guard against results that Git cannot restore.** The user decided it on 27 November 2026, after T4's review, and [D20](#d20) refines it.
 
 - A tool refuses a mistake whose result a restore from Git or a rerun cannot repair. Examples are unreviewed content on `main`, gate results for another tree and the loss of an ignored file.
-- A tool does not guard against a state that a restore repairs, such as an invalid configuration, a leftover worktree or a wrong argument. Git's own error then stops the command.
+- A visible failure that an operator can safely retry needs no guard of its own. An example is an invalid configuration: the command stops with Git's error or the tool's, and a rerun after the fix succeeds. A leftover worktree is another.
+- A command that succeeds on a wrong input needs a guard if the result could certify the wrong work, land unreviewed changes or destroy unique data.
+- For example, Git returns an empty diff, with status 0, for a follow-up from the new tip to itself. It also fast-forwards `main` over an unreviewed change below a stacked candidate's base. [T9](tasks/closed/T9.md) and [T8](tasks/closed/T8.md) refuse these.
 - The tools assume an ordinary repository and filesystem. They do not guard against replacement refs, grafts, sparse checkout, `core.symlinks` off, special files, nested repositories or a symlinked directory.
 - Nor do they guard against a path name that ends in a space or holds a carriage return, or a symlink chain that leaves the tree and returns. An edit that Git's filters hide from `git status` is out of scope too.
 - [T4](tasks/closed/T4.md)'s review rounds added such guards, and the simplification after its review removed them.
@@ -139,4 +142,4 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 <a id="d20"></a>**D20: distinguish a safe failure from a false success.** This refines D17. A visible failure that an operator can safely retry needs little extra handling. Git can also succeed on the wrong range or checkout.
 
 - The review tools must detect a wrong input when accepting it could certify the wrong work, land unreviewed changes or destroy unique data.
-- [T11](tasks/open/T11.md) aligns the guidance with this distinction. WORKFLOW owns the single-writer obligation, and D16 owns its rationale.
+- [T11](tasks/closed/T11.md) aligns the guidance with this distinction. WORKFLOW owns the single-writer obligation, and D16 owns its rationale.

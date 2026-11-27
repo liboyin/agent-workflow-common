@@ -45,7 +45,9 @@ Configuration: the optional ``worktree_gates`` object of ``agent-workflow.json``
 also covers every path below it. The default is none.
 
 Agentic operations are sequential, as WORKFLOW.md requires, and the tool assumes an ordinary repository. It
-refuses only mistakes whose result a restore from Git cannot repair, and a Git error stops it with Git's message.
+refuses a wrong input on which Git would succeed, if the result could certify or land the wrong work or lose
+unique data. Examples are a follow-up from the tip itself, whose diff is empty, and a landing on a branch that
+lacks the base. A visible failure that a rerun repairs, such as a Git error, stops it with Git's message.
 
 The tool needs Python 3.9 or later and Git. It uses only the standard library.
 """
