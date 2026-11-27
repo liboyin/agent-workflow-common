@@ -177,7 +177,7 @@ The governance files are AGENTS.md, this file, [STYLE.md](STYLE.md), [tasks/READ
 - The reviewer owns the classification and the verdict. The main agent owns the investigation, the fixes and the dispositions.
 - Bring a change to the main branch only when no Blocking finding remains and every finding has a disposition.
 - The candidate is the range of commits on a work branch from a base to a tip. The review assesses that range in a fresh worktree of the tip. Do not merge or push the branch until the review passes.
-- Land a reviewed change by a fast-forward to one evidence commit, whose sole parent is the reviewed tip. A tool first checks that the commit adds only the verdict and the evidence, and that the main branch contains the reviewed base. The [review procedure](.agents/skills/adversarial-review/SKILL.md#5-land-main-agent) names the tool.
+- Land a reviewed change by a fast-forward to one evidence commit, whose sole parent is the reviewed tip. A tool first checks that the commit adds only the verdict and the evidence, and that the main branch is at the reviewed base. The [review procedure](.agents/skills/adversarial-review/SKILL.md#5-land-main-agent) names the tool.
 - Report deferred findings to the user.
 - Confirm with the user each disposition that changes scope, behavior, architecture or accepted risk.
 - Never discard or reclassify a finding silently.

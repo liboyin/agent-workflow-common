@@ -114,7 +114,7 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 - A tool refuses a mistake whose result a restore from Git or a rerun cannot repair. Examples are unreviewed content on `main`, gate results for another tree and the loss of an ignored file.
 - A visible failure that an operator can safely retry needs no guard of its own. An example is an invalid configuration: the command stops with Git's error or the tool's, and a rerun after the fix succeeds. A leftover worktree is another.
 - A command that succeeds on a wrong input needs a guard if the result could certify the wrong work, land unreviewed changes or destroy unique data.
-- For example, Git returns an empty diff, with status 0, for a follow-up from the new tip to itself. It also fast-forwards `main` over an unreviewed change below a stacked candidate's base. [T9](tasks/open/T9.md) and [T8](tasks/open/T8.md) refuse these.
+- For example, Git returns an empty diff, with status 0, for a follow-up from the new tip to itself. It also fast-forwards `main` over an unreviewed change below a stacked candidate's base. [T9](tasks/closed/T9.md) and [T8](tasks/closed/T8.md) refuse these.
 - The tools assume an ordinary repository and filesystem. They do not guard against replacement refs, grafts, sparse checkout, `core.symlinks` off, special files, nested repositories or a symlinked directory.
 - Nor do they guard against a path name that ends in a space or holds a carriage return, or a symlink chain that leaves the tree and returns. An edit that Git's filters hide from `git status` is out of scope too.
 - [T4](tasks/closed/T4.md)'s review rounds added such guards, and the simplification after its review removed them.
@@ -131,13 +131,13 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 
 - The main agent may squash before review. Review fixes are new commits. If the agent later rewrites the candidate, the rewritten tip needs a review.
 - One evidence commit has the final reviewed tip as its sole parent. Its only changes are appends to the named completion records.
-- The destination must be at the prepared base. An already landed evidence commit permits an idempotent retry. One fast-forward brings the reviewed tip and its evidence to the destination together. [T8](tasks/open/T8.md) implements the landing.
+- The destination must be at the prepared base. An already landed evidence commit permits an idempotent retry. One fast-forward brings the reviewed tip and its evidence to the destination together. [T8](tasks/closed/T8.md) implements the landing.
 
-<a id="d19"></a>**D19: use the prepared candidate to identify each review.** A follow-up compares the tip of the previous assessment with the new tip. A changed base needs a full assessment because a tip-to-tip diff can hide a discarded destination change. A finished reviewer worktree cannot start another assessment. [T9](tasks/open/T9.md) covers follow-ups.
+<a id="d19"></a>**D19: use the prepared candidate to identify each review.** A follow-up compares the tip of the previous assessment with the new tip. A changed base needs a full assessment because a tip-to-tip diff can hide a discarded destination change. A finished reviewer worktree cannot start another assessment. [T9](tasks/closed/T9.md) covers follow-ups.
 
 - Keep the separate gate and reviewer worktrees of D11. Ignored gate output can affect what a reviewer sees in a reused checkout.
 - Verify the same reviewer root, base and tip before dispatch and before accepting the verdict. A clean starting state under D17 makes before-and-after snapshot files redundant.
-- [T10](tasks/open/T10.md) retires snapshots from this procedure. Removal of the published snapshot command would require a separate compatibility decision.
+- [T10](tasks/closed/T10.md) retires snapshots from this procedure. Removal of the published snapshot command would require a separate compatibility decision.
 
 <a id="d20"></a>**D20: distinguish a safe failure from a false success.** This refines D17. A visible failure that an operator can safely retry needs little extra handling. Git can also succeed on the wrong range or checkout.
 

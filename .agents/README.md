@@ -139,12 +139,12 @@ The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Ea
 - [mutate.py](skills/adversarial-review/references/mutate.py) runs tests and mutants in an isolated scratch copy, and checks that the modules came from the copy.
 - [worktree_gates.py](skills/adversarial-review/references/worktree_gates.py) prepares a committed candidate for review and lands it.
   - `prepare PATH [--base COMMIT] [--previous EARLIER_PATH]` refuses uncommitted work outside `worktree_gates.local_only`. It runs `./run-gates.sh` on the tip in a temporary worktree, and then creates the reviewer worktree at `PATH`. The base defaults to the merge base with the branch `main`.
-  - For a follow-up, `--previous` names the reviewer worktree of the previous assessment. Its review must be finished, and its tip must be a strict ancestor of the new tip. Its base must be an ancestor of the new base, or equal to it.
+  - For a follow-up, `--previous` names the reviewer worktree of the previous assessment. Its review must be finished, and its tip must be a strict ancestor of the new tip. Both preparations must have the same base. A changed base needs a full assessment.
   - `verify PATH` checks that the reviewer worktree is still a clean checkout of the gated tip at its recorded root. It prints the root, the base, the tip and, for a follow-up, the previous tip.
-  - `start PATH` verifies the worktree immediately before the reviewer starts, and marks it as started.
+  - `start PATH` refuses a finished reviewer worktree. For a new assessment, prepare a fresh worktree. It verifies the worktree immediately before the reviewer starts, and marks it as started.
   - `finish PATH --root ROOT --base BASE --tip TIP` verifies a started worktree against the values that `start` printed, and marks it as reviewed.
   - `land PATH COMMIT --record RECORD...` takes the base and the tip from the final reviewer worktree, which `finish` marked. The commit's sole parent must be that tip, and it may only append evidence to each record, a `tasks/closed/<ID>.md`.
-  - `land` refuses a `main` that lacks the base or that the commit does not contain, and otherwise fast-forwards `main`. It moves only the branch, so it refuses a `main` that a worktree uses, also during a rebase.
+  - `land` fast-forwards the destination from the exact reviewed base. A retry at the same evidence commit succeeds. It moves only the branch, so it refuses a `main` that a worktree uses, also during a rebase.
   - `remove PATH` removes a reviewer worktree that passes `verify`. It refuses one with an ignored file, which could be someone's only copy.
 
 ## run-gates.sh

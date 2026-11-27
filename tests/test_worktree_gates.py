@@ -436,7 +436,10 @@ def test_start_and_finish_print_the_identity_and_mark_the_review(work, capsys):
     assert 'reviewed' not in record(work.reviewer)
     assert finish(work) == 0
     assert capsys.readouterr().out == expected
-    assert record(work.reviewer)['reviewed'] is True
+    original = record(work.reviewer)
+    assert original['reviewed'] is True
+    assert work.run('start', str(work.reviewer)) == 1
+    assert record(work.reviewer) == original
 
 
 @pytest.mark.parametrize('given', ['base', 'tip'])
@@ -571,9 +574,9 @@ def test_prepare_refuses_a_follow_up_whose_base_lies_below_the_previous_base(wor
     work.reviewer = work.reviewer.with_name('follow-up')
     capsys.readouterr()
     assert work.prepare('--previous', str(earlier)) == 2
-    assert f'the base {work.base} lies below the previous base {lower}' in capsys.readouterr().err
+    assert f'the base changed from {lower} to {work.base}' in capsys.readouterr().err
     assert not work.reviewer.exists()
-    # The same base, or a later one that contains it, keeps the reviewed ranges whole.
+    # The same base permits a delta assessment.
     assert work.prepare('--base', lower, '--previous', str(earlier)) == 0
 
 
@@ -685,6 +688,46 @@ def test_land_fast_forwards_main_to_the_evidence_commit_on_the_reviewed_tip(grou
     assert git(group.work.repo, 'rev-parse', 'main~1').strip() == group.reviewed
 
 
+def test_land_of_the_same_evidence_commit_is_idempotent(group):
+    """A retry after a successful landing leaves the destination at the verified evidence commit."""
+    commit = group.evidence(*Group.RECORDS)
+    assert group.land(commit, *Group.RECORDS) == 0
+    assert group.land(commit, *Group.RECORDS) == 0
+    assert group.main() == commit
+
+
+def test_integration_that_discards_a_destination_file_needs_a_full_review(group):
+    """An empty delta can conceal a deletion from the destination, so recheck the full range before landing."""
+    work = group.work
+    previous = group.reviewer
+    git(work.repo, 'switch', '-q', 'main')
+    (work.repo / 'destination.txt').write_text('keep this change\n')
+    git(work.repo, 'add', 'destination.txt')
+    git(work.repo, 'commit', '-qm', 'advance destination')
+    destination = group.main()
+    git(work.repo, 'switch', '-q', 'work')
+    git(work.repo, 'merge', '-q', '-s', 'ours', '--no-edit', 'main')
+    assert git(work.repo, 'diff', '--name-only', group.reviewed, 'HEAD') == ''
+    assert 'destination.txt' in git(work.repo, 'diff', '--name-only', destination, 'HEAD').splitlines()
+
+    work.reviewer = previous.with_name('follow-up')
+    assert work.prepare('--previous', str(previous)) == 2
+    assert not work.reviewer.exists()
+    group.review('--base', work.base, '--previous', str(previous))
+    commit = group.evidence(*Group.RECORDS)
+    assert group.land(commit, *Group.RECORDS) == 1
+    assert group.main() == destination
+
+    # Reassess the integration commit itself, then land the evidence already appended to it.
+    git(work.repo, 'switch', '--detach', group.reviewed)
+    work.reviewer = previous.with_name('full-review')
+    group.review()
+    assert record(group.reviewer)['base'] == destination
+    assert record(group.reviewer)['previous'] is None
+    assert group.land(commit, *Group.RECORDS) == 0
+    assert group.main() == commit
+
+
 def test_land_refuses_an_upper_task_until_main_contains_its_base(work, capsys):
     """A task prepared against a lower branch would bring the lower, unreviewed commits along."""
     lower = work.tip
@@ -693,7 +736,7 @@ def test_land_refuses_an_upper_task_until_main_contains_its_base(work, capsys):
     upper.review('--base', lower)
     commit = upper.evidence(*Group.RECORDS)
     assert upper.land(commit, *Group.RECORDS) == 1
-    assert f'main does not contain the reviewed base {lower}; land the change below it first' in (
+    assert f'main is at {work.base}, not the reviewed base {lower}' in (
         capsys.readouterr().err
     )
     assert upper.main() == work.base

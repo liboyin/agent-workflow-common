@@ -17,8 +17,8 @@ gives the reviewer a fresh worktree at the same commit:
    worktree's root, the base and the tip.
 
 A follow-up names the reviewer worktree of the previous assessment with ``--previous``. That worktree must be
-marked as reviewed, and its tip must be a strict ancestor of the new tip. Its base must be an ancestor of the
-new base, or equal to it, so that the new range holds no commit below the ranges that were reviewed. The new
+marked as reviewed, and its tip must be a strict ancestor of the new tip. Both preparations must have the same base.
+A changed base needs a first assessment against the new destination history. The new
 record holds that tip as the previous tip, so the delta of the follow-up starts where the reviewer stopped.
 
 Neither worktree runs a hook: each is created without a checkout and filled by ``git read-tree``.
@@ -35,9 +35,9 @@ someone's only copy.
 ``land`` brings the reviewed change to a branch. It takes the base and the tip from the reviewer worktree of the
 final review, which ``finish`` must have marked. The evidence commit must have that tip as its sole parent, and its
 tree must equal the tip's tree, apart from an append to each named completion record, ``tasks/closed/<ID>.md``,
-which keeps its mode and its reviewed bytes. It needs at least one record. The branch must contain the base, and
-the commit must contain the branch. ``land`` then fast-forwards the branch to exactly that commit. It moves only
-the branch, never a checkout, and git refuses a branch that a worktree uses. Every check runs before the ref moves.
+which keeps its mode and its reviewed bytes. It needs at least one record. The branch must still be at the reviewed
+base, unless it already points to the evidence commit. ``land`` then fast-forwards the branch to exactly that commit.
+It moves only the branch, never a checkout. Git refuses a branch that a worktree uses.
 
 Configuration: the optional ``worktree_gates`` object of ``agent-workflow.json`` in the source checkout.
 
@@ -288,11 +288,10 @@ def prepare(repo: Path, worktree: Path, base: str | None, previous: Path | None 
     # A follow-up from the tip itself, or from a tip off the branch, would show the reviewer a wrong delta.
     if earlier is not None and (earlier.tip == tip or not _is_ancestor(repo, earlier.tip, tip)):
         raise ValueError(f'the previous tip {earlier.tip} is not a strict ancestor of the tip {tip}')
-    # A base below the previous one would bring commits that neither the earlier ranges nor the delta show.
-    if earlier is not None and not _is_ancestor(repo, earlier.base, base):
+    # A merge can discard a change on the new base without changing the previous tip's tree.
+    if earlier is not None and earlier.base != base:
         raise ValueError(
-            f'the base {base} lies below the previous base {earlier.base}, so no review covered the commits between '
-            'them; name the previous base with --base, or prepare a first assessment of the wider range',
+            f'the base changed from {earlier.base} to {base}; prepare without --previous for a full assessment',
         )
     if not gate(repo, tip):
         return None
@@ -326,14 +325,17 @@ def verify(worktree: Path) -> Review:
 
 
 def start(worktree: Path) -> Review:
-    """Verify a reviewer worktree immediately before the reviewer starts, and mark it as started.
+    """Verify an unfinished reviewer worktree immediately before dispatch, and mark it as started.
 
     Raises:
         ValueError: If the path is in no reviewer worktree that this tool prepared.
-        Changed: If the worktree changed after the preparation.
+        Changed: If the worktree changed after the preparation or already has a finished review.
     """
     review = verify(worktree)
-    _write(worktree, {**_read(worktree), 'started': True})
+    record = _read(worktree)
+    if record.get('reviewed'):
+        raise Changed('this worktree already holds a finished review; prepare a fresh worktree for another review')
+    _write(worktree, {**record, 'started': True})
     return review
 
 
@@ -445,16 +447,15 @@ def land(repo: Path, worktree: Path, commit: str, records: list[str], branch: st
     if problems:
         return problems
     old = _commit(repo, f'refs/heads/{branch}')
-    # Without the base, the fast-forward would also bring the commits below the base, which no review assessed.
-    if not _is_ancestor(repo, review.base, old):
-        return [
-            f'{branch} does not contain the reviewed base {review.base}; land the change below it first, then '
-            'integrate it into the candidate and obtain a follow-up review',
-        ]
+    # An already landed evidence commit is a safe retry. Any new landing must use the exact reviewed base.
+    if old == commit:
+        return []
     if not _is_ancestor(repo, old, commit):
+        return [f'{branch} moved to {old}, which {commit} does not contain; integrate it and obtain a full assessment']
+    if old != review.base:
         return [
-            f'{branch} moved to {old}, which {commit} does not contain; integrate it into the candidate, '
-            'run the gates again and obtain a follow-up review',
+            f'{branch} is at {old}, not the reviewed base {review.base}; land any prerequisite, integrate the '
+            'destination and obtain a full assessment against its current tip',
         ]
     # git branch refuses a branch that a worktree uses, so no checkout changes. It moves only the ref.
     _git(repo, *NO_HOOKS, 'branch', '--force', branch, commit)

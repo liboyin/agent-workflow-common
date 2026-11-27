@@ -452,6 +452,22 @@ def test_dispatch_never_marks_the_worktree_whatever_the_report_says(tmp_path, so
     assert source.run('prepare', str(tmp_path / 'follow-up'), '--previous', str(target)) == 2
 
 
+def test_retry_requires_a_fresh_worktree_after_a_finished_review(tmp_path, source, monkeypatch):
+    """A retry cannot inherit a prior verdict, even if the new reviewer returns a blocked report."""
+    previous = source.review(tmp_path / 'previous')
+    original = record(previous)
+    calls = stub_codex(tmp_path, monkeypatch, STARTED, report('### Verdict\nReview blocked'))
+    log = str(tmp_path / 'events')
+    assert dispatch.main([*FIRST, '--target', str(previous), '--log', log]) == 2
+    assert not calls.exists()
+    assert record(previous) == original
+
+    fresh = source.prepare(tmp_path / 'fresh')
+    assert dispatch.main([*FIRST, '--target', str(fresh), '--log', log]) == 0
+    assert calls.exists()
+    assert not record(fresh).get('reviewed')
+
+
 def test_dispatch_stops_when_the_start_fails(tmp_path, repo, monkeypatch, capsys):
     """A worktree that start refuses is never handed to the CLI."""
     def check(command, target, *arguments):

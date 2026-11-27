@@ -34,7 +34,7 @@ The rules follow ASD-STE100 and ISO 24495-1 loosely. Full compliance with either
 
 ## Glossary
 
-- **Base:** the commit from which a candidate starts. The candidate holds the commits after it, up to the tip. The main branch must contain the base before the candidate lands.
+- **Base:** the commit from which a candidate starts. The candidate holds the commits after it, up to the tip. The destination must be at the base when the candidate lands.
 - **Boundary:** the statement of a change's intent, dependencies, non-goals, validation and done criteria.
 - **Candidate:** the range of commits on a work branch, from a base to a tip, that the gates and the review assess.
 - **Completion record:** the committed file in `tasks/closed/` that records a finished change and its evidence.

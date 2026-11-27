@@ -48,13 +48,13 @@ Wait for the reviewer's exit status and report before you decide on any finding.
 4. Note the processes that you own, if any are relevant.
 5. Update the [working record](#evidence-retention).
 
-For a follow-up, add `--previous <earlier path>`, the reviewer worktree of the previous assessment. The preparation refuses a worktree that no review finished, a tip that is not a strict ancestor of the new tip, and a base below the previous base. The new worktree's record holds the previous tip.
+For a follow-up, add `--previous <earlier path>`, the reviewer worktree of the previous assessment. The preparation refuses a worktree that no review finished, a tip that is not a strict ancestor of the new tip, and a base that differs from the previous base. The new worktree's record holds the previous tip.
 
 The source checkout stays free during the review. Work on another branch, or in another Git worktree. A commit on the work branch only changes the tip of the next preparation.
 
 ### 2. Dispatch (main agent)
 
-Immediately before the reviewer starts, run `worktree_gates.py start <path>`. It checks the reviewer worktree against what the preparation gated, and marks it as started. It prints the root, the base, the tip and, for a follow-up, the previous tip. `dispatch.py` runs it itself. Under Codex, run it before `spawn_agent` and before each `followup_task`. A failure blocks the dispatch.
+Immediately before the reviewer starts, run `worktree_gates.py start <path>`. It verifies the prepared worktree and marks it as started. A finished review needs a fresh worktree for another dispatch. It prints the root, the base, the tip and, for a follow-up, the previous tip. `dispatch.py` runs it itself. Under Codex, run it before `spawn_agent` and before each `followup_task`. A failure blocks the dispatch.
 
 Ask the [recorded reviewer](#reviewer-session) to read this skill and perform step 3. Supply only these items:
 
@@ -159,8 +159,8 @@ Land the change once no Blocking finding remains and every finding has a disposi
 
 1. Append the verdict and its evidence to each completion record. Commit only the append, as one commit on the reviewed tip. The evidence MAY cite the reviewed tip and the candidate's commits, because the landing keeps them.
 2. Run `worktree_gates.py land <path> <commit> --record <record>`, with the reviewer worktree of the final review and `--record` once for each record. It takes the base and the tip from that worktree.
-3. `land` checks that the commit's sole parent is the reviewed tip, that it only appends the evidence, and that `main` contains the base. It then fast-forwards `main` to the commit. It moves only the branch, so first switch any worktree that uses `main` to another branch, and finish any rebase of `main`.
-4. If `main` lacks the base, land the change below it first. If `main` moved, integrate its new tip into the candidate, prepare again and obtain a follow-up review before you land.
+3. `land` checks that the commit's sole parent is the reviewed tip, that it only appends the evidence, and that `main` is at the reviewed base. It then fast-forwards `main` to the commit. It moves only the branch, so first switch any worktree that uses `main` to another branch, and finish any rebase of `main`.
+4. If `main` lacks the base, land the change below it first. If the base changes, integrate the destination, prepare without `--previous` and obtain a full assessment against the new base.
 5. Remove each reviewer worktree with `worktree_gates.py remove <path>`. It refuses a worktree that changed after the preparation or holds an ignored file, because each could be someone's work.
 
 ## Report
