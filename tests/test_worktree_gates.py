@@ -345,9 +345,11 @@ def review(work, *arguments):
     return work.reviewer
 
 
-def finish(work, base=None, tip=None):
+def finish(work, base=None, tip=None, root=None):
     """Run finish on the reviewer worktree, by default with the base and the tip of its record; return the status."""
-    return work.run('finish', str(work.reviewer), '--base', base or work.prepared_base, '--tip', tip or work.tip)
+    root = str(work.reviewer.resolve()) if root is None else root
+    arguments = ['--root', root, '--base', base or work.prepared_base, '--tip', tip or work.tip]
+    return work.run('finish', str(work.reviewer), *arguments)
 
 
 def test_verify_prints_the_identity_of_an_untouched_reviewer_worktree(work, capsys):
@@ -400,7 +402,8 @@ def test_verify_refuses_a_reviewer_worktree_that_changed(work, capsys, change):
     capsys.readouterr()
     tip = work.tip
     for command in ('verify', 'start', 'finish'):
-        arguments = ['--base', work.base, '--tip', tip] if command == 'finish' else []
+        given = ['--root', str(reviewer.resolve()), '--base', work.base, '--tip', tip]
+        arguments = given if command == 'finish' else []
         assert work.run(command, str(reviewer), *arguments) == 1
         assert 'worktree_gates: the reviewer worktree changed after the preparation' in capsys.readouterr().err
     assert 'started' not in record(reviewer)
@@ -447,6 +450,20 @@ def test_finish_refuses_a_worktree_that_holds_another_candidate_than_the_reviewe
     assert f'the reviewer worktree holds the candidate from {work.base} to {work.tip}, not the one from' in (
         capsys.readouterr().err
     )
+    assert 'reviewed' not in record(work.reviewer)
+
+
+def test_finish_refuses_another_started_worktree_of_the_same_candidate(work, capsys):
+    """The root that start printed names the worktree that the reviewer read, so a twin at another path is refused."""
+    assert work.prepare() == 0
+    first = work.reviewer
+    assert work.run('start', str(first)) == 0
+    work.reviewer = first.with_name('twin')
+    assert work.prepare() == 0
+    assert work.run('start', str(work.reviewer)) == 0
+    capsys.readouterr()
+    assert finish(work, root=str(first.resolve())) == 1
+    assert f'the reviewer worktree is at {work.reviewer.resolve()}, not at {first.resolve()}' in capsys.readouterr().err
     assert 'reviewed' not in record(work.reviewer)
 
 
@@ -542,6 +559,22 @@ def test_prepare_refuses_a_previous_worktree_that_no_reviewer_assessed(follow_up
     assert work.prepare('--previous', str(intermediate)) == 2
     assert f'no reviewer assessed the reviewer worktree at {intermediate.resolve()}' in capsys.readouterr().err
     assert not work.reviewer.exists()
+
+
+def test_prepare_refuses_a_follow_up_whose_base_lies_below_the_previous_base(work, capsys):
+    """Commits below the first review's base are in neither the earlier range nor the delta, so they stay out."""
+    lower = work.tip
+    git(work.repo, 'switch', '-q', '-c', 'upper')
+    git(work.repo, 'commit', '-q', '--allow-empty', '-m', 'upper')
+    earlier = review(work, '--base', lower)
+    git(work.repo, 'commit', '-q', '--allow-empty', '-m', 'fix')
+    work.reviewer = work.reviewer.with_name('follow-up')
+    capsys.readouterr()
+    assert work.prepare('--previous', str(earlier)) == 2
+    assert f'the base {work.base} lies below the previous base {lower}' in capsys.readouterr().err
+    assert not work.reviewer.exists()
+    # The same base, or a later one that contains it, keeps the reviewed ranges whole.
+    assert work.prepare('--base', lower, '--previous', str(earlier)) == 0
 
 
 def test_prepare_refuses_a_previous_worktree_that_changed(follow_up, capsys):

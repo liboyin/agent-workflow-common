@@ -96,7 +96,8 @@ class Source:
         self.prepare(worktree, *arguments)
         assert self.run('start', str(worktree)) == 0
         identity = record(worktree)
-        assert self.run('finish', str(worktree), '--base', identity['base'], '--tip', identity['tip']) == 0
+        arguments = ['--root', identity['root'], '--base', identity['base'], '--tip', identity['tip']]
+        assert self.run('finish', str(worktree), *arguments) == 0
         return worktree
 
 
@@ -151,7 +152,15 @@ def stub_codex(tmp_path, monkeypatch, *events, status=0, login=0, review=''):
 
 
 STARTED = {'type': 'thread.started', 'thread_id': 'abc'}
-REPORT = {'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'No blocking findings.'}}
+VERDICT = '## Adversarial Review Report\n\n### Verdict\n\nNo blocking findings'
+
+
+def report(text):
+    """Return the event of the reviewer's final message."""
+    return {'type': 'item.completed', 'item': {'type': 'agent_message', 'text': text}}
+
+
+REPORT = report(VERDICT)
 FIRST = ['--record', 'rec.md', '--boundary', 'tasks/open/T1.md', '--purpose', 'Do a thing.']
 
 
@@ -164,7 +173,8 @@ def test_dispatch_names_the_range_of_the_reviewer_worktree(tmp_path, source, mon
     with patch.object(dispatch.subprocess, 'run', wraps=subprocess.run) as run:
         status = dispatch.main([*FIRST, '--target', str(target), '--log', str(log)])
     # An open non-terminal stdin makes the CLI wait for more prompt text instead of starting.
-    assert run.call_args_list[-1].kwargs['stdin'] is subprocess.DEVNULL
+    [cli] = [call for call in run.call_args_list if call.args[0][:2] == ['codex', 'exec']]
+    assert cli.kwargs['stdin'] is subprocess.DEVNULL
     arguments = arguments_file.read_text(encoding='utf-8')
     tip = source.head()
     assert status == 0
@@ -181,7 +191,7 @@ def test_dispatch_names_the_range_of_the_reviewer_worktree(tmp_path, source, mon
     assert "under the skill's rules.\n" in arguments
     assert 'Accepted boundary: tasks/open/T1.md\n' in arguments
     output = capsys.readouterr()
-    assert output.out == 'SESSION abc\nNo blocking findings.\n'
+    assert output.out == f'SESSION abc\n{VERDICT}\n'
     assert output.err == ''
     assert 'thread.started' in log.read_text(encoding='utf-8')
     # The worktree was started before the CLI ran, and finish accepted it after the report.
@@ -403,10 +413,43 @@ def test_dispatch_refuses_a_verdict_on_another_candidate(tmp_path, source, monke
     capsys.readouterr()
     assert dispatch.main([*FIRST, '--target', str(target), '--log', str(tmp_path / 'log')]) == 1
     output = capsys.readouterr()
-    assert output.out == 'SESSION abc\nNo blocking findings.\n'
+    assert output.out == f'SESSION abc\n{VERDICT}\n'
     assert message in output.err
     assert 'The report is not a verdict on the prepared candidate. Do not accept it' in output.err
     assert not record(target).get('reviewed')
+
+
+@pytest.mark.parametrize('text', [
+    '### Verdict\n\nNo blocking findings',
+    '### Findings\n\n1. **Blocking**\n\n### Verdict\n\n2 blocking findings. Fix and review again',
+    '### Verdict\n\n1 blocking finding. Fix and review again',
+], ids=['clean', 'blocking', 'one-blocking'])
+def test_a_verdict_that_assesses_the_candidate_marks_the_worktree(tmp_path, source, monkeypatch, text):
+    """A clean verdict and one with blocking findings both assessed the whole range, so a follow-up may start there."""
+    target = source.prepare(tmp_path / 'reviewer')
+    stub_codex(tmp_path, monkeypatch, STARTED, report(text))
+    assert dispatch.main([*FIRST, '--target', str(target), '--log', str(tmp_path / 'log')]) == 0
+    assert record(target)['reviewed'] is True
+
+
+@pytest.mark.parametrize('text', [
+    '### Verdict\n\nReview blocked: the scratch copy could not be made',
+    'I could not finish the review.',
+    '### Verdict\n\n',
+    'Review blocked, so no ### Verdict section follows',
+], ids=['blocked', 'no-heading', 'empty-verdict', 'blocked-after-heading-text'])
+def test_a_report_that_assessed_nothing_leaves_the_worktree_unmarked(
+    tmp_path, source, monkeypatch, capsys, text,
+):
+    """A blocked or unfinished review cannot start the delta of a follow-up, so finish never runs."""
+    target = source.prepare(tmp_path / 'reviewer')
+    stub_codex(tmp_path, monkeypatch, STARTED, report(text))
+    capsys.readouterr()
+    assert dispatch.main([*FIRST, '--target', str(target), '--log', str(tmp_path / 'log')]) == 1
+    assert 'holds no verdict that assesses the candidate' in capsys.readouterr().err
+    assert record(target)['started'] is True
+    assert 'reviewed' not in record(target)
+    assert source.run('prepare', str(tmp_path / 'follow-up'), '--previous', str(target)) == 2
 
 
 def test_dispatch_stops_when_the_start_fails(tmp_path, repo, monkeypatch, capsys):

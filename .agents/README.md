@@ -125,8 +125,9 @@ Run `.agents/tools/snapshot.py [UNTRACKED...] > before.json` from a repository, 
 - A first assessment needs `--record`, `--log`, `--boundary` and `--purpose`.
 - A task group passes `--boundary` once for each task, and the prompt names every boundary.
 - A follow-up needs `--record`, `--log`, `--resume SESSION` and `--delta`, and a worktree that `prepare --previous` made. The prompt names the delta as the diff from the previous tip of the record to the new tip.
-- The tool runs `worktree_gates.py start` immediately before the CLI. After a report, it runs `finish` with the base and the tip of the prompt.
-- The exit status is the CLI's status. It is 1 for a run without a report, and for a report that `finish` refuses, which is no verdict on the prepared candidate.
+- The tool runs `worktree_gates.py start` immediately before the CLI. After a report, it runs `finish` with the root, the base and the tip of the prompt.
+- It skips `finish` for a report whose verdict is `Review blocked`, or that holds no verdict in the format of the review skill. The worktree then stays unmarked.
+- The exit status is the CLI's status. It is 1 for a run without a report, for a report without an assessing verdict, and for a report that `finish` refuses.
 - It is 2 for a target that is no unchanged reviewer worktree, a follow-up without a previous tip, a missing CLI, a missing login or an invalid configuration.
 - The tool runs the CLI with `--dangerously-bypass-approvals-and-sandbox`. Use it only where the user accepts that.
 
@@ -137,10 +138,10 @@ The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Ea
 - [mutate.py](skills/adversarial-review/references/mutate.py) runs tests and mutants in an isolated scratch copy, and checks that the modules came from the copy.
 - [worktree_gates.py](skills/adversarial-review/references/worktree_gates.py) prepares a committed candidate for review and lands it.
   - `prepare PATH [--base COMMIT] [--previous EARLIER_PATH]` refuses uncommitted work outside `worktree_gates.local_only`. It runs `./run-gates.sh` on the tip in a temporary worktree, and then creates the reviewer worktree at `PATH`. The base defaults to the merge base with the branch `main`.
-  - For a follow-up, `--previous` names the reviewer worktree of the previous assessment. Its review must be finished, and its tip must be a strict ancestor of the new tip.
+  - For a follow-up, `--previous` names the reviewer worktree of the previous assessment. Its review must be finished, and its tip must be a strict ancestor of the new tip. Its base must be an ancestor of the new base, or equal to it.
   - `verify PATH` checks that the reviewer worktree is still a clean checkout of the gated tip at its recorded root. It prints the root, the base, the tip and, for a follow-up, the previous tip.
   - `start PATH` verifies the worktree immediately before the reviewer starts, and marks it as started.
-  - `finish PATH --base BASE --tip TIP` verifies a started worktree against the base and the tip that the reviewer was given, and marks it as reviewed.
+  - `finish PATH --root ROOT --base BASE --tip TIP` verifies a started worktree against the values that `start` printed, and marks it as reviewed.
   - `land PATH COMMIT --record RECORD...` takes the base and the tip from the final reviewer worktree, which `finish` marked. The commit's sole parent must be that tip, and it may only append evidence to each record, a `tasks/closed/<ID>.md`.
   - `land` refuses a `main` that lacks the base or that the commit does not contain, and otherwise fast-forwards `main`. It moves only the branch, so it refuses a `main` that a worktree uses, also during a rebase.
   - `remove PATH` removes a reviewer worktree that passes `verify`. It refuses one with an ignored file, which could be someone's only copy.

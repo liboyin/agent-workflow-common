@@ -17,18 +17,20 @@ gives the reviewer a fresh worktree at the same commit:
    worktree's root, the base and the tip.
 
 A follow-up names the reviewer worktree of the previous assessment with ``--previous``. That worktree must be
-marked as reviewed, and its tip must be a strict ancestor of the new tip. The new record holds that tip as the
-previous tip, so the delta of the follow-up starts where the reviewer stopped.
+marked as reviewed, and its tip must be a strict ancestor of the new tip. Its base must be an ancestor of the
+new base, or equal to it, so that the new range holds no commit below the ranges that were reviewed. The new
+record holds that tip as the previous tip, so the delta of the follow-up starts where the reviewer stopped.
 
 Neither worktree runs a hook: each is created without a checkout and filled by ``git read-tree``.
 
 ``verify`` checks that a reviewer worktree is still a clean checkout of its tip at the recorded root. It prints
-the root, the base, the tip and, for a follow-up, the previous tip. A subdirectory resolves to the root, and every
-reviewer path uses the printed root. ``start`` verifies the worktree immediately before the reviewer starts and
-marks it as started. ``finish`` verifies it again before the main agent accepts the verdict. It takes the base and
-the tip that the reviewer was given, refuses another candidate or a worktree that was never started, and marks it
-as reviewed. Both print the same lines as ``verify``. ``remove`` removes a
-reviewer worktree that passes ``verify``. It refuses one with an ignored file, which could be someone's only copy.
+the root, the base, the tip and, for a follow-up, the previous tip. A subdirectory resolves to the root, and
+every reviewer path uses the printed root. ``start`` verifies the worktree immediately before the reviewer
+starts and marks it as started. ``finish`` verifies it again before the main agent accepts the verdict. It takes
+the root, the base and the tip that ``start`` printed. It refuses another worktree, another candidate or a
+worktree that was never started, and marks it as reviewed. Both print the same lines as ``verify``. ``remove``
+removes a reviewer worktree that passes ``verify``. It refuses one with an ignored file, which could be
+someone's only copy.
 
 ``land`` brings the reviewed change to a branch. It takes the base and the tip from the reviewer worktree of the
 final review, which ``finish`` must have marked. The evidence commit must have that tip as its sole parent, and its
@@ -282,15 +284,21 @@ def prepare(repo: Path, worktree: Path, base: str | None, previous: Path | None 
     for name in dirty:
         print(f'worktree_gates: the local change in {name} stays out of the review, as local_only declares')
     base, tip = resolve_range(repo, base)
-    earlier = None if previous is None else reviewed(previous).tip
+    earlier = None if previous is None else reviewed(previous)
     # A follow-up from the tip itself, or from a tip off the branch, would show the reviewer a wrong delta.
-    if earlier is not None and (earlier == tip or not _is_ancestor(repo, earlier, tip)):
-        raise ValueError(f'the previous tip {earlier} is not a strict ancestor of the tip {tip}')
+    if earlier is not None and (earlier.tip == tip or not _is_ancestor(repo, earlier.tip, tip)):
+        raise ValueError(f'the previous tip {earlier.tip} is not a strict ancestor of the tip {tip}')
+    # A base below the previous one would bring commits that neither the earlier ranges nor the delta show.
+    if earlier is not None and not _is_ancestor(repo, earlier.base, base):
+        raise ValueError(
+            f'the base {base} lies below the previous base {earlier.base}, so no review covered the commits between '
+            'them; name the previous base with --base, or prepare a first assessment of the wider range',
+        )
     if not gate(repo, tip):
         return None
     _add_worktree(repo, worktree, tip)
-    review = Review(_toplevel(worktree), base, tip, earlier)
-    _write(worktree, {'root': review.root, 'base': base, 'tip': tip, 'previous': earlier})
+    review = Review(_toplevel(worktree), base, tip, None if earlier is None else earlier.tip)
+    _write(worktree, {'root': review.root, 'base': base, 'tip': tip, 'previous': review.previous})
     return review
 
 
@@ -329,17 +337,20 @@ def start(worktree: Path) -> Review:
     return review
 
 
-def finish(worktree: Path, base: str, tip: str) -> Review:
+def finish(worktree: Path, root: str, base: str, tip: str) -> Review:
     """Verify a reviewer worktree before the verdict is accepted, and mark it as reviewed.
 
-    ``base`` and ``tip`` are what the reviewer was given. A worktree that was substituted for the one that the
-    reviewer started in holds another candidate, or a record without the mark of ``start``.
+    ``root``, ``base`` and ``tip`` are what ``start`` printed and the reviewer was given. A worktree that was
+    substituted for the one that the reviewer started in has another root, holds another candidate, or has a
+    record without the mark of ``start``.
 
     Raises:
         ValueError: If the path is in no reviewer worktree that this tool prepared, or a revision names no commit.
-        Changed: If the worktree changed, holds another candidate, or was never started.
+        Changed: If the worktree changed, is another worktree, holds another candidate, or was never started.
     """
     review = verify(worktree)
+    if os.path.realpath(root) != review.root:
+        raise Changed(f'the reviewer worktree is at {review.root}, not at {root}, where the reviewer started')
     given = _commit(Path(review.root), base), _commit(Path(review.root), tip)
     if given != (review.base, review.tip):
         raise Changed(
@@ -481,6 +492,7 @@ def main(argv: list[str] | None = None) -> int:
         'finish', help='verify a started reviewer worktree before the verdict is accepted, and mark it as reviewed',
     )
     finishing.add_argument('worktree', type=Path)
+    finishing.add_argument('--root', required=True, help='the root that start printed')
     finishing.add_argument('--base', required=True, help='the base that the reviewer was given')
     finishing.add_argument('--tip', required=True, help='the tip that the reviewer was given')
     removing = commands.add_parser('remove', help='remove a reviewer worktree that prepare made')
@@ -505,7 +517,7 @@ def main(argv: list[str] | None = None) -> int:
             check = verify if args.command == 'verify' else start
             print(check(args.worktree.resolve()).lines(), end='')
         elif args.command == 'finish':
-            print(finish(args.worktree.resolve(), args.base, args.tip).lines(), end='')
+            print(finish(args.worktree.resolve(), args.root, args.base, args.tip).lines(), end='')
         elif args.command == 'remove':
             remove(repo, args.worktree.resolve())
         else:

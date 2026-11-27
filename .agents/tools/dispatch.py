@@ -7,11 +7,14 @@ directory all use the root that it prints, and the prompt names the base and the
 needs a worktree that ``prepare --previous`` made, and its delta is the diff from the previous tip that the
 record holds to the new tip.
 
-``worktree_gates.py start`` runs immediately before the CLI. After a report, ``worktree_gates.py finish`` checks
-the worktree against the base and the tip of the prompt. If it fails, the verdict belongs to no verified candidate,
-and the tool says so and exits 1. Standard input is closed, because the CLI otherwise waits for more prompt text. The
-raw event stream goes to ``--log``, and the session ID and the reviewer's report are printed. A missing CLI or
-login stops the dispatch before anything is sent. A task group passes ``--boundary`` once for each task.
+``worktree_gates.py start`` runs immediately before the CLI. After a report whose verdict assesses the
+candidate, ``worktree_gates.py finish`` checks the worktree against the root, the base and the tip of the
+prompt. If it fails, the verdict belongs to no verified candidate, and the tool says so and exits 1. A report
+whose verdict is ``Review blocked``, or that has no verdict of the review skill's report, assessed nothing: the
+tool exits 1 and leaves the worktree unmarked, so it cannot start the delta of a follow-up. Standard input is
+closed, because the CLI otherwise waits for more prompt text. The raw event stream goes to ``--log``, and the
+session ID and the reviewer's report are printed. A missing CLI or login stops the dispatch before anything is
+sent. A task group passes ``--boundary`` once for each task.
 
 Configuration: the ``dispatch`` object of ``agent-workflow.json`` at the root of the reviewer worktree. Every
 value is a string.
@@ -36,6 +39,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -55,6 +59,10 @@ _NOT_ACCEPTED = (
     'The report is not a verdict on the prepared candidate. Do not accept it: prepare a new reviewer worktree and '
     'dispatch again.'
 )
+
+
+# The verdicts of the review skill's report that assess the candidate. "Review blocked" is the third.
+_ASSESSED = re.compile(r'(?:No blocking findings|\d+ blocking findings?)\b')
 
 
 _BLOCKED = (
@@ -175,6 +183,16 @@ def follow_up_prompt(target: Path, base: str, tip: str, previous: str, record: s
     )
 
 
+def assessed(report: str) -> bool:
+    """Return whether the report's verdict, the first line after its last ``### Verdict`` heading, assesses it.
+
+    A ``Review blocked`` verdict, or a report without the heading, is no assessment of the candidate.
+    """
+    _, heading, verdict = report.rpartition('### Verdict')
+    lines = [line.strip() for line in verdict.splitlines() if line.strip()]
+    return bool(heading and lines and _ASSESSED.match(lines[0]))
+
+
 def codex_command(prompt: str, session: str | None, config: Config) -> list[str]:
     """Return the Codex CLI command for a first assessment, or for resuming ``session``."""
     options = [
@@ -275,8 +293,15 @@ def main(argv: list[str] | None = None) -> int:
     if report is None:
         print('dispatch: the reviewer returned no report', file=sys.stderr)
         return 1
+    if not assessed(report):
+        print(
+            'dispatch: the report holds no verdict that assesses the candidate, such as after Review blocked, so '
+            'the reviewer worktree stays unmarked. Report the verdict to the user before any follow-up.',
+            file=sys.stderr,
+        )
+        return 1
     try:
-        worktree_gates('finish', target, '--base', base, '--tip', tip)
+        worktree_gates('finish', target, '--root', review['ROOT'], '--base', base, '--tip', tip)
     except ValueError as error:
         print(f'dispatch: {error}. {_NOT_ACCEPTED}', file=sys.stderr)
         return 1

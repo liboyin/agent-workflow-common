@@ -48,7 +48,7 @@ Wait for the reviewer's exit status and report before you decide on any finding.
 4. Note the processes that you own, if any are relevant.
 5. Update the [working record](#evidence-retention).
 
-For a follow-up, add `--previous <earlier path>`, the reviewer worktree of the previous assessment. The preparation refuses a worktree that no review finished, and a tip that is not a strict ancestor of the new tip. The new worktree's record holds the previous tip.
+For a follow-up, add `--previous <earlier path>`, the reviewer worktree of the previous assessment. The preparation refuses a worktree that no review finished, a tip that is not a strict ancestor of the new tip, and a base below the previous base. The new worktree's record holds the previous tip.
 
 The source checkout stays free during the review. Work on another branch, or in another Git worktree. A commit on the work branch only changes the tip of the next preparation.
 
@@ -125,7 +125,9 @@ Then finish:
 
 ### 4. Validate and decide (main agent)
 
-1. Run `worktree_gates.py finish <path> --base <base> --tip <tip>`, with the base and the tip that the reviewer was given. It checks the worktree again and marks it as reviewed. `dispatch.py` runs it itself. A failure blocks acceptance of the review.
+1. Run `worktree_gates.py finish <path> --root <root> --base <base> --tip <tip>`, with the values that `start` printed. It checks the worktree again and marks it as reviewed. A failure blocks acceptance of the review.
+   - Run it only for a verdict that assesses the candidate. After `Review blocked`, leave the worktree unmarked, so that no follow-up starts from it.
+   - `dispatch.py` runs `finish` itself, and skips it after `Review blocked`.
 2. Investigate each finding yourself. Do not change the reviewer's classification.
 3. Record each finding as **Validated**, **Could not validate** or **Not independently validated**. Add the evidence and the disposition.
 4. Report every Non-blocking finding and every unfixed Nit to the user.
