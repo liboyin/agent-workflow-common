@@ -5,6 +5,13 @@
 # check here. pytest's own --cov-fail-under only guards the project total, which is why per-file
 # enforcement lives here instead of in pyproject.toml.
 #
+# The measurement always includes the package: the gate passes --cov=<package> to pytest before the
+# caller's options, and pytest-cov keeps every other --cov source that the project's options name.
+# The gate then requires every module of the package in the report, because a bare --cov, an omit
+# pattern or --cov-reset can still drop one. A module is a .py file under the package directory whose
+# name, and each directory name between, is a Python identifier. The gate refuses a symlinked
+# directory in the package, a symlink whose target it cannot inspect, and a directory that it cannot list.
+#
 # Usage: ./check-coverage.sh [pytest options...]
 # Extra arguments are forwarded to pytest. Selecting a subset of tests makes the per-file gate
 # meaningless, so pass options (e.g. -x, -q), not test paths.
@@ -69,8 +76,8 @@ PY
 # without it, python3 reading its program from stdin would look in the working directory first. A
 # package directory that is a symlink resolves to its target on both sides, so the check also requires
 # the resolved package to lie inside the working directory.
-python3 -P - <<'PY' || exit 1
-"""Exit with a message unless the project's package resolves to the working directory's package."""
+package="$(python3 -P - <<'PY'
+"""Print the project's package, or exit with a message unless it resolves to the working directory's."""
 import importlib.util
 import sys
 import tomllib
@@ -97,27 +104,75 @@ if actual is not None and actual == expected.resolve() and not actual.is_relativ
 if actual is None or actual != expected.resolve():
     sys.exit(f"check-coverage: {package} resolves to {actual}, not {expected}; "
              "set PYTHONPATH to this tree's root so the gate measures this tree")
+print(package)
 PY
+)" || exit 1
 
 report="$(mktemp -t coverage-XXXXXXXX.json)"
 trap 'rm -f "$report"' EXIT
 
-pytest --cov-report="json:$report" "$@"
+pytest --cov-report="json:$report" --cov="$package" "$@"
 pytest_status=$?
 if [ ! -s "$report" ]; then
     echo "check-coverage: pytest produced no coverage report (exit ${pytest_status})" >&2
     exit 1
 fi
 
-python3 - "$report" "$threshold" <<'PY'
-"""Report every measured file whose statement or branch coverage is below the threshold."""
+python3 - "$report" "$threshold" "$package" <<'PY'
+"""Report every module of the package that is not measured, and every file below the threshold."""
 import json
+import os
 import sys
+from pathlib import Path
 
-report_path, raw_threshold = sys.argv[1], sys.argv[2]
+report_path, raw_threshold, package = sys.argv[1], sys.argv[2], sys.argv[3]
 threshold = float(raw_threshold)
 with open(report_path, encoding='utf-8') as handle:
     report = json.load(handle)
+
+
+def cannot_list(error):
+    """Stop the gate, because a directory that it cannot list could hide a module of the package."""
+    sys.exit(f"check-coverage: cannot list {os.path.relpath(error.filename, root)} ({error.strerror}); "
+             f"the gate must see every module of {package}")
+
+
+def package_modules(directory):
+    """Return the resolved path of every module under the package directory, which must be resolved.
+
+    Only a directory whose name is an identifier can hold modules, so the walk skips the others. It
+    refuses a symlinked directory, because neither os.walk nor coverage.py looks behind one, and a
+    symlink whose target it cannot inspect, which could be such a directory.
+    """
+    modules = set()
+    for parent, directories, names in os.walk(directory, onerror=cannot_list):
+        directories[:] = [name for name in directories if name.isidentifier()]
+        for name in directories:
+            if Path(parent, name).is_symlink():
+                sys.exit(f"check-coverage: {os.path.relpath(Path(parent, name), root)} is a symlinked directory "
+                         f"in {package}, and coverage.py finds no module behind it; replace it with the directory")
+        for name in names:
+            path = Path(parent, name)
+            if name.endswith('.py') and name[:-3].isidentifier():
+                modules.add(path.resolve())
+            # os.walk lists a symlink among the files when it cannot stat the target, even a directory.
+            elif name.isidentifier() and path.is_symlink() and not os.path.isfile(path):
+                sys.exit(f"check-coverage: {os.path.relpath(path, root)} is a symlink in {package} whose target "
+                         "the gate cannot inspect, and it could hide a module; replace it with what it links to")
+    return modules
+
+
+# coverage.py reports a path relative to the working directory, or an absolute one outside it, and a
+# package that is symlinked inside the tree under its target's path, so both sides compare resolved.
+root = Path.cwd().resolve()
+measured = {(root / path).resolve() for path in report['files']}
+unmeasured = sorted(package_modules((root / package).resolve()) - measured)
+if unmeasured:
+    print(f"\ncheck-coverage: the coverage report lacks these modules of {package}:", file=sys.stderr)
+    for path in unmeasured:
+        print(f"  {os.path.relpath(path, root)}", file=sys.stderr)
+    print("Measure the whole package: remove a bare --cov, an omit pattern or --cov-reset that drops them, "
+          "and give each directory of the package an __init__.py.", file=sys.stderr)
 
 
 def percentages(summary):
@@ -148,11 +203,14 @@ if failures:
     for path, statement_percent, branch_percent in failures:
         branch_text = 'n/a' if branch_percent is None else f'{branch_percent:.1f}%'
         print(f"  {path}: {statement_percent:.1f}% / {branch_text}", file=sys.stderr)
+if failures or unmeasured:
     sys.exit(1)
 
+# A package of empty modules measures no statement, so the total can be None on a passing run too.
+total_statement_text = 'n/a' if total_statement is None else f'{total_statement:.1f}%'
 total_branch_text = 'n/a' if total_branch is None else f'{total_branch:.1f}%'
 print(f"\nCoverage gate passed: every file and the total reach {threshold:g}% "
-      f"(total {total_statement:.1f}% statement / {total_branch_text} branch).")
+      f"(total {total_statement_text} statement / {total_branch_text} branch).")
 PY
 coverage_status=$?
 

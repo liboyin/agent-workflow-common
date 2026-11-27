@@ -24,7 +24,7 @@ The probe used a temporary project named `example`. It contained an untouched fu
 
 Require the intended application sources in the measurement and preserve additional project-owned sources. Use the probe as a regression test. The gate should fail when the application goes untested and pass when the tests cover the required sources.
 
-**Disposition:** validated by the same probe. [T2](tasks/open/T2.md) fixes it.
+**Disposition:** validated by the same probe. [T2](tasks/closed/T2.md) fixed it.
 
 ### 3. Medium priority — Harness portability depends on Codex for review
 

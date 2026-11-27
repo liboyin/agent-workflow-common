@@ -1,6 +1,8 @@
-"""Exercise the coverage gate script with an owned pytest stub and synthetic coverage reports."""
+"""Exercise the coverage gate script with an owned pytest stub and synthetic reports, and with the real pytest."""
 
 import json
+import os
+import platform
 import shlex
 import shutil
 import subprocess
@@ -37,15 +39,18 @@ def summary(statements, covered_lines, branches, covered_branches):
     }
 
 
-def report(files):
+def report(files, package_files=('sample_app/__init__.py',)):
     """Build a coverage.py JSON report whose totals sum the given per-file summaries.
 
     Args:
         files: Mapping of measured path to its summary.
+        package_files: Paths of the package's modules, added with nothing measured, because the gate
+            requires every module of the package in the report. By default the stub's empty package.
 
     Returns:
         A report mapping with ``files`` and ``totals``.
     """
+    files = {**{path: summary(0, 0, 0, 0) for path in package_files}, **files}
     keys = ('num_statements', 'covered_lines', 'num_branches', 'covered_branches')
     totals = {key: sum(data[key] for data in files.values()) for key in keys}
     return {'files': {path: {'summary': data} for path, data in files.items()}, 'totals': totals}
@@ -71,7 +76,8 @@ MATCHING_PIN = object()
 
 def run_gate(
     runner, *, coverage_report=None, pytest_status=0, threshold=None, args=(), python_version=MATCHING_PIN,
-    package_root=None, package_link=None, pyproject='[project]\nname = "sample-app"\n',
+    package_root=None, package_link=None, pyproject='[project]\nname = "sample-app"\n', modules=(),
+    links=None, setup=None,
 ):
     """Run the gate through the shared owned-subprocess runner with a ``pytest`` stub first on ``PATH``.
 
@@ -92,6 +98,9 @@ def run_gate(
             instead of an empty package; the target must already hold ``__init__.py``.
         pyproject: Content of the ``pyproject.toml`` written to the working directory, or None to write
             none. By default it names the project ``sample-app``, whose package is ``sample_app``.
+        modules: Further empty files to create, at paths relative to the working directory's package.
+        links: Mapping of a path relative to the package to the target of a symlink created there.
+        setup: A callable run after the package is built and before the gate runs.
 
     Returns:
         The completed process and the stub's recorded arguments, or None if the stub never ran.
@@ -108,6 +117,13 @@ def run_gate(
         (runner.cwd / 'sample_app' / '__init__.py').touch()
     else:
         (runner.cwd / 'sample_app').symlink_to(package_link)
+    for module in modules:
+        (runner.cwd / 'sample_app' / module).parent.mkdir(parents=True, exist_ok=True)
+        (runner.cwd / 'sample_app' / module).touch()
+    for link, target in (links or {}).items():
+        (runner.cwd / 'sample_app' / link).symlink_to(target)
+    if setup is not None:
+        setup()
     stub_dir = runner.cwd / 'bin'
     stub_dir.mkdir()
     invocations = runner.cwd / 'pytest-invocation'
@@ -290,6 +306,14 @@ def test_boundary_thresholds_are_accepted_and_applied(run_shell_script, threshol
     assert f'every file and the total reach {threshold}%' in result.stdout
 
 
+def test_a_package_of_empty_modules_passes(run_shell_script):
+    """A report whose files measure no statement passes, and its total reads n/a instead of crashing the gate."""
+    result, _ = run_gate(run_shell_script, coverage_report=report({}), threshold='100')
+
+    assert result.returncode == 0, result.stderr
+    assert 'every file and the total reach 100% (total n/a statement / n/a branch).' in result.stdout
+
+
 def test_hundred_threshold_still_rejects_incomplete_coverage(run_shell_script):
     """The inclusive upper bound keeps comparing files rather than accepting everything."""
     result, _ = run_gate(run_shell_script, coverage_report=report({'pkg/a.py': summary(10, 9, 4, 4)}), threshold='100')
@@ -303,8 +327,9 @@ def test_pytest_receives_owned_report_path_then_forwarded_arguments(run_shell_sc
     _, recorded = run_gate(run_shell_script, coverage_report=PASSING_REPORT, args=('-q', '-p', 'no:cacheprovider'))
 
     assert recorded is not None
-    report_option, *forwarded = recorded
+    report_option, package_option, *forwarded = recorded
     assert report_option.startswith(f'--cov-report=json:{run_shell_script.temp}/coverage-')
+    assert package_option == '--cov=sample_app'
     assert forwarded == ['-q', '-p', 'no:cacheprovider']
 
 
@@ -354,3 +379,230 @@ def test_pytest_failure_status_takes_precedence_over_passing_coverage(run_shell_
 
     assert result.returncode == 3
     assert 'Coverage gate passed' in result.stdout
+
+
+def test_a_report_without_a_module_of_the_package_fails_and_names_it(run_shell_script):
+    """A module of the package missing from the report fails the gate, even when every reported file passes."""
+    without_package = report({'pkg/a.py': summary(10, 10, 4, 4)}, package_files=())
+
+    result, _ = run_gate(run_shell_script, coverage_report=without_package)
+
+    assert result.returncode == 1
+    assert 'check-coverage: the coverage report lacks these modules of sample_app:\n  sample_app/__init__.py\n' in (
+        result.stderr
+    )
+    assert 'Coverage gate passed' not in result.stdout
+
+
+def test_every_module_in_the_subpackages_must_be_in_the_report(run_shell_script):
+    """Each module counts, at any depth, so a report that holds the package's other modules still fails."""
+    present = ('sample_app/__init__.py', 'sample_app/sub/__init__.py')
+    result, _ = run_gate(
+        run_shell_script, coverage_report=report({}, package_files=present),
+        modules=('sub/__init__.py', 'sub/deep/__init__.py', 'sub/deep/mod.py'),
+    )
+
+    assert result.returncode == 1
+    assert '\n  sample_app/sub/deep/__init__.py\n  sample_app/sub/deep/mod.py\n' in result.stderr
+    assert '  sample_app/sub/__init__.py' not in result.stderr
+
+
+def test_a_symlinked_module_matches_the_target_path_that_coverage_reports(run_shell_script):
+    """coverage.py reports a symlinked module under its target's path, so the gate resolves both sides."""
+    (run_shell_script.cwd / 'shared.py').touch()
+    coverage_report = report({'shared.py': summary(1, 1, 0, 0)})
+
+    result, _ = run_gate(run_shell_script, coverage_report=coverage_report, links={'link.py': '../shared.py'})
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_symlinked_directory_in_the_package_fails_the_gate(run_shell_script):
+    """Neither the walk nor coverage.py looks behind a directory symlink, so a subpackage there is refused."""
+    real = run_shell_script.cwd / 'real_sub'
+    real.mkdir()
+    (real / '__init__.py').touch()
+    (real / 'extra.py').touch()
+
+    result, _ = run_gate(run_shell_script, coverage_report=PASSING_REPORT, links={'sub': '../real_sub'})
+
+    assert result.returncode == 1
+    assert result.stderr.startswith('check-coverage: sample_app/sub is a symlinked directory in sample_app')
+    assert 'Coverage gate passed' not in result.stdout
+
+
+@pytest.mark.parametrize('target', ['missing', 'unsearchable'])
+def test_a_symlink_whose_target_the_gate_cannot_inspect_fails_it(run_shell_script, target):
+    """os.walk lists such a symlink among the files, even if it leads to a subpackage, so the gate refuses it."""
+    if target == 'unsearchable' and os.geteuid() == 0:
+        pytest.skip('root searches a directory without search permission')
+    locked = run_shell_script.cwd / 'locked'
+    real = locked / 'real_sub'
+    if target == 'unsearchable':
+        real.mkdir(parents=True)
+        (real / '__init__.py').touch()
+        (real / 'extra.py').touch()
+    try:
+        result, _ = run_gate(
+            run_shell_script, coverage_report=PASSING_REPORT, links={'sub': '../locked/real_sub'},
+            setup=lambda: locked.chmod(0) if target == 'unsearchable' else None,
+        )
+    finally:
+        if locked.exists():
+            locked.chmod(0o755)
+
+    assert result.returncode == 1
+    assert result.stderr.startswith('check-coverage: sample_app/sub is a symlink in sample_app whose target ')
+    assert 'Coverage gate passed' not in result.stdout
+
+
+def test_a_symlink_to_a_file_that_is_no_module_passes(run_shell_script):
+    """A symlink to a regular file whose name is no module, such as a data file, cannot hide a subpackage."""
+    (run_shell_script.cwd / 'notes.txt').touch()
+
+    result, _ = run_gate(run_shell_script, coverage_report=PASSING_REPORT, links={'NOTES': '../notes.txt'})
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason='root lists a directory without read permission')
+@pytest.mark.parametrize('name', ['sub', 'not-a-package'])
+def test_a_directory_that_the_gate_cannot_list_fails_it_only_if_it_can_hold_modules(run_shell_script, name):
+    """An unreadable subpackage could hide a module, so it fails the gate; a directory that is no package is skipped."""
+    locked = run_shell_script.cwd / 'sample_app' / name
+    try:
+        result, _ = run_gate(
+            run_shell_script, coverage_report=PASSING_REPORT, modules=(f'{name}/extra.py',),
+            setup=lambda: locked.chmod(0),
+        )
+    finally:
+        locked.chmod(0o755)
+
+    if name == 'sub':
+        assert result.returncode == 1
+        assert result.stderr.startswith('check-coverage: cannot list sample_app/sub (Permission denied);')
+    else:
+        assert result.returncode == 0, result.stderr
+
+
+def test_files_that_are_not_modules_of_the_package_are_not_required(run_shell_script):
+    """A .py file whose name or directory is no identifier, and a file of another type, cannot fail the gate."""
+    result, _ = run_gate(
+        run_shell_script, coverage_report=PASSING_REPORT,
+        modules=('.#lock.py', 'my-tool.py', 'my-data/script.py', 'data.txt', 'stub.pyi'),
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
+# The tests below run the real pytest and pytest-cov of this interpreter in a temporary project, the
+# project of finding 2 of the framework review: a package example, a further source, and tests.
+EXAMPLE = {'example/__init__.py': 'def untouched():\n    return 1\n'}
+OTHER = {
+    'other/__init__.py': 'value = 1\n',
+    'tests/test_other.py': 'import other\n\n\ndef test_other():\n    assert other.value == 1\n',
+}
+TESTS_EXAMPLE = {
+    'tests/test_example.py': 'import example\n\n\ndef test_example():\n    assert example.untouched() == 1\n',
+}
+
+
+def run_real_gate(runner, files, addopts, coverage_settings=''):
+    """Run the gate with the real pytest on a temporary project, at a threshold of 100.
+
+    Args:
+        runner: The shared shell-script runner; its working directory becomes the project.
+        files: Mapping of project-relative path to content.
+        addopts: The project's pytest options.
+        coverage_settings: Further ``pyproject.toml`` text, such as a ``[tool.coverage.run]`` table.
+
+    Returns:
+        The completed process.
+    """
+    # The gate's python3 and pytest come from this interpreter's bin directory, as in a venv, so the
+    # inner run has this pytest-cov whatever PATH the test run inherited.
+    bin_dir = Path(sys.executable).parent
+    assert (bin_dir / 'python3').exists() and (bin_dir / 'pytest').exists(), f'{bin_dir} lacks python3 or pytest'
+    (runner.cwd / '.python-version').write_text(platform.python_version() + '\n', encoding='utf-8')
+    (runner.cwd / 'pyproject.toml').write_text(
+        '[project]\nname = "example"\n\n[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
+        f'addopts = "{addopts}"\n{coverage_settings}',
+        encoding='utf-8',
+    )
+    for path, content in files.items():
+        (runner.cwd / path).parent.mkdir(parents=True, exist_ok=True)
+        (runner.cwd / path).write_text(content, encoding='utf-8')
+    result = runner(
+        SCRIPT, '-q', '-p', 'no:cacheprovider', path_dirs=(bin_dir,),
+        env={'PYTHONPATH': str(runner.cwd), 'COVERAGE_THRESHOLD': '100'},
+    )
+    assert list(runner.temp.iterdir()) == []
+    return result
+
+
+def test_the_package_is_measured_although_the_project_measures_another_source(run_shell_script):
+    """The probe of finding 2: the project measures only other, and the untested example still fails the gate."""
+    result = run_real_gate(run_shell_script, {**EXAMPLE, **OTHER}, '--cov=other --cov-branch')
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert '\n  example/__init__.py: 0.0% / n/a\n' in result.stderr
+    assert 'other/__init__.py' not in result.stderr
+    assert 'lacks these modules' not in result.stderr
+
+
+def test_the_probe_passes_once_a_test_covers_the_package(run_shell_script):
+    """The same project passes when its tests cover example, so the gate measures it without the project's help."""
+    result = run_real_gate(run_shell_script, {**EXAMPLE, **OTHER, **TESTS_EXAMPLE}, '--cov=other --cov-branch')
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'Coverage gate passed: every file and the total reach 100%' in result.stdout
+
+
+@pytest.mark.parametrize('tested', [False, True], ids=['untested', 'tested'])
+def test_a_further_source_of_the_project_stays_measured(run_shell_script, tested):
+    """With --cov=example --cov=scripts, the gate's own --cov keeps scripts in the measurement."""
+    scripts_test = (
+        'import scripts\n\n\ndef test_tool():\n    assert scripts.tool() == 2\n' if tested
+        else 'import scripts\n\n\ndef test_import():\n    assert scripts\n'
+    )
+    files = {
+        **EXAMPLE, **TESTS_EXAMPLE,
+        'scripts/__init__.py': 'def tool():\n    return 2\n',
+        'tests/test_scripts.py': scripts_test,
+    }
+
+    result = run_real_gate(run_shell_script, files, '--cov=example --cov=scripts --cov-branch')
+
+    if tested:
+        assert result.returncode == 0, result.stdout + result.stderr
+    else:
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert '\n  scripts/__init__.py: 50.0% / n/a\n' in result.stderr
+        assert 'example/' not in result.stderr
+
+
+def test_a_module_that_no_test_imports_fails_the_gate(run_shell_script):
+    """An unimported module of the package is measured at 0%, so a check of the imported files alone fails."""
+    files = {**EXAMPLE, **TESTS_EXAMPLE, 'example/extra.py': 'x = 1\n'}
+
+    result = run_real_gate(run_shell_script, files, '--cov=example --cov-branch')
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert '\n  example/extra.py: 0.0% / n/a\n' in result.stderr
+
+
+@pytest.mark.parametrize(('addopts', 'coverage_settings'), [
+    ('--cov --cov-branch', ''),
+    ('--cov=example --cov-branch', '\n[tool.coverage.run]\nomit = ["example/extra.py"]\n'),
+], ids=['bare-cov', 'omit'])
+def test_a_setting_that_drops_a_module_of_the_package_fails_the_gate(run_shell_script, addopts, coverage_settings):
+    """A bare --cov measures only the files that ran, and omit drops one, so the gate names the missing module."""
+    files = {**EXAMPLE, **TESTS_EXAMPLE, 'example/extra.py': 'x = 1\n'}
+
+    result = run_real_gate(run_shell_script, files, addopts, coverage_settings)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert 'check-coverage: the coverage report lacks these modules of example:\n  example/extra.py\nMeasure' in (
+        result.stderr
+    )
+    assert 'example/__init__.py' not in result.stderr
