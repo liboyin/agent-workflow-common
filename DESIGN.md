@@ -82,11 +82,11 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 - A commit identifies the content exactly, gives a base-to-tip diff, and is available on another machine once it is pushed.
 - Review fixes are new commits on the branch. The main agent squashes them before the merge, as WORKFLOW.md already requires.
 - The freeze of uncommitted work is removed, with the parallel-candidates procedure. Parallel work happens on another branch or in another Git worktree.
-- A simplified `worktree_gates.py` stays. It prepares the review target from a commit: a fresh worktree without hooks, the containment and identity checks, and `./run-gates.sh` there. Logic, documentation and workflows that only the freeze needed go.
+- A simplified `worktree_gates.py` stays. It runs `./run-gates.sh` in a fresh worktree at the tip. After the gates and identity check pass, it creates a separate reviewer worktree at the same commit. It disables hooks and checks containment in both worktrees. Logic, documentation and workflows that only the freeze needed go.
 - The user first chose to remove `worktree_gates.py`. The review of T4's plan showed that a commit still needs those tested safeguards, so the user chose to keep the simplified tool.
 - Branches and squashes are now open and encouraged, so the freeze no longer pays for its complexity. [T4](tasks/open/T4.md) implements it.
 
-<a id="d12"></a>**D12: Codex is the reviewer of every project.** The review skill keeps its two Codex paths: a Codex subagent under Codex, and `dispatch.py` with the Codex CLI under every other harness.
+<a id="d12"></a>**D12: the user chooses the main harness, and every formal review uses Codex.** The installed WORKFLOW.md states both rules and links to the review skill for the dispatch procedure.
 
 - A main agent under Codex starts the reviewer as a Codex subagent, and needs nothing more.
 - A main agent under any other harness uses `dispatch.py`. That path needs the Codex CLI with a login, and the project accepts that the CLI runs without its sandbox on the host.
@@ -105,6 +105,7 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 <a id="d15"></a>**D15: the implementation choices of T3 to T5.** The user settled them on 27 November 2026. Each task's decision points hold the options and the trade-offs.
 
 - [T3](tasks/open/T3.md#decision-points): this repository's CI keeps its own jobs.
-- [T4](tasks/open/T4.md#decision-points): the tip is the source checkout's `HEAD`, and the base defaults to its merge base with `main`. A tool checks that the tree for `main` equals the reviewed tip, apart from the completion record. A fix is a new commit. The next release is `v2.0.0`.
+- [T4](tasks/open/T4.md#decision-points): the tip is the source checkout's `HEAD`, and the base defaults to its merge base with `main`. The candidate includes task closure with the verdict pending. A tool checks that the tree for `main` equals the reviewed tip, except for verdicts and evidence appended to the named completion records. A fix is a new commit. The next release is `v2.0.0`.
+- T4: the landing operation fast-forwards the destination branch to the exact checked commit. If the branch diverges, integrate its new tip into the candidate, rerun the gates and obtain a follow-up review before landing.
 - T4: the preparation refuses uncommitted changes in the source checkout, except in the paths that `worktree_gates.local_only` declares. A project moves local-only content into ignored files where it can.
 - [T5](tasks/open/T5.md#decision-points): README holds the first adoption, and `.agents/README.md` the update steps. Unsynced templates come with a test. `dispatch.py` gains a prompt-only mode, and AGENTS.md records the host-access decision. `check-coverage.sh` checks the `package` key, and the switch-over notes keep each project's specifics.
