@@ -3,10 +3,9 @@
 
 The target is a reviewer worktree that ``worktree_gates.py prepare`` made. Before anything is sent, the
 tool runs ``worktree_gates.py verify`` on it, and the prompt names the base and the tip that its record
-holds. A follow-up names the earlier tip with ``--since``, which must be an ancestor of the tip, so the
-delta is the diff between the two tips. Standard input is closed, because the CLI otherwise waits for
-more prompt text. The raw event stream goes to
-``--log``; the session ID and the reviewer's report are printed, followed by a reminder on standard
+holds. A follow-up names the earlier tip with ``--since``, so the delta is the diff between the two tips.
+Standard input is closed, because the CLI otherwise waits for more prompt text. The raw event stream goes
+to ``--log``; the session ID and the reviewer's report are printed, followed by a reminder on standard
 error to compare integrity snapshots before any edit. A missing CLI or login stops the dispatch
 before anything is sent. A task group passes ``--boundary`` once for each task.
 
@@ -33,7 +32,6 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
-import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -42,7 +40,6 @@ from pathlib import Path
 CONFIG_FILE = 'agent-workflow.json'
 # The installed copy beside this tool: both are synced to the same place in every project.
 WORKTREE_GATES = Path(__file__).resolve().parents[1] / 'skills/adversarial-review/references/worktree_gates.py'
-_COMMIT = re.compile(r'[0-9a-f]{40}([0-9a-f]{24})?')
 _RULES = (
     'The repository is read-only for you; run anything that needs writable state in a disposable scratch copy '
     "under the skill's rules."
@@ -130,36 +127,10 @@ def reviewed_range(target: Path) -> tuple[str, str]:
         [sys.executable, str(WORKTREE_GATES), 'verify', str(target)], stdin=subprocess.DEVNULL,
         capture_output=True, text=True, check=False,
     )
-    lines = done.stdout.splitlines()
-    if done.returncode != 0 or len(lines) != 2:
-        raise ValueError(done.stderr.strip() or f'worktree_gates.py verify exited with {done.returncode}')
-    found = [line.split(' ', 1) for line in lines]
-    if [label for label, _ in found] != ['BASE', 'TIP'] or not all(_COMMIT.fullmatch(value) for _, value in found):
-        raise ValueError(f'worktree_gates.py verify printed no range: {done.stdout!r}')
-    return found[0][1], found[1][1]
-
-
-def earlier_tip(target: Path, since: str, tip: str) -> str:
-    """Return the full hash of the earlier tip of a follow-up, which must precede the current tip.
-
-    Raises:
-        ValueError: If ``since`` names no commit, is the tip itself, or is not an ancestor of the tip.
-    """
-    if since.startswith('-'):
-        raise ValueError(f'--since {since!r} is not a revision')
-    done = subprocess.run(
-        ['git', '-C', str(target), 'rev-parse', '--verify', '--quiet', f'{since}^{{commit}}'],
-        capture_output=True, text=True, check=False,
-    )
-    earlier = done.stdout.strip()
     if done.returncode != 0:
-        raise ValueError(f'--since {since} names no commit')
-    ancestor = subprocess.run(
-        ['git', '-C', str(target), 'merge-base', '--is-ancestor', earlier, tip], capture_output=True, check=False,
-    )
-    if earlier == tip or ancestor.returncode != 0:
-        raise ValueError(f'--since {since} is not an earlier tip of {tip}; a fix is a new commit on the branch')
-    return earlier
+        raise ValueError(done.stderr.strip() or f'worktree_gates.py verify exited with {done.returncode}')
+    found = dict(line.split(' ', 1) for line in done.stdout.splitlines())
+    return found['BASE'], found['TIP']
 
 
 def first_prompt(
@@ -257,11 +228,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error('a first assessment needs --boundary and --purpose')
     target = args.target.resolve()
     try:
-        if args.log.resolve().is_relative_to(target):
-            # Writing the log would change the reviewer worktree after its verification.
-            raise ValueError(f'--log {args.log} lies inside the reviewer worktree; name a path outside it')
         base, tip = reviewed_range(target)
-        since = earlier_tip(target, args.since, tip) if args.resume else ''
         config = load_config(target)
     except ValueError as error:
         print(f'dispatch: {error}', file=sys.stderr)
@@ -271,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f'dispatch: {problem}. {_BLOCKED}', file=sys.stderr)
         return 2
     if args.resume:
-        prompt = follow_up_prompt(target, base, tip, since, args.record, args.delta)
+        prompt = follow_up_prompt(target, base, tip, args.since, args.record, args.delta)
     else:
         prompt = first_prompt(target, base, tip, args.boundary, args.record, args.purpose, args.scope, config)
     with args.log.open('w', encoding='utf-8') as log:

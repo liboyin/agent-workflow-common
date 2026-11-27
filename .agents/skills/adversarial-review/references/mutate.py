@@ -203,20 +203,19 @@ def copy_candidate(repo: Path, tree: Path, names: list[str]) -> None:
     """Copy the named files into ``tree``, keeping modes and recreating repository-relative symlinks.
 
     ``follow_symlinks=False`` protects only the final path component, so symlinked parents are refused.
-    A link must stay inside the repository at every step of its resolution, as ``_stays_inside`` walks
-    it: a relative link with more ``..`` components than its depth stops at ``/`` in the repository but
-    not in a deeper copy, and a chain through a link outside the tree can change after the copy. Each
-    copied link is checked again in the copy, once every file is in place.
+    Each copied link is checked again in the copy, once every file is in place: a relative link with
+    more ``..`` components than its depth stops at ``/`` in the repository but not in the deeper copy,
+    so it could resolve inside the repository and still lead from the copy back to the original.
 
     Raises:
         ValueError: If a path lies below a symlink, or a symlink is absolute or leaves the repository
-            or the copy at any step; the copy could not contain either.
+            or the copy; the copy could not contain either.
     """
     for name in names:
         if any((repo / parent).is_symlink() for parent in PurePosixPath(name).parents):
             raise ValueError(f'{name} lies below a symlink')
         source = repo / name
-        if source.is_symlink() and not _stays_inside(repo.resolve(), name):
+        if source.is_symlink() and (source.readlink().is_absolute() or not source.resolve().is_relative_to(repo)):
             raise ValueError(f'{name} is a symlink out of the repository')
         target = tree / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -231,41 +230,8 @@ def _refuse_links_out_of(tree: Path, names: list[str] | tuple[str, ...]) -> None
     """
     root = tree.resolve()
     for name in names:
-        if (tree / name).is_symlink() and not _stays_inside(root, name):
+        if (tree / name).is_symlink() and not (tree / name).resolve().is_relative_to(root):
             raise ValueError(f'{name} is a symlink out of the copy')
-
-
-def _stays_inside(root: Path, name: str) -> bool:
-    """Return whether resolving ``name`` below ``root`` never leaves ``root``, at any step of any link it follows.
-
-    This is the walk of ``worktree_gates.py``. Checking only where a link ends is not enough: a chain
-    that passes through a link outside the tree and comes back in reads the same file today, but that
-    outer link can be repointed later. The walk refuses an absolute target, a ``..`` above ``root`` and
-    a chain longer than the kernel's limit of 40 links.
-
-    Args:
-        root: The resolved tree.
-        name: A root-relative path whose parents are not symlinks.
-    """
-    current, pending, links = root, list(PurePosixPath(name).parts), 0
-    while pending:
-        # PurePosixPath drops every '.' component, so a part is a name or '..'.
-        part = pending.pop(0)
-        if part == '..':
-            if current == root:
-                return False
-            current = current.parent
-            continue
-        step = current / part
-        if not step.is_symlink():
-            current = step
-            continue
-        links += 1
-        target = os.readlink(step)
-        if links > 40 or os.path.isabs(target):
-            return False
-        pending[:0] = PurePosixPath(target).parts
-    return True
 
 
 def mutation_target(tree: Path, name: str) -> Path:

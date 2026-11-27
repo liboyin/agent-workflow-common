@@ -164,7 +164,7 @@ Land the change once no Blocking finding remains and every finding has a disposi
 2. Append the verdict and its evidence to each completion record, and commit the append. The evidence cites the commits that remain.
 3. Run `worktree_gates.py land <reviewed tip> <commit> --record <record>`, with `--record` once for each record. It checks that the commit holds the reviewed tree and only the appended evidence, and fast-forwards `main` to that commit. It moves only the branch, so first switch any worktree that uses `main` to another branch, and finish any rebase of `main`.
 4. If `main` moved, integrate its new tip into the candidate, prepare again and obtain a follow-up review before you land.
-5. Remove each reviewer worktree with `worktree_gates.py remove <path>`. It refuses a worktree that changed after the preparation, or holds an ignored or special file or a nested repository, because each could be someone's work.
+5. Remove each reviewer worktree with `worktree_gates.py remove <path>`. It refuses a worktree that changed after the preparation or holds an ignored file, because each could be someone's work.
 
 ## Report
 

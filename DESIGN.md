@@ -82,7 +82,7 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 - A commit identifies the content exactly, gives a base-to-tip diff, and is available on another machine once it is pushed.
 - Review fixes are new commits on the branch. The main agent squashes them before the merge, as WORKFLOW.md already requires.
 - The freeze of uncommitted work is removed, with the parallel-candidates procedure. Parallel work happens on another branch or in another Git worktree.
-- A simplified `worktree_gates.py` stays. It runs `./run-gates.sh` in a fresh worktree at the tip. After the gates and identity check pass, it creates a separate reviewer worktree at the same commit. It disables hooks and checks containment in both worktrees. Logic, documentation and workflows that only the freeze needed go.
+- A simplified `worktree_gates.py` stays. It runs `./run-gates.sh` in a fresh worktree at the tip. After the gates and identity check pass, it creates a separate reviewer worktree at the same commit. It disables hooks and checks the tip's containment before the gates. Logic, documentation and workflows that only the freeze needed go.
 - The user first chose to remove `worktree_gates.py`. The review of T4's plan showed that a commit still needs those tested safeguards, so the user chose to keep the simplified tool.
 - Branches and squashes are now open and encouraged, so the freeze no longer pays for its complexity. [T4](tasks/closed/T4.md) implements it.
 
@@ -105,8 +105,16 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 <a id="d16"></a>**D16: agentic operations are sequential.** The user decided it on 27 November 2026, and [WORKFLOW.md](WORKFLOW.md#scope-and-decisions) states the rule.
 
 - Only one agent changes the repository at a time, so a race inside one tool command is not a risk that the tools carry. Parallel reviewers only read.
-- The tools guard against mistakes and against the states that Git leaves, such as a stale lock or a checked-out branch. They add no locks, compare-and-swap updates or rollbacks for concurrent changes.
+- The tools add no locks, compare-and-swap updates or rollbacks for concurrent changes. [D17](#d17) limits which mistakes they guard against.
 - [T4](tasks/closed/T4.md)'s review proposed such guards in its later rounds. They went with this decision, which supersedes the user's earlier choice of a rollback after a racing checkout.
+
+<a id="d17"></a>**D17: the tools guard only against results that Git cannot restore.** The user decided it on 27 November 2026, after T4's review.
+
+- A tool refuses a mistake whose result a restore from Git or a rerun cannot repair. Examples are unreviewed content on `main`, gate results for another tree and the loss of an ignored file.
+- A tool does not guard against a state that a restore repairs, such as an invalid configuration, a leftover worktree or a wrong argument. Git's own error then stops the command.
+- The tools assume an ordinary repository and filesystem. They do not guard against replacement refs, grafts, sparse checkout, `core.symlinks` off, special files, nested repositories or a symlinked directory.
+- Nor do they guard against a path name that ends in a space or holds a carriage return, or a symlink chain that leaves the tree and returns. An edit that Git's filters hide from `git status` is out of scope too.
+- [T4](tasks/closed/T4.md)'s review rounds added such guards, and the simplification after its review removed them.
 
 <a id="d15"></a>**D15: the implementation choices of T3 to T5.** The user settled them on 27 November 2026. Each task's decision points hold the options and the trade-offs.
 

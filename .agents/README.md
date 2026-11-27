@@ -122,7 +122,7 @@ Run `.agents/tools/snapshot.py [UNTRACKED...] > before.json` from a repository, 
 - `--target` names the reviewer worktree that `worktree_gates.py prepare` made. The tool runs `worktree_gates.py verify` on it first, and the prompt names the base and the tip that it prints.
 - A first assessment needs `--record`, `--log`, `--boundary` and `--purpose`.
 - A task group passes `--boundary` once for each task, and the prompt names every boundary.
-- A follow-up needs `--record`, `--log`, `--resume SESSION`, `--since EARLIER_TIP` and `--delta`. The earlier tip must be an ancestor of the tip, so a fix is a new commit.
+- A follow-up needs `--record`, `--log`, `--resume SESSION`, `--since EARLIER_TIP` and `--delta`. The prompt names the delta as the diff between the two tips.
 - After a report, the tool reminds the main agent on standard error to compare integrity snapshots before any edit.
 - The exit status is the CLI's status. It is 1 for a run without a report. It is 2 for a target that is no unchanged reviewer worktree, a missing CLI, a missing login or an invalid configuration.
 - The tool runs the CLI with `--dangerously-bypass-approvals-and-sandbox`. Use it only where the user accepts that.
@@ -134,9 +134,9 @@ The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Ea
 - [mutate.py](skills/adversarial-review/references/mutate.py) runs tests and mutants in an isolated scratch copy, and checks that the modules came from the copy.
 - [worktree_gates.py](skills/adversarial-review/references/worktree_gates.py) prepares a committed candidate for review and lands it.
   - `prepare PATH [--base COMMIT]` refuses uncommitted work outside `worktree_gates.local_only`. It runs `./run-gates.sh` on the tip in a temporary worktree, and then creates the reviewer worktree at `PATH`. The base defaults to the merge base with the branch `main`.
-  - `verify PATH` checks that the reviewer worktree still holds what the gates passed, and prints the base and the tip.
+  - `verify PATH` checks that the reviewer worktree is still a clean checkout of the gated tip, and prints the base and the tip.
   - `land REVIEWED_TIP COMMIT --record RECORD...` checks that the commit adds only the appended evidence to the reviewed tree, and fast-forwards `main` to it. Each record is a `tasks/closed/<ID>.md`. It moves only the branch, so it refuses a `main` that a worktree uses, also during a rebase.
-  - `remove PATH` removes a reviewer worktree that still matches its record. It refuses one with a change, an ignored or special file, or a nested repository, which could be someone's only copy.
+  - `remove PATH` removes a reviewer worktree that passes `verify`. It refuses one with an ignored file, which could be someone's only copy.
 
 ## run-gates.sh
 

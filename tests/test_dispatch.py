@@ -189,16 +189,6 @@ def test_dispatch_stops_on_a_target_that_is_no_reviewer_worktree(tmp_path, sourc
     assert not record.exists()
 
 
-def test_dispatch_refuses_a_log_inside_the_reviewer_worktree(tmp_path, source, monkeypatch, capsys):
-    """The log is written after the verification, so a log path inside the worktree would change what it read."""
-    target = source.prepare(tmp_path / 'reviewer')
-    record = stub_codex(tmp_path, monkeypatch, STARTED, REPORT)
-    assert dispatch.main([*FIRST, '--target', str(target), '--log', str(target / 'one.txt')]) == 2
-    assert 'lies inside the reviewer worktree' in capsys.readouterr().err
-    assert (target / 'one.txt').read_text(encoding='utf-8') == git(target, 'show', 'HEAD:one.txt')
-    assert not record.exists()
-
-
 @pytest.mark.parametrize('change', ['edited', 'commit'])
 def test_dispatch_stops_on_a_reviewer_worktree_that_changed(tmp_path, source, monkeypatch, capsys, change):
     """A change to the reviewed commit or its tracked bytes after the preparation stops the reviewer from starting."""
@@ -211,20 +201,6 @@ def test_dispatch_stops_on_a_reviewer_worktree_that_changed(tmp_path, source, mo
     assert dispatch.main([*FIRST, '--target', str(target), '--log', str(tmp_path / 'log')]) == 2
     assert 'dispatch: worktree_gates: the reviewer worktree' in capsys.readouterr().err
     assert not record.exists()
-
-
-@pytest.mark.parametrize(('printed', 'message'), [
-    ('', 'worktree_gates.py verify exited with 0'),
-    ('BASE x\nTIP y', 'worktree_gates.py verify printed no range'),
-    (f'TIP {TIP}\nBASE {BASE}', 'worktree_gates.py verify printed no range'),
-], ids=['nothing', 'not-hashes', 'wrong-order'])
-def test_dispatch_stops_when_the_verification_prints_no_range(tmp_path, monkeypatch, capsys, printed, message):
-    """Only a verification that exits 0 and prints a base and a tip lets the prompt name a range."""
-    script = tmp_path / 'verify.py'
-    script.write_text(f'print({printed!r})\n' if printed else '', encoding='utf-8')
-    monkeypatch.setattr(dispatch, 'WORKTREE_GATES', script)
-    with pytest.raises(ValueError, match=message):
-        dispatch.reviewed_range(tmp_path)
 
 
 def test_dispatch_names_every_boundary_of_a_task_group(tmp_path, repo, monkeypatch):
@@ -270,7 +246,7 @@ def test_dispatch_resumes_the_recorded_reviewer_on_the_new_tip(tmp_path, source,
     record = stub_codex(tmp_path, monkeypatch, REPORT)
     status = dispatch.main([
         '--record', 'rec.md', '--target', str(target), '--log', str(tmp_path / 'log'),
-        '--resume', 'abc', '--since', earlier[:12], '--delta', 'A fix.',
+        '--resume', 'abc', '--since', earlier, '--delta', 'A fix.',
     ])
     lines = record.read_text(encoding='utf-8').splitlines()
     assert status == 0
@@ -280,31 +256,6 @@ def test_dispatch_resumes_the_recorded_reviewer_on_the_new_tip(tmp_path, source,
     prompt = '\n'.join(lines)
     assert f'the commits from base {source.base} to tip {tip}, in the reviewer worktree {target}.' in prompt
     assert f'the diff of git diff {earlier} {tip}: A fix.' in prompt
-
-
-@pytest.mark.parametrize(('since', 'message'), [
-    ('HEAD', 'is not an earlier tip of'),
-    ('main~0', 'is not an earlier tip of'),
-    ('nothing', 'names no commit'),
-    ('--all', 'is not a revision'),
-], ids=['the-tip', 'not-an-earlier-tip', 'unknown', 'option'])
-def test_dispatch_refuses_a_follow_up_without_an_earlier_tip(tmp_path, source, monkeypatch, capsys, since, message):
-    """The delta is the diff between two tips, so --since must name an ancestor of the tip other than itself."""
-    git(source.root, 'branch', '-q', 'side', 'main')
-    git(source.root, 'switch', '-q', 'side')
-    source.commit('side.txt', 'side\n')
-    side = source.head()
-    git(source.root, 'switch', '-q', 'work')
-    target = source.prepare(tmp_path / 'reviewer')
-    record = stub_codex(tmp_path, monkeypatch, REPORT)
-    since = side if since == 'main~0' else since
-    status = dispatch.main([
-        '--record', 'rec.md', '--target', str(target), '--log', str(tmp_path / 'log'),
-        '--resume', 'abc', f'--since={since}', '--delta', 'A fix.',
-    ])
-    assert status == 2
-    assert message in capsys.readouterr().err
-    assert not record.exists()
 
 
 @pytest.mark.parametrize(('text', 'message'), [
