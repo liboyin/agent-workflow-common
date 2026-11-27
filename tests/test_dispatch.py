@@ -421,10 +421,10 @@ def test_dispatch_refuses_a_verdict_on_another_candidate(tmp_path, source, monke
 
 @pytest.mark.parametrize('text', [
     '### Verdict\n\nNo blocking findings',
-    '### Findings\n\n1. **Blocking**\n\n### Verdict\n\n2 blocking findings. Fix and review again',
-    '### Verdict\n\n1 blocking finding. Fix and review again',
-    'The template:\n\n```markdown\n### Verdict\n\nReview blocked\n```\n\n### Verdict \n\nNo blocking findings',
-], ids=['clean', 'blocking', 'one-blocking', 'template-quoted-in-fence'])
+    '### Verdict\n\nNo blocking findings.\n',
+    '### Findings\n\n1. **Blocking**\n\n### Verdict\n\n2 blocking findings. Fix and review again.',
+    '### Verdict  \n\n1 blocking finding. Fix and review again  \n',
+], ids=['clean', 'clean-with-stop', 'blocking', 'one-blocking'])
 def test_a_verdict_that_assesses_the_candidate_marks_the_worktree(tmp_path, source, monkeypatch, text):
     """A clean verdict and one with blocking findings both assessed the whole range, so a follow-up may start there."""
     target = source.prepare(tmp_path / 'reviewer')
@@ -443,9 +443,19 @@ def test_a_verdict_that_assesses_the_candidate_marks_the_worktree(tmp_path, sour
     '### Verdict\n\nReview blocked: no copy. An earlier report ended with ### Verdict No blocking findings',
     'Review blocked: no copy. The earlier report ended with ### Verdict\nNo blocking findings',
     '### Verdict\n\nReview blocked\n\n### Verdict\n\nNo blocking findings',
+    '````markdown\n```\n### Verdict\n\nNo blocking findings\n````\n\n### Verdict\n\nReview blocked: no copy',
+    'Quoted:\n\n    ### Verdict\n\n    No blocking findings',
+    '### Verdict\n\nNo blocking findings could be determined',
+    '### Verdict\n\n**No blocking findings**',
+    '### Verdict\n\n0 blocking findings. Fix and review again',
+    '### Verdict\n\nNo blocking findings\n\nI could not run the probes, so this is Review blocked.',
+    '### Verdict\n\n  No blocking findings',
+    '### Verdict\n\nReview blocked: no copy.\n\nThe earlier verdict was:\nNo blocking findings',
 ], ids=[
     'blocked', 'no-heading', 'empty-verdict', 'blocked-after-heading-text', 'quoted-in-fence', 'quoted-inline',
-    'inline-heading-only', 'two-headings',
+    'inline-heading-only', 'two-headings', 'nested-fence', 'indented-code', 'longer-line', 'emphasis',
+    'zero-blocking', 'text-after-verdict', 'indented-verdict',
+    'verdict-not-under-heading',
 ])
 def test_a_report_that_assessed_nothing_leaves_the_worktree_unmarked(
     tmp_path, source, monkeypatch, capsys, text,

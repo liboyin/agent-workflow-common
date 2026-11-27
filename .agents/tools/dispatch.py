@@ -10,11 +10,12 @@ record holds to the new tip.
 ``worktree_gates.py start`` runs immediately before the CLI. After a report whose verdict assesses the
 candidate, ``worktree_gates.py finish`` checks the worktree against the root, the base and the tip of the
 prompt. If it fails, the verdict belongs to no verified candidate, and the tool says so and exits 1. A report
-whose verdict is ``Review blocked``, or that has no single ``### Verdict`` heading line outside its code fences,
-assessed nothing: the tool exits 1 and leaves the worktree unmarked, so it cannot start the delta of a
-follow-up. Standard input is closed, because the CLI otherwise waits for more prompt text. The raw event stream
-goes to ``--log``, and the session ID and the reviewer's report are printed. A missing CLI or login stops the
-dispatch before anything is sent. A task group passes ``--boundary`` once for each task.
+that does not end with the ``### Verdict`` heading and a whole verdict line that assesses the candidate, such as
+one that ends with ``Review blocked``, assessed nothing: the tool exits 1 and leaves the worktree unmarked, so
+it cannot start the delta of a follow-up. Standard input is closed, because the CLI otherwise waits for more
+prompt text. The raw event stream goes to ``--log``, and the session ID and the reviewer's report are printed. A
+missing CLI or login stops the dispatch before anything is sent. A task group passes ``--boundary`` once for
+each task.
 
 Configuration: the ``dispatch`` object of ``agent-workflow.json`` at the root of the reviewer worktree. Every
 value is a string.
@@ -61,8 +62,8 @@ _NOT_ACCEPTED = (
 )
 
 
-# The verdicts of the review skill's report that assess the candidate. "Review blocked" is the third.
-_ASSESSED = re.compile(r'(?:No blocking findings|\d+ blocking findings?)\b')
+# The whole verdict lines of the review skill's report that assess the candidate. "Review blocked" is the third.
+_ASSESSED = re.compile(r'No blocking findings\.?|[1-9]\d* blocking findings?\. Fix and review again\.?')
 
 
 _BLOCKED = (
@@ -184,23 +185,17 @@ def follow_up_prompt(target: Path, base: str, tip: str, previous: str, record: s
 
 
 def assessed(report: str) -> bool:
-    """Return whether the report's verdict assesses the candidate.
+    """Return whether the report ends with a verdict that assesses the candidate.
 
-    The verdict is the first non-blank line after the report's one ``### Verdict`` heading line. A heading inside a
-    code fence, or the words inside a sentence, are quotations and do not count. A ``Review blocked`` verdict, a
-    report without the heading and a report with two such headings are no assessment of the candidate.
+    The review skill's report ends with its ``### Verdict`` heading and one verdict line, so the last two
+    non-blank lines must be that heading and a whole verdict line, and no other line may be the heading. Both start
+    at the margin, because an indented line is code. A quoted verdict, ``Review blocked``, any other ending and a
+    verdict line with more words are no assessment, and the main agent then decides.
     """
-    headings, fenced = [], False
-    lines = report.splitlines()
-    for number, line in enumerate(lines):
-        if line.lstrip().startswith(('```', '~~~')):
-            fenced = not fenced
-        elif not fenced and line.strip() == '### Verdict':
-            headings.append(number)
-    if len(headings) != 1:
+    lines = [line.rstrip() for line in report.splitlines() if line.strip()]
+    if lines.count('### Verdict') != 1:
         return False
-    verdict = [line.strip() for line in lines[headings[0] + 1:] if line.strip()]
-    return bool(verdict and _ASSESSED.match(verdict[0]))
+    return len(lines) >= 2 and lines[-2] == '### Verdict' and _ASSESSED.fullmatch(lines[-1]) is not None
 
 
 def codex_command(prompt: str, session: str | None, config: Config) -> list[str]:
