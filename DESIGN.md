@@ -102,6 +102,12 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 - The project owns that choice. A lock resolved through a mirror records the mirror's URLs, and the documentation says so.
 - [T6](tasks/open/T6.md) corrects the documentation, which promises a direct connection to PyPI.
 
+<a id="d16"></a>**D16: agentic operations are sequential.** The user decided it on 27 November 2026, and [WORKFLOW.md](WORKFLOW.md#scope-and-decisions) states the rule.
+
+- Only one agent changes the repository at a time, so a race inside one tool command is not a risk that the tools carry. Parallel reviewers only read.
+- The tools guard against mistakes and against the states that Git leaves, such as a stale lock or a checked-out branch. They add no locks, compare-and-swap updates or rollbacks for concurrent changes.
+- [T4](tasks/open/T4.md)'s review proposed such guards in its later rounds. They went with this decision, which supersedes the user's earlier choice of a rollback after a racing checkout.
+
 <a id="d15"></a>**D15: the implementation choices of T3 to T5.** The user settled them on 27 November 2026. Each task's decision points hold the options and the trade-offs.
 
 - [T3](tasks/closed/T3.md#decision-points): this repository's CI keeps its own jobs.

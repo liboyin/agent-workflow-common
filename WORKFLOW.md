@@ -64,6 +64,12 @@ These rules settle conflicts between documents:
 - Working records, session scratch, agent memory and tool history are machine-local. Committed files MUST NOT refer to them by path.
 - If every machine needs an item, move it into the document that owns it.
 
+**Sequential operations.** Agentic operations on a repository are sequential.
+
+- One agent at a time changes the repository, its branches and its worktrees, and it runs one workflow command at a time.
+- A reviewer that runs in parallel reads only its own reviewer worktree and its scratch copies.
+- The shared tools rely on this rule. They guard against mistakes and against the states that Git leaves, not against a concurrent change during one of their commands.
+
 # Design and Documentation
 
 **Design.**
