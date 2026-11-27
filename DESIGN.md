@@ -64,3 +64,47 @@ This file owns the release model of the shared workflow, the layout that a proje
 - The tools, `sync.py` and `worktree_gates.py` run on Python 3.9 and use only the standard library. Python 3.9 is supported only because macOS 27 Golden Gate provides it. Revisit the minimum after the next macOS release.
 - `check-coverage.sh` and `mutate.py` run on the project's Python. Their minimum is 3.11, because the script uses `python3 -P` and the projects range from 3.11 to 3.14.
 - CI runs the tests on every minor version from 3.9 to the newest stable release.
+
+## 5. Decisions for the next release
+
+The user accepted these decisions on 27 November 2026, after the [framework review](project-reviews.md). They describe the next release. The current release still behaves as the sections above describe, until the named task closes.
+
+<a id="d10"></a>**D10: each project owns one gate command, `run-gates.sh`.** CI, the main agent and the review procedure run `./run-gates.sh` and nothing else. AGENTS.md says what it runs.
+
+- The script is local, and a sync never touches it, so each project chooses its own gates.
+- In a project that installs a release, the script MUST run `.agents/tools/sync.py --check`.
+- This repository's CI keeps its own jobs, because it also tests the Python versions between 3.9 and the newest. Its `run-gates.sh` runs the two ends locally.
+- For the original projects, the default runs `./check-coverage.sh`, `mypy <package>`, `ruff check .` and `sync.py --check`.
+- This replaces the list of four gates that WORKFLOW.md, the tool reference and `worktree_gates.py` repeat. [T3](tasks/open/T3.md) implements it.
+
+<a id="d11"></a>**D11: the reviewer assesses committed candidates only.** The main agent commits the candidate on a work branch, and the review assesses the range from a base commit to a tip commit.
+
+- A commit identifies the content exactly, gives a base-to-tip diff, and is available on another machine once it is pushed.
+- Review fixes are new commits on the branch. The main agent squashes them before the merge, as WORKFLOW.md already requires.
+- The freeze of uncommitted work is removed, with the parallel-candidates procedure. Parallel work happens on another branch or in another Git worktree.
+- A simplified `worktree_gates.py` stays. It prepares the review target from a commit: a fresh worktree without hooks, the containment and identity checks, and `./run-gates.sh` there. Logic, documentation and workflows that only the freeze needed go.
+- The user first chose to remove `worktree_gates.py`. The review of T4's plan showed that a commit still needs those tested safeguards, so the user chose to keep the simplified tool.
+- Branches and squashes are now open and encouraged, so the freeze no longer pays for its complexity. [T4](tasks/open/T4.md) implements it.
+
+<a id="d12"></a>**D12: Codex is the reviewer of every project.** The review skill keeps its two Codex paths: a Codex subagent under Codex, and `dispatch.py` with the Codex CLI under every other harness.
+
+- A main agent under Codex starts the reviewer as a Codex subagent, and needs nothing more.
+- A main agent under any other harness uses `dispatch.py`. That path needs the Codex CLI with a login, and the project accepts that the CLI runs without its sandbox on the host.
+- The installation guide states this before the first review, and the project records the host-access decision in AGENTS.md. [T5](tasks/open/T5.md) implements it.
+
+<a id="d13"></a>**D13: the supported layout is one package at the repository root.** Its import name is the `pyproject.toml` project name with dashes replaced by underscores, and the `package` key of `agent-workflow.json` names the same package.
+
+- All four original projects use this layout. A `src/` layout and an import name that differs from the project name are not supported.
+- The installation guide states these prerequisites together. [T5](tasks/open/T5.md) implements it.
+
+<a id="d14"></a>**D14: `update-dependencies.sh` inherits the project's uv index settings.** The script selects no index. uv's own configuration, such as `UV_DEFAULT_INDEX`, `uv.toml` and `[tool.uv]`, decides where the lock resolves.
+
+- The project owns that choice. A lock resolved through a mirror records the mirror's URLs, and the documentation says so.
+- [T6](tasks/open/T6.md) corrects the documentation, which promises a direct connection to PyPI.
+
+<a id="d15"></a>**D15: the implementation choices of T3 to T5.** The user settled them on 27 November 2026. Each task's decision points hold the options and the trade-offs.
+
+- [T3](tasks/open/T3.md#decision-points): this repository's CI keeps its own jobs.
+- [T4](tasks/open/T4.md#decision-points): the tip is the source checkout's `HEAD`, and the base defaults to its merge base with `main`. A tool checks that the tree for `main` equals the reviewed tip, apart from the completion record. A fix is a new commit. The next release is `v2.0.0`.
+- T4: the preparation refuses uncommitted changes in the source checkout, except in the paths that `worktree_gates.local_only` declares. A project moves local-only content into ignored files where it can.
+- [T5](tasks/open/T5.md#decision-points): README holds the first adoption, and `.agents/README.md` the update steps. Unsynced templates come with a test. `dispatch.py` gains a prompt-only mode, and AGENTS.md records the host-access decision. `check-coverage.sh` checks the `package` key, and the switch-over notes keep each project's specifics.
