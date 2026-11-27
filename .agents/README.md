@@ -129,7 +129,7 @@ Run `.agents/tools/snapshot.py [UNTRACKED...] > before.json` from a repository, 
 - The tool never reads the verdict and never runs `finish`. It prints the `finish` command for the worktree on a `FINISH` line.
 - The main agent runs that command only after a verdict that assesses the candidate. After `Review blocked`, the worktree stays unmarked, so no follow-up starts from it.
 - The exit status is the CLI's status. It is 1 for a run without a report, and for a worktree that changed during the review.
-- It is 2 for a target that is no unchanged reviewer worktree, a follow-up without a previous tip, a missing CLI, a missing login or an invalid configuration.
+- It is 2 for an invalid, changed or finished reviewer worktree, a follow-up without a previous tip, a missing CLI, a missing login or an invalid configuration.
 - The tool runs the CLI with `--dangerously-bypass-approvals-and-sandbox`. Use it only where the user accepts that.
 
 ## The review tools
@@ -144,7 +144,7 @@ The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Ea
   - `start PATH` refuses a finished reviewer worktree. For a new assessment, prepare a fresh worktree. It verifies the worktree immediately before the reviewer starts, and marks it as started.
   - `finish PATH --root ROOT --base BASE --tip TIP` verifies a started worktree against the values that `start` printed, and marks it as reviewed.
   - `land PATH COMMIT --record RECORD...` takes the base and the tip from the final reviewer worktree, which `finish` marked. The commit's sole parent must be that tip, and it may only append evidence to each record, a `tasks/closed/<ID>.md`.
-  - `land` fast-forwards the destination from the exact reviewed base. A retry at the same evidence commit succeeds. It moves only the branch, so it refuses a `main` that a worktree uses, also during a rebase.
+  - `land` fast-forwards the destination from the exact reviewed base. Git refuses to move a branch that a worktree uses, including during a rebase. A retry at the same evidence commit succeeds because the branch already points there.
   - `remove PATH` removes a reviewer worktree that passes `verify`. It refuses one with an ignored file, which could be someone's only copy.
 
 ## run-gates.sh

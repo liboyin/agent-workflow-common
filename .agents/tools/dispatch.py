@@ -215,7 +215,7 @@ def main(argv: list[str] | None = None) -> int:
 
     Returns:
         The CLI's exit status. One if it succeeded without a report, or if the reviewer worktree failed its check
-        after the report. Two if the target is not an unchanged reviewer worktree, a follow-up's worktree holds no
+        after the report. Two if the reviewer worktree is invalid, changed or finished, a follow-up's worktree holds no
         previous tip, the CLI is missing or not logged in, or the configuration is invalid.
     """
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
