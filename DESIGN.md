@@ -123,3 +123,20 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 - T4: the landing operation fast-forwards the destination branch to the exact checked commit. If the branch diverges, integrate its new tip into the candidate, rerun the gates and obtain a follow-up review before landing.
 - T4: the preparation refuses uncommitted changes in the source checkout, except in the paths that `worktree_gates.local_only` declares. A project moves local-only content into ignored files where it can.
 - [T5](tasks/open/T5.md#decision-points): README holds the first adoption, and `.agents/README.md` the update steps. Unsynced templates come with a test. `dispatch.py` gains a prompt-only mode, and AGENTS.md records the host-access decision. `check-coverage.sh` checks the `package` key, and the switch-over notes keep each project's specifics.
+
+<a id="d18"></a>**D18: keep the final reviewed tip in the destination history.** This supersedes the post-review squash in D11 and the landing procedure in D15. The completion record can cite the commit the reviewer assessed.
+
+- The main agent may squash before review. Review fixes are new commits. If the agent later rewrites the candidate, the rewritten tip needs a review.
+- One evidence commit has the final reviewed tip as its sole parent. Its only changes are appends to the named completion records.
+- The destination must contain the prepared base. One fast-forward brings the reviewed tip and its evidence to the destination together. [T8](tasks/open/T8.md) implements the landing.
+
+<a id="d19"></a>**D19: use the prepared candidate to identify each review.** A follow-up compares the tip of the previous assessment with the new tip. Both review paths need the same range. [T9](tasks/open/T9.md) covers follow-ups.
+
+- Keep the separate gate and reviewer worktrees of D11. Ignored gate output can affect what a reviewer sees in a reused checkout.
+- Verify the same reviewer root, base and tip before dispatch and before accepting the verdict. A clean starting state under D17 makes before-and-after snapshot files redundant.
+- [T10](tasks/open/T10.md) retires snapshots from this procedure. Removal of the published snapshot command would require a separate compatibility decision.
+
+<a id="d20"></a>**D20: distinguish a safe failure from a false success.** This refines D17. A visible failure that an operator can safely retry needs little extra handling. Git can also succeed on the wrong range or checkout.
+
+- The review tools must detect a wrong input when accepting it could certify the wrong work, land unreviewed changes or destroy unique data.
+- [T11](tasks/open/T11.md) aligns the guidance with this distinction. WORKFLOW owns the single-writer obligation, and D16 owns its rationale.
