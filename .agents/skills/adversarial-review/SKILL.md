@@ -127,7 +127,7 @@ Then finish:
 
 1. Run `worktree_gates.py finish <path> --root <root> --base <base> --tip <tip>`, with the values that `start` printed. It checks the worktree again and marks it as reviewed. A failure blocks acceptance of the review.
    - Run it only for a verdict that assesses the candidate. After `Review blocked`, leave the worktree unmarked, so that no follow-up starts from it.
-   - `dispatch.py` runs `finish` itself, and skips it after `Review blocked`.
+   - Read the verdict yourself, under every harness. `dispatch.py` never runs `finish`. It prints the command on a `FINISH` line after it has checked the worktree again.
 2. Investigate each finding yourself. Do not change the reviewer's classification.
 3. Record each finding as **Validated**, **Could not validate** or **Not independently validated**. Add the evidence and the disposition.
 4. Report every Non-blocking finding and every unfixed Nit to the user.

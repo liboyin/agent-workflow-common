@@ -161,6 +161,20 @@ def report(text):
 
 
 REPORT = report(VERDICT)
+
+
+def finish(output):
+    """Run the finish command of the dispatch's ``FINISH`` line, as the main agent does after a verdict."""
+    [line] = [line for line in output.splitlines() if line.startswith('FINISH ')]
+    return subprocess.run(shlex.split(line)[1:], capture_output=True, text=True, check=False)
+
+
+def finished(output, target):
+    """Assert that the dispatch left the worktree unmarked, and that its finish command then marks it."""
+    assert 'reviewed' not in record(target)
+    done = finish(output)
+    assert done.returncode == 0, done.stderr
+    assert record(target)['reviewed'] is True
 FIRST = ['--record', 'rec.md', '--boundary', 'tasks/open/T1.md', '--purpose', 'Do a thing.']
 
 
@@ -191,12 +205,12 @@ def test_dispatch_names_the_range_of_the_reviewer_worktree(tmp_path, source, mon
     assert "under the skill's rules.\n" in arguments
     assert 'Accepted boundary: tasks/open/T1.md\n' in arguments
     output = capsys.readouterr()
-    assert output.out == f'SESSION abc\n{VERDICT}\n'
+    assert output.out.startswith(f'SESSION abc\n{VERDICT}\nFINISH ')
     assert output.err == ''
     assert 'thread.started' in log.read_text(encoding='utf-8')
-    # The worktree was started before the CLI ran, and finish accepted it after the report.
+    # The worktree was started before the CLI ran, and only the main agent's finish marks it.
     assert record(target)['started'] is True
-    assert record(target)['reviewed'] is True
+    finished(output.out, target)
 
 
 def test_dispatch_reads_the_tip_not_the_source_checkout(tmp_path, source, monkeypatch):
@@ -275,7 +289,9 @@ def test_dispatch_uses_the_settings_of_the_target(tmp_path, repo, monkeypatch):
     assert 'gpt-6.2-sol' not in arguments
 
 
-def test_dispatch_resumes_the_recorded_reviewer_from_the_previously_reviewed_tip(tmp_path, source, monkeypatch):
+def test_dispatch_resumes_the_recorded_reviewer_from_the_previously_reviewed_tip(
+    tmp_path, source, monkeypatch, capsys,
+):
     """After several fix commits, the follow-up names the entire delta from the tip that the reviewer assessed."""
     first = source.review(tmp_path / 'first')
     earlier = source.head()
@@ -296,7 +312,7 @@ def test_dispatch_resumes_the_recorded_reviewer_from_the_previously_reviewed_tip
     assert f'the commits from base {source.base} to tip {tip}, in the reviewer worktree {target}.' in prompt
     assert f'the diff of git diff {earlier} {tip}: Two fixes.' in prompt
     assert git(target, 'diff', '--name-only', earlier, tip).split() == ['fix-one.txt', 'fix-two.txt']
-    assert record(target)['reviewed'] is True
+    finished(capsys.readouterr().out, target)
 
 
 def test_dispatch_refuses_a_follow_up_without_a_previous_tip(tmp_path, source, monkeypatch, capsys):
@@ -363,7 +379,7 @@ def test_a_wrong_previous_tip_stops_the_follow_up_before_any_dispatch(
     assert not record_file.exists()
 
 
-def test_dispatch_uses_the_root_of_a_subdirectory_target(tmp_path, source, monkeypatch):
+def test_dispatch_uses_the_root_of_a_subdirectory_target(tmp_path, source, monkeypatch, capsys):
     """A subdirectory with its own configuration still dispatches with the root's configuration, at the root."""
     source.commit('sub/agent-workflow.json', json.dumps({'dispatch': {'model': 'model-sub', 'effort': 'low'}}))
     target = source.prepare(tmp_path / 'reviewer')
@@ -375,7 +391,7 @@ def test_dispatch_uses_the_root_of_a_subdirectory_target(tmp_path, source, monke
     assert f'Repository: the reviewer worktree {target}, a fresh checkout of the tip.\n' in arguments
     assert f'Read {target}/.agents/skills/adversarial-review/SKILL.md' in arguments
     assert record_file.with_name('codex-cwd').read_text(encoding='utf-8') == f'{target}\n'
-    assert record(target)['reviewed'] is True
+    finished(capsys.readouterr().out, target)
 
 
 def substitute(source, tmp_path):
@@ -421,51 +437,16 @@ def test_dispatch_refuses_a_verdict_on_another_candidate(tmp_path, source, monke
 
 @pytest.mark.parametrize('text', [
     '### Verdict\n\nNo blocking findings',
-    '### Verdict\n\nNo blocking findings.\n',
-    '### Findings\n\n1. **Blocking**\n\n### Verdict\n\n2 blocking findings. Fix and review again.',
-    '### Verdict  \n\n1 blocking finding. Fix and review again  \n',
-], ids=['clean', 'clean-with-stop', 'blocking', 'one-blocking'])
-def test_a_verdict_that_assesses_the_candidate_marks_the_worktree(tmp_path, source, monkeypatch, text):
-    """A clean verdict and one with blocking findings both assessed the whole range, so a follow-up may start there."""
-    target = source.prepare(tmp_path / 'reviewer')
-    stub_codex(tmp_path, monkeypatch, STARTED, report(text))
-    assert dispatch.main([*FIRST, '--target', str(target), '--log', str(tmp_path / 'log')]) == 0
-    assert record(target)['reviewed'] is True
-
-
-@pytest.mark.parametrize('text', [
     '### Verdict\n\nReview blocked: the scratch copy could not be made',
-    'I could not finish the review.',
-    '### Verdict\n\n',
-    'Review blocked, so no ### Verdict section follows',
-    '### Verdict\n\nReview blocked: no copy.\n\nThe earlier report said:\n\n'
-    '```\n### Verdict\n\nNo blocking findings\n```',
-    '### Verdict\n\nReview blocked: no copy. An earlier report ended with ### Verdict No blocking findings',
-    'Review blocked: no copy. The earlier report ended with ### Verdict\nNo blocking findings',
-    '### Verdict\n\nReview blocked\n\n### Verdict\n\nNo blocking findings',
-    '````markdown\n```\n### Verdict\n\nNo blocking findings\n````\n\n### Verdict\n\nReview blocked: no copy',
-    'Quoted:\n\n    ### Verdict\n\n    No blocking findings',
-    '### Verdict\n\nNo blocking findings could be determined',
-    '### Verdict\n\n**No blocking findings**',
-    '### Verdict\n\n0 blocking findings. Fix and review again',
-    '### Verdict\n\nNo blocking findings\n\nI could not run the probes, so this is Review blocked.',
-    '### Verdict\n\n  No blocking findings',
-    '### Verdict\n\nReview blocked: no copy.\n\nThe earlier verdict was:\nNo blocking findings',
-], ids=[
-    'blocked', 'no-heading', 'empty-verdict', 'blocked-after-heading-text', 'quoted-in-fence', 'quoted-inline',
-    'inline-heading-only', 'two-headings', 'nested-fence', 'indented-code', 'longer-line', 'emphasis',
-    'zero-blocking', 'text-after-verdict', 'indented-verdict',
-    'verdict-not-under-heading',
-])
-def test_a_report_that_assessed_nothing_leaves_the_worktree_unmarked(
-    tmp_path, source, monkeypatch, capsys, text,
-):
-    """A blocked or unfinished review cannot start the delta of a follow-up, so finish never runs."""
+    'Review blocked: no copy.\n\n```\n### Verdict\n\nNo blocking findings',
+], ids=['clean', 'blocked', 'unclosed-fence'])
+def test_dispatch_never_marks_the_worktree_whatever_the_report_says(tmp_path, source, monkeypatch, capsys, text):
+    """Only the main agent reads the verdict, so no report can make a worktree start the delta of a follow-up."""
     target = source.prepare(tmp_path / 'reviewer')
     stub_codex(tmp_path, monkeypatch, STARTED, report(text))
     capsys.readouterr()
-    assert dispatch.main([*FIRST, '--target', str(target), '--log', str(tmp_path / 'log')]) == 1
-    assert 'holds no verdict that assesses the candidate' in capsys.readouterr().err
+    assert dispatch.main([*FIRST, '--target', str(target), '--log', str(tmp_path / 'log')]) == 0
+    assert capsys.readouterr().err == ''
     assert record(target)['started'] is True
     assert 'reviewed' not in record(target)
     assert source.run('prepare', str(tmp_path / 'follow-up'), '--previous', str(target)) == 2

@@ -7,15 +7,16 @@ directory all use the root that it prints, and the prompt names the base and the
 needs a worktree that ``prepare --previous`` made, and its delta is the diff from the previous tip that the
 record holds to the new tip.
 
-``worktree_gates.py start`` runs immediately before the CLI. After a report whose verdict assesses the
-candidate, ``worktree_gates.py finish`` checks the worktree against the root, the base and the tip of the
-prompt. If it fails, the verdict belongs to no verified candidate, and the tool says so and exits 1. A report
-that does not end with the ``### Verdict`` heading and a whole verdict line that assesses the candidate, such as
-one that ends with ``Review blocked``, assessed nothing: the tool exits 1 and leaves the worktree unmarked, so
-it cannot start the delta of a follow-up. Standard input is closed, because the CLI otherwise waits for more
-prompt text. The raw event stream goes to ``--log``, and the session ID and the reviewer's report are printed. A
-missing CLI or login stops the dispatch before anything is sent. A task group passes ``--boundary`` once for
-each task.
+``worktree_gates.py start`` runs immediately before the CLI. Standard input is closed, because the CLI
+otherwise waits for more prompt text. The raw event stream goes to ``--log``, and the session ID and the
+reviewer's report are printed. A missing CLI or login stops the dispatch before anything is sent. A task group
+passes ``--boundary`` once for each task.
+
+After the report, ``worktree_gates.py verify`` runs again. The root, the base and the tip that it prints must
+equal those of the prompt. Otherwise the report belongs to no verified candidate, and the tool says so and exits
+1. The tool never reads the verdict and never marks the worktree as reviewed. It prints the ``finish`` command
+of the worktree on a ``FINISH`` line. The main agent reads the verdict, and runs that command only after a
+verdict that assesses the candidate.
 
 Configuration: the ``dispatch`` object of ``agent-workflow.json`` at the root of the reviewer worktree. Every
 value is a string.
@@ -40,7 +41,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
-import re
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -60,10 +61,6 @@ _NOT_ACCEPTED = (
     'The report is not a verdict on the prepared candidate. Do not accept it: prepare a new reviewer worktree and '
     'dispatch again.'
 )
-
-
-# The whole verdict lines of the review skill's report that assess the candidate. "Review blocked" is the third.
-_ASSESSED = re.compile(r'No blocking findings\.?|[1-9]\d* blocking findings?\. Fix and review again\.?')
 
 
 _BLOCKED = (
@@ -132,13 +129,12 @@ def login_problem() -> str | None:
 
 
 def worktree_gates(command: str, target: Path, *arguments: str) -> dict[str, str]:
-    """Run ``worktree_gates.py`` ``verify``, ``start`` or ``finish`` on the target and return the printed fields.
+    """Run ``worktree_gates.py`` ``verify`` or ``start`` on the target and return the printed fields.
 
     The fields are ``ROOT``, ``BASE``, ``TIP`` and, for a follow-up, ``PREVIOUS``.
 
     Raises:
-        ValueError: If the target is not a prepared reviewer worktree, it changed after the preparation, or
-            ``finish`` found another candidate or a worktree that was never started.
+        ValueError: If the target is not a prepared reviewer worktree, or it changed after the preparation.
     """
     done = subprocess.run(
         [sys.executable, str(WORKTREE_GATES), command, str(target), *arguments], stdin=subprocess.DEVNULL,
@@ -182,20 +178,6 @@ def follow_up_prompt(target: Path, base: str, tip: str, previous: str, record: s
         f'{delta}\nEvidence: {record}\n'
         'Assess the delta and your earlier findings, and return an updated report and verdict.'
     )
-
-
-def assessed(report: str) -> bool:
-    """Return whether the report ends with a verdict that assesses the candidate.
-
-    The review skill's report ends with its ``### Verdict`` heading and one verdict line, so the last two
-    non-blank lines must be that heading and a whole verdict line, and no other line may be the heading. Both start
-    at the margin, because an indented line is code. A quoted verdict, ``Review blocked``, any other ending and a
-    verdict line with more words are no assessment, and the main agent then decides.
-    """
-    lines = [line.rstrip() for line in report.splitlines() if line.strip()]
-    if lines.count('### Verdict') != 1:
-        return False
-    return len(lines) >= 2 and lines[-2] == '### Verdict' and _ASSESSED.fullmatch(lines[-1]) is not None
 
 
 def codex_command(prompt: str, session: str | None, config: Config) -> list[str]:
@@ -298,20 +280,22 @@ def main(argv: list[str] | None = None) -> int:
     if report is None:
         print('dispatch: the reviewer returned no report', file=sys.stderr)
         return 1
-    if not assessed(report):
-        print(
-            'dispatch: the report holds no verdict that assesses the candidate, such as after Review blocked, so '
-            'the reviewer worktree stays unmarked. Report the verdict to the user before any follow-up.',
-            file=sys.stderr,
-        )
-        return 1
     try:
-        worktree_gates('finish', target, '--root', review['ROOT'], '--base', base, '--tip', tip)
+        after = worktree_gates('verify', target)
+        if after != review:
+            raise ValueError(
+                f'the reviewer worktree holds the candidate from {after["BASE"]} to {after["TIP"]} at '
+                f'{after["ROOT"]}, not the one from {base} to {tip} at {review["ROOT"]} that the reviewer was given',
+            )
     except ValueError as error:
         print(f'dispatch: {error}. {_NOT_ACCEPTED}', file=sys.stderr)
         return 1
+    finish = [
+        sys.executable, str(WORKTREE_GATES), 'finish', str(target), '--root', review['ROOT'], '--base', base,
+        '--tip', tip,
+    ]
+    print(f'FINISH {" ".join(shlex.quote(part) for part in finish)}')
     return 0
-
 
 if __name__ == '__main__':
     sys.exit(main())
