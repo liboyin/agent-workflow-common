@@ -127,6 +127,7 @@ Run `.agents/tools/snapshot.py [UNTRACKED...] > before.json` from a repository, 
 - A follow-up needs `--record`, `--log`, `--resume SESSION` and `--delta`, and a worktree that `prepare --previous` made. The prompt names the delta as the diff from the previous tip of the record to the new tip.
 - The tool runs `worktree_gates.py start` immediately before the CLI. After a report, it runs `finish` with the root, the base and the tip of the prompt.
 - It skips `finish` for a report whose verdict is `Review blocked`, or that holds no verdict in the format of the review skill. The worktree then stays unmarked.
+- The verdict is the first line after the report's one `### Verdict` heading line. A heading inside a code fence or a sentence is a quotation, and two headings are no verdict.
 - The exit status is the CLI's status. It is 1 for a run without a report, for a report without an assessing verdict, and for a report that `finish` refuses.
 - It is 2 for a target that is no unchanged reviewer worktree, a follow-up without a previous tip, a missing CLI, a missing login or an invalid configuration.
 - The tool runs the CLI with `--dangerously-bypass-approvals-and-sandbox`. Use it only where the user accepts that.

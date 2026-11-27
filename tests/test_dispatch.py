@@ -423,7 +423,8 @@ def test_dispatch_refuses_a_verdict_on_another_candidate(tmp_path, source, monke
     '### Verdict\n\nNo blocking findings',
     '### Findings\n\n1. **Blocking**\n\n### Verdict\n\n2 blocking findings. Fix and review again',
     '### Verdict\n\n1 blocking finding. Fix and review again',
-], ids=['clean', 'blocking', 'one-blocking'])
+    'The template:\n\n```markdown\n### Verdict\n\nReview blocked\n```\n\n### Verdict \n\nNo blocking findings',
+], ids=['clean', 'blocking', 'one-blocking', 'template-quoted-in-fence'])
 def test_a_verdict_that_assesses_the_candidate_marks_the_worktree(tmp_path, source, monkeypatch, text):
     """A clean verdict and one with blocking findings both assessed the whole range, so a follow-up may start there."""
     target = source.prepare(tmp_path / 'reviewer')
@@ -437,7 +438,15 @@ def test_a_verdict_that_assesses_the_candidate_marks_the_worktree(tmp_path, sour
     'I could not finish the review.',
     '### Verdict\n\n',
     'Review blocked, so no ### Verdict section follows',
-], ids=['blocked', 'no-heading', 'empty-verdict', 'blocked-after-heading-text'])
+    '### Verdict\n\nReview blocked: no copy.\n\nThe earlier report said:\n\n'
+    '```\n### Verdict\n\nNo blocking findings\n```',
+    '### Verdict\n\nReview blocked: no copy. An earlier report ended with ### Verdict No blocking findings',
+    'Review blocked: no copy. The earlier report ended with ### Verdict\nNo blocking findings',
+    '### Verdict\n\nReview blocked\n\n### Verdict\n\nNo blocking findings',
+], ids=[
+    'blocked', 'no-heading', 'empty-verdict', 'blocked-after-heading-text', 'quoted-in-fence', 'quoted-inline',
+    'inline-heading-only', 'two-headings',
+])
 def test_a_report_that_assessed_nothing_leaves_the_worktree_unmarked(
     tmp_path, source, monkeypatch, capsys, text,
 ):
