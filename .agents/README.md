@@ -17,12 +17,12 @@ A project keeps its own rules in files that a sync never touches: AGENTS.md, `.a
 
 | File | Minimum Python | Runs on |
 |---|---|---|
-| `.agents/tools/*.py` | 3.9, standard library only | Any Python, including the one that macOS provides |
+| `.agents/tools/*.py` | 3.9, standard library only | Any Python, including the one that macOS 27 Golden Gate provides |
 | `worktree_gates.py` | 3.9, standard library only | Any Python |
 | `mutate.py` | 3.11, with pytest | The project's Python |
 | `check-coverage.sh` | 3.11, with pytest and pytest-cov | The project's Python |
 
-Python 3.9 is supported only because macOS provides it. It is end-of-life.
+Python 3.9 is supported only because macOS 27 Golden Gate provides it. It is end-of-life. Revisit the minimum after the next macOS release.
 
 ## Configuration
 

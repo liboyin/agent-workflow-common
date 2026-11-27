@@ -19,4 +19,4 @@ This file owns the conventions for the tests of this repository. [WORKFLOW.md](.
 ## Python versions
 
 - A test of a file whose minimum Python is newer than 3.9 skips below that minimum, and the skip names the reason.
-- Coverage leaves out such a file below its minimum. `check.sh` and CI set `COVERAGE_OMIT_BELOW_3_11` for it.
+- Coverage leaves out such a file below its minimum. `run-gates.sh` and CI set `COVERAGE_OMIT_BELOW_3_11` for it.

@@ -4,8 +4,8 @@ This file holds the recommended order and the index of open tasks. [README.md](R
 
 ## Recommended order
 
-1. T1: the first release. The switch-over of each project follows it, as work in that project.
+There is no open task. The switch-over of each project follows the release, as work in that project, and [T1](closed/T1.md#switch-over-notes) holds a note for each.
 
 ## Open tasks
 
-- [T1](open/T1.md) — High. Release v1.0.0 as a pinned and synced shared workflow.
+None.

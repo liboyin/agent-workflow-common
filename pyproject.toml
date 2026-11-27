@@ -36,7 +36,7 @@ xfail_strict = true
 
 [tool.coverage.run]
 branch = true
-# check.sh and CI set this below Python 3.11, where mutate.py's tests skip. Empty, it omits nothing.
+# run-gates.sh and CI set this below Python 3.11, where mutate.py's tests skip. Empty, it omits nothing.
 omit = ["${COVERAGE_OMIT_BELOW_3_11-}"]
 
 [tool.ruff]

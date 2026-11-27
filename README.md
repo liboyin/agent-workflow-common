@@ -1,102 +1,72 @@
 # agent-workflow-common
 
-Shared tooling for agent-driven repositories. The tools are standalone Python scripts that use only the standard library.
+The shared agent workflow of the author's projects: the rules, the review and task skills, and the tools that run them. Each project commits a copy of a tagged release and keeps it in step with `sync.py`.
 
-## Tools
+## What a release holds
 
-- [.agents/tools/check_docs.py](.agents/tools/check_docs.py) checks the Markdown documentation of a repository.
-- [.agents/tools/snapshot.py](.agents/tools/snapshot.py) records the state of a frozen Git candidate, so that two snapshots show an accidental change.
-- [.agents/tools/dispatch.py](.agents/tools/dispatch.py) starts or continues an independent reviewer through the Codex CLI.
+[release.json](release.json) lists the published files. Each one lives here at the path that a project installs it at, so this repository uses its own release.
 
-Each tool needs Python 3.9 or later and Git, and uses only the standard library. The Python that macOS provides is enough. Each tool's `--help` text describes its arguments.
+- [WORKFLOW.md](WORKFLOW.md), [STYLE.md](STYLE.md) and [tasks/README.md](tasks/README.md): the shared rules. A project's AGENTS.md links WORKFLOW.md and adds its own sections.
+- [.agents/skills/](.agents/skills/): the adversarial review and grouped task execution skills, with `mutate.py` and `worktree_gates.py`.
+- [.agents/tools/](.agents/tools/): `sync.py`, `check_docs.py`, `snapshot.py` and `dispatch.py`.
+- [check-coverage.sh](check-coverage.sh) and [update-dependencies.sh](update-dependencies.sh): the coverage gate and the dependency update of a uv project.
+- [.agents/README.md](.agents/README.md): the reference of every published tool and its configuration.
 
-## Configuration
+What a project keeps for itself, such as its review profile, its AGENTS.md sections and its own entries in `agent-workflow.json`, is never published. [DESIGN](DESIGN.md) owns the release model and the decisions behind it.
 
-A project configures the tools in one file, `agent-workflow.json`, at the root of its repository. Each tool reads only its own object. Every key is optional, except the reviewer's model and effort.
+## Install or update a release
 
-```json
-{
-  "check_docs": {
-    "changed_lines_only": ["DESIGN.md", "tasks/closed/"],
-    "tasks": {
-      "id": "(?:T|NB)\\d+",
-      "title_separators": [":", " —"],
-      "exempt": ["tasks/closed/an-old-record.md"]
-    }
-  },
-  "dispatch": {
-    "model": "gpt-6.2-sol",
-    "effort": "high",
-    "skill": ".agents/skills/adversarial-review/SKILL.md",
-    "safety": "Never contact the live service, and never read .env."
-  }
-}
+From the project's root, with a clean working tree in the paths that the release manages:
+
+```sh
+python3 .agents/tools/sync.py . --ref v1.0.0
 ```
 
-- `check_docs.changed_lines_only` lists path prefixes of the files whose style is checked on changed lines only. The default is none.
-- A line whose only change is a link destination does not count as changed. Repointing the links to a moved file then brings no old text into scope.
-- `check_docs.tasks.id` is a regular expression that matches a whole task ID. The default is `T\d+`.
-- `check_docs.tasks.title_separators` lists each text that may follow the ID in the title of a task file. The default is a colon.
-- `check_docs.tasks.exempt` lists the task files that the task rules skip. The default is none.
-- `dispatch.model` and `dispatch.effort` name the reviewer's model and reasoning effort. Both are required, because no tool or skill names a model.
-- `dispatch.skill` is the review skill that the reviewer reads, relative to the root. The example shows the default.
-- `dispatch.safety` is a project rule that the first prompt states. The default is none.
+The first install needs a copy of `sync.py`: run it from a checkout of this repository, and name the project.
 
-`snapshot.py` has no configuration.
+- `sync.py` writes each published file, and removes the files that the previous release published and this one dropped. It records the version, each file's hash and mode, and a digest in the project's `agent-workflow.json`.
+- It replaces or removes only a file that Git can restore exactly, and it refuses before any write otherwise. That covers an uncommitted change, a change that `git status` hides, an untracked or ignored file, a symlink and a submodule.
+- It refuses a file that Git's attributes or settings would convert, and any `filter` attribute, because a synced file must have the same bytes in every clone.
+- Review the diff, run the project's gates and commit the result.
+- `sync.py --check` is a gate. It fails when a synced file no longer matches the recorded release, and it needs no network.
 
-## check_docs.py
+[.agents/README.md](.agents/README.md#syncpy) describes every argument.
 
-Run `check_docs.py` from a repository.
+## Python versions
 
-- It checks that each relative link resolves inside the repository. Each anchor must be a heading or an HTML anchor tag, such as `<a id="d54"></a>`, in its target.
-- It checks the task files under `tasks/open/` and `tasks/closed/` against the index in `tasks/TODO.md`.
-- It checks the style rules that need no judgment: sentence length, paragraph length, semicolons, alternatives joined by a slash, and one source line for each paragraph.
-- It prints each problem as `path:line: rule: message`.
-- The exit status is 0 without problems, 1 with problems, and 2 if the check cannot run.
+| File | Minimum Python | Runs on |
+|---|---|---|
+| `.agents/tools/*.py` | 3.9, standard library only | Any Python, including the one that macOS 27 Golden Gate provides |
+| `worktree_gates.py` | 3.9, standard library only | Any Python |
+| `mutate.py` | 3.11, with pytest | The project's Python |
+| `check-coverage.sh` | 3.11, with pytest and pytest-cov | The project's Python |
 
-`check_docs.py --references TARGET` runs no check. It lists each line that links to a file, a directory or a `FILE#heading`.
+Python 3.9 is supported only because macOS 27 Golden Gate provides it as its system Python. It is end-of-life. Revisit the minimum after the next macOS release.
 
-## snapshot.py
+## Make a release
 
-Run `snapshot.py [UNTRACKED...] > before.json` from a repository, and name each in-scope untracked file. Write the snapshot outside the repository.
-
-- The snapshot holds `HEAD`, the status, the complete index, and the hash and mode of each changed or named file.
-- It records the target of a symlink and never follows it. It never reads ignored content.
-- It fails with status 2 for a submodule, or for a tracked path below a working-tree symlink.
-- Take a second snapshot later and compare the two files, for example with `diff`. Compare only successful runs.
-- The snapshot detects accidents. It does not protect against a concurrent change of the files.
-
-## dispatch.py
-
-`dispatch.py` writes the reviewer's prompt, runs the Codex CLI with closed standard input, and prints the session ID and the report.
-
-- A first assessment needs `--record`, `--log`, `--boundary` and `--purpose`. Name each in-scope untracked file with `--untracked`.
-- A task group passes `--boundary` once for each task, and the prompt names every boundary.
-- A follow-up needs `--record`, `--log`, `--resume SESSION` and `--delta`.
-- `--target` names the repository or the frozen worktree. The default is the working directory.
-- After a report, the tool reminds the main agent on standard error to compare integrity snapshots before any edit.
-- The exit status is the CLI's status. It is 1 for a run without a report, and 2 for a missing CLI, a missing login or an invalid configuration.
-- The tool runs the CLI with `--dangerously-bypass-approvals-and-sandbox`. Use it only where the user accepts that.
-
-## Use a tool in a project
-
-A project runs a tool from a checkout of this repository beside its own, for example `../agent-workflow-common/.agents/tools/check_docs.py`.
-
-- Run `check_docs.py` and `snapshot.py` from the project's repository. Give `dispatch.py` the project with `--target`, or run it from there.
-- Add the tool's object to the project's `agent-workflow.json`, if the project needs one.
-- The project always uses the version that the checkout holds. Check the projects that use a tool after you change it.
+1. Change the files on a work branch. Pass the gate and the review that [AGENTS.md](AGENTS.md) requires.
+2. With the user's approval, push the branch and open a pull request. CI must pass on it.
+3. Merge to `main`. With the user's approval, tag the merge with an annotated tag, such as `git tag -a v1.1.0`, whose message summarizes the release.
+4. With the user's approval, push the tag. A tag never moves once it is pushed, because the projects install by tag.
 
 ## Development
 
 The project uses [uv](https://docs.astral.sh/uv/). `uv sync --locked` creates the venv on Python 3.9, which `.python-version` pins. Run the gate before a commit:
 
 ```sh
-./check.sh
+./run-gates.sh
 ```
 
 - It runs pytest on Python 3.9 and on the newest stable Python, mypy on 3.9, and ruff on the newest Python. CI runs pytest on every minor version between them.
 - mypy runs on 3.9, because the mypy releases that run on the newest Python cannot target 3.9.
-- pytest requires 100% statement coverage and branch coverage of `.agents/tools/`.
+- pytest requires 100% statement coverage and branch coverage of `.agents/tools/` and the review tools. Below Python 3.11, coverage leaves out `mutate.py`, whose tests skip there.
 - Tests run in random order. Reproduce an ordering failure with the printed `--randomly-seed=<seed>`.
-- Each test owns its Git repository under a temporary directory.
-- No test reaches the real Codex CLI. The dispatch tests keep it off `PATH` and use a stub.
+- Each test owns its Git repositories under a temporary directory. No test reaches the network or the real Codex CLI.
+
+**Mutation runs.** `mutate.py` counts every module from inside the repository as an import that escaped its copy, and `.venv` and `.venv-newest` lie inside it. Run it from a venv outside the repository:
+
+```sh
+UV_PROJECT_ENVIRONMENT=/tmp/aw-mutate uv sync --locked --python 3.15
+/tmp/aw-mutate/bin/python .agents/skills/adversarial-review/references/mutate.py MUTANTS.py --repo . --evidence /tmp/evidence.md
+```

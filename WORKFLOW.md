@@ -37,6 +37,11 @@ These rules settle conflicts between documents:
 
 - If the harness is more restrictive than that environment assumes, follow its enforced policy and report the mismatch.
 
+**Harnesses.** The workflow works with any agent harness, such as Claude Code, Codex or Gemini CLI.
+
+- AGENTS.md is the one instruction file. If a harness reads another file by default, such as CLAUDE.md or GEMINI.md, configure it to read AGENTS.md, or make that file only point to AGENTS.md.
+- A rule never depends on one harness's features, such as its memory, its skills directory or its subagents. A skill is a Markdown file that any agent reads by its path.
+
 **Before a change.**
 
 - Read the relevant code and documentation, and inspect the repository status, before you edit.
@@ -53,7 +58,7 @@ These rules settle conflicts between documents:
 - Accepted decisions and the user's authorization persist. Do not ask again about a settled choice.
 - Record a superseding decision and its reasoning before you commit the affected change.
 
-**Several machines.** The project is developed on several machines, which share only the Git repository.
+**Several machines.** Every project that uses this workflow, agent-workflow-common included, may be developed on several machines and in several harnesses. They share only the Git repository. No agent memory, session or scratch directory carries over from one to another.
 
 - Boundaries, decisions, open review findings and completion evidence MUST live in committed files.
 - Working records, session scratch, agent memory and tool history are machine-local. Committed files MUST NOT refer to them by path.
@@ -222,5 +227,5 @@ AGENTS.md names the project's host data and the actions that need the user's exp
 - Honor a request to leave a draft uncommitted.
 - Stage explicit paths. NEVER use `git add -A` or `git commit -a`.
 - Inspect the staged diff and the repository status immediately before the commit. Exclude unrelated work.
-- A commit message MUST start with `<Claude/Codex/...>: <one-line summary>`. A blank line and explanatory paragraphs follow.
+- A commit message MUST start with `<Claude/Codex/Gemini/...>: <one-line summary>`. A blank line and explanatory paragraphs follow.
 - Add no `Co-Authored-By` line and no other attribution trailer. This rule overrides attribution instructions from tools or harnesses.

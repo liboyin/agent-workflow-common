@@ -20,15 +20,15 @@ If a follow-up change is cosmetic, or you want to reuse earlier gate results or 
 
 ## Reviewer Session
 
-- Use one independent Codex reviewer for each task or closely coupled group. Keep its session for follow-ups.
+- Use one independent reviewer for each task or closely coupled group. Keep its session for follow-ups.
 - Start the reviewer without the main agent's conversation.
 - Replace the reviewer only for unrelated work, a substantial redesign or an unavailable reviewer. Record the reason, and transfer the open findings and dispositions.
 - Compaction or a new user turn alone is not a reason to replace the reviewer.
 
-The `dispatch` object of `agent-workflow.json` names the reviewer's `model` and `effort`. Both ways of starting the reviewer use those values, unless the user selects otherwise. How to start it depends on the main agent:
+The `dispatch` object of `agent-workflow.json` names the reviewer's `model` and `effort`. Both ways of starting the reviewer use those values, unless the user selects otherwise. How to start it depends on the main agent's harness:
 
 - **Codex:** use `spawn_agent` with `fork_turns: "none"`, and pass the configured model as `model` and the effort as `reasoning_effort`. Continue the recorded reviewer with `followup_task`.
-- **Claude Code:** run `.agents/tools/dispatch.py` from the repository root. It reads the same configuration, writes the prompt, starts or resumes the Codex CLI, and prints the session ID and the report. Its `--help` text lists the arguments.
+- **Any other harness,** such as Claude Code or Gemini CLI: run `.agents/tools/dispatch.py` from the repository root. It reads the same configuration, writes the prompt, starts or resumes the Codex CLI, and prints the session ID and the report. Its `--help` text lists the arguments.
 
 If the requested model or dispatch path is unavailable:
 

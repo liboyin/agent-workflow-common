@@ -8,7 +8,7 @@ This repository publishes the shared agent workflow that its projects install at
 
 # This Repository
 
-**Environment.** Development happens on the host, without a devcontainer. [README.md](README.md) describes the setup and the gate.
+**Environment.** Development happens on the host, without a devcontainer. [README.md](README.md) describes the setup and the gate. Like the projects, this repository may be developed on several machines and in several harnesses, which share no agent memory, as [WORKFLOW.md](WORKFLOW.md#scope-and-decisions) requires.
 
 **Documents.**
 
@@ -19,12 +19,12 @@ This repository publishes the shared agent workflow that its projects install at
 **Python versions.**
 
 - The tools under `.agents/tools/`, and every tool that a project runs on the host, MUST run on Python 3.9 and use only the standard library.
-- Python 3.9 is supported only because macOS provides it. It is end-of-life.
+- Python 3.9 is supported only because macOS 27 Golden Gate provides it. It is end-of-life. Revisit the minimum after the next macOS release.
 - A file that runs on a project's own Python MAY require a newer version. README lists the minimum of each file.
 - A test of such a file skips below that minimum, and the skip states the reason.
 - Confirm with the user any change to a minimum version.
 
-**Gates.** The gate is `./check.sh`, which matches CI. It replaces the Python project's gates that WORKFLOW.md names. This repository is the source of a release, so `sync.py --check` and `worktree_gates.py` do not apply to it.
+**Gates.** The gate is `./run-gates.sh`, which matches CI. It replaces the Python project's gates that WORKFLOW.md names. This repository is the source of a release, so `sync.py --check` and `worktree_gates.py` do not apply to it.
 
 **Coverage.** `pyproject.toml` requires 100% statement coverage and branch coverage. Confirm a change of that threshold with the user.
 

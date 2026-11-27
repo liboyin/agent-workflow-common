@@ -5,7 +5,7 @@
 #   - mypy on Python 3.9, because the mypy releases that run on the newest Python cannot target 3.9;
 #   - ruff on the newest Python, whose target version comes from requires-python.
 #
-# Usage: ./check.sh
+# Usage: ./run-gates.sh
 # Each Python has its own venv, created by uv from uv.lock: .venv for 3.9 (.python-version), and
 # .venv-newest for the newest. Below 3.11, mutate.py is left out of the coverage measurement,
 # because it needs Python 3.11 and its tests skip below it.
@@ -23,4 +23,4 @@ echo "== pytest on Python $newest"
 UV_PROJECT_ENVIRONMENT=.venv-newest uv run --locked --python "$newest" pytest
 echo "== ruff on Python $newest"
 UV_PROJECT_ENVIRONMENT=.venv-newest uv run --locked --python "$newest" ruff check .
-echo 'check: every gate passed'
+echo 'run-gates: every gate passed'

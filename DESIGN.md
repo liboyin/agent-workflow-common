@@ -23,6 +23,9 @@ This file owns the release model of the shared workflow, the layout that a proje
 - It refuses a project whose working tree has changes in those paths.
 - It replaces a tracked, unchanged file at a path that the release newly manages. The first sync of a project replaces its old copies this way.
 - It refuses an untracked file at such a path, because Git holds no copy of it.
+- It replaces or removes only a file that Git can restore exactly. A change that `git status` hides, such as under `--assume-unchanged`, stops it.
+- It refuses a file that the attributes of the commit, or this clone's own attributes and settings, would convert. It also refuses any `filter` attribute.
+- Another clone's own settings, such as `core.autocrlf`, can still convert a synced file there. `--check` then reports it in that clone.
 
 ## 2. Layout
 
@@ -58,6 +61,6 @@ This file owns the release model of the shared workflow, the layout that a proje
 
 <a id="d9"></a>**D9: each file states its minimum Python.**
 
-- The tools, `sync.py` and `worktree_gates.py` run on Python 3.9 and use only the standard library. Python 3.9 is supported only because macOS provides it.
+- The tools, `sync.py` and `worktree_gates.py` run on Python 3.9 and use only the standard library. Python 3.9 is supported only because macOS 27 Golden Gate provides it. Revisit the minimum after the next macOS release.
 - `check-coverage.sh` and `mutate.py` run on the project's Python. Their minimum is 3.11, because the script uses `python3 -P` and the projects range from 3.11 to 3.14.
 - CI runs the tests on every minor version from 3.9 to the newest stable release.
