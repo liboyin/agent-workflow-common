@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 REFERENCES = Path(__file__).resolve().parents[1] / '.agents/skills/adversarial-review/references'
@@ -12,9 +13,14 @@ TESTS = ['tests/test_calc.py']
 
 
 def load(name):
-    """Load a standalone review script by file path, because the scripts are not a package."""
+    """Load a standalone review script by file path, because the scripts are not a package.
+
+    The module is registered before it runs, as an import would register it: ``dataclass`` looks up the module
+    of the class that it decorates in ``sys.modules``, which Python 3.11 to 3.14 need.
+    """
     spec = importlib.util.spec_from_file_location(f'review_{name}', REFERENCES / f'{name}.py')
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 

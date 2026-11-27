@@ -21,10 +21,15 @@ jobs:
         env:
           COVERAGE_OMIT_BELOW_3_11: ${{ contains(fromJSON('["3.9", "3.10"]'), matrix.python) && '*/references/mutate.py' || '' }}
         run: uv run --locked --python ${{ matrix.python }} pytest
-      - name: mypy
-        # The mypy releases that run on the newest Python cannot target 3.9, so mypy runs on the 3.9 leg.
-        if: matrix.python == '3.9'
-        run: uv run --locked --python ${{ matrix.python }} mypy
+
+  typecheck:
+    name: mypy on Python 3.9
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      # The mypy releases that run on the newest Python cannot target 3.9, so mypy runs on 3.9.
+      - run: uv run --locked --python 3.9 mypy
 
   lint:
     name: ruff on the newest Python

@@ -485,7 +485,12 @@ def test_the_repositories_of_the_sync_use_no_git_template(source, project, tmp_p
 
 
 def test_the_fetch_runs_no_hook_of_the_callers_configuration(source, project, tmp_path, monkeypatch):
-    """A global core.hooksPath would run its hooks in the sync's own repository while the fetch updates a tag."""
+    """A hook of the caller's global configuration would run in the sync's own repository.
+
+    Git 2.56 runs the reference-transaction hook when the init writes HEAD, and Git 2.43 runs it only when the
+    fetch updates a tag. The configuration names a hooks directory, and also a hook by its command, which Git
+    2.56 runs and Git 2.43 does not know.
+    """
     hooks, marker = tmp_path / 'hooks', tmp_path / 'hook-ran'
     hooks.mkdir()
     hook = hooks / 'reference-transaction'
@@ -493,9 +498,46 @@ def test_the_fetch_runs_no_hook_of_the_callers_configuration(source, project, tm
     hook.chmod(0o755)
     settings = tmp_path / 'gitconfig'
     git(tmp_path, 'config', '--file', str(settings), 'core.hooksPath', str(hooks))
+    git(tmp_path, 'config', '--file', str(settings), 'hook.probe.command', f'touch "{marker}"')
+    git(tmp_path, 'config', '--file', str(settings), 'hook.probe.event', 'reference-transaction')
     monkeypatch.setenv('GIT_CONFIG_GLOBAL', str(settings))
     assert install(project, source, '--ref', 'v1') == 0
     assert not marker.exists()
+
+
+def test_a_command_in_the_syncs_own_repository_reads_no_system_or_global_configuration(tmp_path, monkeypatch):
+    """Every git command there, the init included, reads only the repository's own configuration.
+
+    Git 2.43 runs no hook during the init and knows no hook that the configuration defines, so there only the
+    configuration that Git reads can show that no hook of the caller's would run.
+    """
+    for scope in ('system', 'global'):
+        git(tmp_path, 'config', '--file', str(tmp_path / scope), 'core.hooksPath', str(tmp_path / 'hooks'))
+    monkeypatch.delenv('GIT_CONFIG_NOSYSTEM')
+    monkeypatch.setenv('GIT_CONFIG_SYSTEM', str(tmp_path / 'system'))
+    monkeypatch.setenv('GIT_CONFIG_GLOBAL', str(tmp_path / 'global'))
+    git(tmp_path, 'init', '-q', '--bare', 'work')
+    assert 'system\t' in git(tmp_path / 'work', 'config', '--list', '--show-scope')
+    assert 'global\t' in git(tmp_path / 'work', 'config', '--list', '--show-scope')
+    scopes = sync._git(tmp_path / 'work', 'config', '--list', '--show-scope', own=True).decode().splitlines()
+    assert scopes and all(line.startswith('local\t') for line in scopes)
+
+
+def test_no_command_in_the_syncs_own_repositories_reads_the_callers_global_configuration(
+    source, project, tmp_path, monkeypatch,
+):
+    """Git reads ``trace2.eventTarget`` only from the system and global configuration.
+
+    The trace then records the project's own commands, and none from the tag check to the conversion check.
+    """
+    trace, settings = tmp_path / 'trace', tmp_path / 'gitconfig'
+    git(tmp_path, 'config', '--file', str(settings), 'trace2.eventTarget', str(trace))
+    monkeypatch.setenv('GIT_CONFIG_GLOBAL', str(settings))
+    assert install(project, source, '--ref', 'v1') == 0
+    events = [json.loads(line) for line in trace.read_text(encoding='utf-8').splitlines()]
+    commands = [event['argv'] for event in events if event['event'] == 'start']
+    assert any(str(project) in argv for argv in commands)
+    assert not [argv for argv in commands if any(Path(part).name.startswith('sync-') for part in argv)]
 
 
 def test_the_fetch_repository_copies_no_template_file(source, project, tmp_path, monkeypatch):

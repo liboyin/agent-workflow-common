@@ -73,7 +73,7 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 - `--check` reads only the committed manifest. It needs no network and no checkout of `agent-workflow-common`.
 - It fails if a synced file was edited, removed or replaced, if its mode changed, or if the manifest no longer matches its version.
 - A local checkout without `--ref` installs its committed `HEAD`, never its uncommitted changes, and the install says so.
-- An install fetches the release into a temporary repository, with no Git template and none of the caller's hooks.
+- An install fetches the release into a temporary repository with no Git template. Git reads none of the caller's system or global configuration there, so no hook of the caller's runs. The fetch takes a proxy or a CA certificate only from the environment, such as `https_proxy` or `GIT_SSL_CAINFO`.
 - An install reads each file from the release's Git objects, so the bytes are exactly the release's. Like a Git checkout, it applies the umask to each file's mode.
 - It removes each file that the previous release synced and the new one dropped. It refuses a previous manifest that no longer matches its digest, because that manifest decides the removals.
 - It never touches a file outside the release and the previous manifest.

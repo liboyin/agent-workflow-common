@@ -42,8 +42,10 @@ RELEASE_FILE = 'release.json'
 ATTRIBUTES = '.gitattributes'
 DEFAULT_SOURCE = 'https://github.com/liboyin/agent-workflow-common.git'
 MODES = {'100644': '644', '100755': '755'}
-# A fetch runs no hook of the caller's configuration. The variables are a -c option that leaves git's messages alone.
-NO_HOOKS = {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'core.hooksPath', 'GIT_CONFIG_VALUE_0': os.devnull}
+# Git reads none of the caller's system or global configuration in a repository that the sync made, so that no
+# hook of it runs there: a hooks directory, a hook that the configuration defines, or a pack-objects hook. Git
+# 2.56 runs the reference-transaction hook even for the init, which writes HEAD.
+OWN_CONFIG = {'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
 
 
 class Refusal(Exception):
@@ -63,26 +65,24 @@ class Release:
     files: dict[str, tuple[bytes, str]]
 
 
-def _git(
-    directory: Path, *arguments: str, data: bytes | None = None, env: dict[str, str] | None = None, own: bool = False,
-) -> bytes:
+def _git(directory: Path, *arguments: str, data: bytes | None = None, own: bool = False) -> bytes:
     """Return the output of a git command run in ``directory``, without prompting for credentials.
 
     Args:
         directory: Where git runs.
         arguments: The git arguments.
         data: The command's standard input; without it, standard input is closed.
-        env: Variables to set for git, beside the process's own.
         own: Whether ``directory`` is a temporary repository that the sync made. Git then runs without the
             variables that route a command to another repository, such as ``GIT_DIR`` and
-            ``GIT_OBJECT_DIRECTORY``, so that nothing it writes reaches the project.
+            ``GIT_OBJECT_DIRECTORY``, so that nothing it writes reaches the project, and without the caller's
+            system and global configuration.
 
     Raises:
         Refusal: If git fails, with its message.
     """
     command = ['git', '-C', str(directory), *arguments]
     inherited = {key: value for key, value in os.environ.items() if not (own and key in _local_variables())}
-    env = {**inherited, 'GIT_TERMINAL_PROMPT': '0', **(env or {})}
+    env = {**inherited, 'GIT_TERMINAL_PROMPT': '0', **(OWN_CONFIG if own else {})}
     if data is None:
         done = subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL, env=env, check=False)
     else:
@@ -131,7 +131,7 @@ def fetch(source: str, ref: str | None, work: Path) -> Release:
         local = Path(source)
         if not local.is_dir():
             raise Refusal(f'{source} is not a local checkout; name a release with --ref')
-        _git(work, 'fetch', '-q', '--no-tags', str(local.resolve()), 'HEAD', env=NO_HOOKS, own=True)
+        _git(work, 'fetch', '-q', '--no-tags', str(local.resolve()), 'HEAD', own=True)
         commit = _git(work, 'rev-parse', 'FETCH_HEAD', own=True).decode().strip()
         version = _git(local, 'describe', '--tags', '--always', 'HEAD').decode().strip()
         # A notice instead of git status, which can run a filter of the checkout.
@@ -140,7 +140,7 @@ def fetch(source: str, ref: str | None, work: Path) -> Release:
     else:
         if not ref or ref.startswith('-') or not _git_ref_name_ok(work, ref):
             raise Refusal(f'{ref!r} is not a tag name')
-        _git(work, 'fetch', '-q', '--no-tags', source, f'refs/tags/{ref}:refs/tags/{ref}', env=NO_HOOKS, own=True)
+        _git(work, 'fetch', '-q', '--no-tags', source, f'refs/tags/{ref}:refs/tags/{ref}', own=True)
         if _git(work, 'cat-file', '-t', f'refs/tags/{ref}', own=True).decode().strip() != 'tag':
             raise Refusal(f'{ref} is not an annotated tag, so it is not a release')
         commit = _git(work, 'rev-parse', f'refs/tags/{ref}^{{commit}}', own=True).decode().strip()
@@ -150,8 +150,11 @@ def fetch(source: str, ref: str | None, work: Path) -> Release:
 
 def _git_ref_name_ok(work: Path, ref: str) -> bool:
     """Return whether git accepts ``ref`` as the name of a tag."""
-    command = ['git', '-C', str(work), 'check-ref-format', f'refs/tags/{ref}']
-    return subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL, check=False).returncode == 0
+    try:
+        _git(work, 'check-ref-format', f'refs/tags/{ref}', own=True)
+    except Refusal:
+        return False
+    return True
 
 
 def read_files(work: Path, commit: str) -> dict[str, tuple[bytes, str]]:
@@ -446,14 +449,14 @@ def _converted(files: dict[str, bytes], attributes: dict[str, bytes], clone: Clo
 
     The repository is temporary, and Git runs there without the variables that route a command to another
     repository, so no blob reaches the project's object store. It has no template, and Git's global and system
-    configuration are left out, so only the clone's settings apply and no filter driver is configured. A file
+    configuration are left out, as in every repository that the sync makes, so only the clone's settings apply
+    and no filter driver is configured. A file
     with a ``filter`` attribute counts as converted, because a filter is a program whose output the sync cannot
     predict.
     """
-    env = {'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
     with tempfile.TemporaryDirectory(prefix='sync-attributes-') as temporary:
         work = Path(temporary)
-        _git(work, 'init', '-q', '--template=', env=env, own=True)
+        _git(work, 'init', '-q', '--template=', own=True)
         for name, content in attributes.items():
             (work / name).parent.mkdir(parents=True, exist_ok=True)
             (work / name).write_bytes(content)
@@ -465,13 +468,13 @@ def _converted(files: dict[str, bytes], attributes: dict[str, bytes], clone: Clo
             (work / '.git' / 'attributes-file').write_bytes(clone.attributes_file)
             settings += ['-c', f'core.attributesFile={work / ".git" / "attributes-file"}']
         names = sorted(files)
-        filtered = _with_filter(_git(work, *settings, 'check-attr', '-z', 'filter', '--', *names, env=env, own=True))
+        filtered = _with_filter(_git(work, *settings, 'check-attr', '-z', 'filter', '--', *names, own=True))
         converted = []
         for name in names:
             content = files[name]
-            blob = _git(work, 'hash-object', '-w', '--no-filters', '--stdin', data=content, env=env, own=True).strip()
-            cleaned = _git(work, *settings, 'hash-object', f'--path={name}', '--stdin', data=content, env=env, own=True)
-            written = _git(work, *settings, 'cat-file', '--filters', f'--path={name}', blob.decode(), env=env, own=True)
+            blob = _git(work, 'hash-object', '-w', '--no-filters', '--stdin', data=content, own=True).strip()
+            cleaned = _git(work, *settings, 'hash-object', f'--path={name}', '--stdin', data=content, own=True)
+            written = _git(work, *settings, 'cat-file', '--filters', f'--path={name}', blob.decode(), own=True)
             if name in filtered or cleaned.strip() != blob or written != content:
                 converted.append(name)
     return converted
