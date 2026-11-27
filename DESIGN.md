@@ -80,7 +80,7 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 <a id="d11"></a>**D11: the reviewer assesses committed candidates only.** The main agent commits the candidate on a work branch, and the review assesses the range from a base commit to a tip commit.
 
 - A commit identifies the content exactly, gives a base-to-tip diff, and is available on another machine once it is pushed.
-- Review fixes are new commits on the branch. The main agent squashes them before the merge, as WORKFLOW.md already requires.
+- Review fixes are new commits on the branch. The main agent squashed them before the merge, until [D18](#d18) kept every reviewed commit.
 - The freeze of uncommitted work is removed, with the parallel-candidates procedure. Parallel work happens on another branch or in another Git worktree.
 - A simplified `worktree_gates.py` stays. It runs `./run-gates.sh` in a fresh worktree at the tip. After the gates and identity check pass, it creates a separate reviewer worktree at the same commit. It disables hooks and checks the tip's containment before the gates. Logic, documentation and workflows that only the freeze needed go.
 - The user first chose to remove `worktree_gates.py`. The review of T4's plan showed that a commit still needs those tested safeguards, so the user chose to keep the simplified tool.
@@ -128,13 +128,13 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 
 - The main agent may squash before review. Review fixes are new commits. If the agent later rewrites the candidate, the rewritten tip needs a review.
 - One evidence commit has the final reviewed tip as its sole parent. Its only changes are appends to the named completion records.
-- The destination must contain the prepared base. One fast-forward brings the reviewed tip and its evidence to the destination together. [T8](tasks/open/T8.md) implements the landing.
+- The destination must contain the prepared base. One fast-forward brings the reviewed tip and its evidence to the destination together. [T8](tasks/closed/T8.md) implements the landing.
 
-<a id="d19"></a>**D19: use the prepared candidate to identify each review.** A follow-up compares the tip of the previous assessment with the new tip. Both review paths need the same range. [T9](tasks/open/T9.md) covers follow-ups.
+<a id="d19"></a>**D19: use the prepared candidate to identify each review.** A follow-up compares the tip of the previous assessment with the new tip. Both review paths need the same range. [T9](tasks/closed/T9.md) covers follow-ups.
 
 - Keep the separate gate and reviewer worktrees of D11. Ignored gate output can affect what a reviewer sees in a reused checkout.
 - Verify the same reviewer root, base and tip before dispatch and before accepting the verdict. A clean starting state under D17 makes before-and-after snapshot files redundant.
-- [T10](tasks/open/T10.md) retires snapshots from this procedure. Removal of the published snapshot command would require a separate compatibility decision.
+- [T10](tasks/closed/T10.md) retires snapshots from this procedure. Removal of the published snapshot command would require a separate compatibility decision.
 
 <a id="d20"></a>**D20: distinguish a safe failure from a false success.** This refines D17. A visible failure that an operator can safely retry needs little extra handling. Git can also succeed on the wrong range or checkout.
 

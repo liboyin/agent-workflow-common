@@ -83,6 +83,11 @@ class Work:
         """Prepare the reviewer worktree and return the exit status."""
         return self.run('prepare', str(self.reviewer), *arguments)
 
+    @property
+    def prepared_base(self):
+        """Return the base that the record of the reviewer worktree holds."""
+        return record(self.reviewer)['base']
+
     def gate_runs(self):
         """Return the working directory and PYTHONPATH of each run of the stub."""
         if not self.calls.exists():
@@ -321,12 +326,54 @@ def test_prepare_needs_a_merge_base_with_main(work, capsys):
     assert 'no merge base with main; name the base with --base' in capsys.readouterr().err
 
 
-def test_verify_prints_the_range_of_an_untouched_reviewer_worktree(work, capsys):
-    """Both reviewer paths read the base and the tip from the record of the reviewer worktree."""
+def lines(root, base, tip, previous=None):
+    """Return what verify, start and finish print for a reviewer worktree."""
+    return f'ROOT {root}\nBASE {base}\nTIP {tip}\n' + ('' if previous is None else f'PREVIOUS {previous}\n')
+
+
+def record(worktree):
+    """Return the record that the preparation wrote in the reviewer worktree's Git directory."""
+    path = Path(git(worktree, 'rev-parse', '--absolute-git-dir').strip()) / worktree_gates.RECORD
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def review(work, *arguments):
+    """Prepare a reviewer worktree at the tip, start it and finish it, as a completed review does; return its path."""
+    assert work.prepare(*arguments) == 0
+    assert work.run('start', str(work.reviewer)) == 0
+    assert finish(work) == 0
+    return work.reviewer
+
+
+def finish(work, base=None, tip=None):
+    """Run finish on the reviewer worktree, by default with the base and the tip of its record; return the status."""
+    return work.run('finish', str(work.reviewer), '--base', base or work.prepared_base, '--tip', tip or work.tip)
+
+
+def test_verify_prints_the_identity_of_an_untouched_reviewer_worktree(work, capsys):
+    """Both reviewer paths read the root, the base and the tip from the record of the reviewer worktree."""
     assert work.prepare() == 0
     capsys.readouterr()
     assert work.run('verify', str(work.reviewer)) == 0
-    assert capsys.readouterr().out == f'BASE {work.base}\nTIP {work.tip}\n'
+    assert capsys.readouterr().out == lines(work.reviewer.resolve(), work.base, work.tip)
+
+
+def test_verify_resolves_a_subdirectory_to_the_root_of_the_reviewer_worktree(work, capsys):
+    """A path below the root names the same worktree, and the printed root is the worktree's own."""
+    assert work.prepare() == 0
+    capsys.readouterr()
+    assert work.run('verify', str(work.reviewer / 'sample_app')) == 0
+    assert capsys.readouterr().out == lines(work.reviewer.resolve(), work.base, work.tip)
+
+
+def test_verify_refuses_a_reviewer_worktree_that_moved(work, tmp_path, capsys):
+    """A worktree that is no longer at the root that the preparation recorded is not the prepared one."""
+    assert work.prepare() == 0
+    moved = tmp_path / 'moved'
+    git(work.repo, 'worktree', 'move', str(work.reviewer), str(moved))
+    capsys.readouterr()
+    assert work.run('verify', str(moved)) == 1
+    assert f'the reviewer worktree was prepared at {work.reviewer.resolve()}, not at {moved}' in capsys.readouterr().err
 
 
 @pytest.mark.parametrize('change', ['edited', 'mode', 'deleted', 'directory', 'untracked', 'moved-head', 'commit'])
@@ -351,8 +398,12 @@ def test_verify_refuses_a_reviewer_worktree_that_changed(work, capsys, change):
     else:
         git(reviewer, 'commit', '-q', '--allow-empty', '-m', 'later')
     capsys.readouterr()
-    assert work.run('verify', str(reviewer)) == 1
-    assert 'worktree_gates: the reviewer worktree' in capsys.readouterr().err
+    tip = work.tip
+    for command in ('verify', 'start', 'finish'):
+        arguments = ['--base', work.base, '--tip', tip] if command == 'finish' else []
+        assert work.run(command, str(reviewer), *arguments) == 1
+        assert 'worktree_gates: the reviewer worktree changed after the preparation' in capsys.readouterr().err
+    assert 'started' not in record(reviewer)
 
 
 def test_verify_refuses_a_worktree_without_a_record(work, capsys):
@@ -368,6 +419,137 @@ def test_verify_refuses_a_path_that_is_no_worktree(work, tmp_path, capsys):
     """A directory outside every repository is no review target."""
     assert work.run('verify', str(tmp_path / 'nowhere')) == 2
     assert 'is not a reviewer worktree that this tool prepared' in capsys.readouterr().err
+
+
+def test_start_and_finish_print_the_identity_and_mark_the_review(work, capsys):
+    """The start marks the worktree before the reviewer starts, and finish marks it as reviewed after the report."""
+    assert work.prepare() == 0
+    expected = lines(work.reviewer.resolve(), work.base, work.tip)
+    assert not {'started', 'reviewed'} & set(record(work.reviewer))
+    capsys.readouterr()
+    assert work.run('start', str(work.reviewer)) == 0
+    assert capsys.readouterr().out == expected
+    assert record(work.reviewer)['started'] is True
+    assert 'reviewed' not in record(work.reviewer)
+    assert finish(work) == 0
+    assert capsys.readouterr().out == expected
+    assert record(work.reviewer)['reviewed'] is True
+
+
+@pytest.mark.parametrize('given', ['base', 'tip'])
+def test_finish_refuses_a_worktree_that_holds_another_candidate_than_the_reviewer_was_given(work, capsys, given):
+    """A base or a tip other than the reviewer's means the verdict is about another candidate, so nothing is marked."""
+    assert work.prepare() == 0
+    assert work.run('start', str(work.reviewer)) == 0
+    capsys.readouterr()
+    other = git(work.repo, 'rev-parse', 'HEAD~1').strip()
+    assert finish(work, **{given: other}) == 1
+    assert f'the reviewer worktree holds the candidate from {work.base} to {work.tip}, not the one from' in (
+        capsys.readouterr().err
+    )
+    assert 'reviewed' not in record(work.reviewer)
+
+
+def test_finish_refuses_a_worktree_that_no_reviewer_started(work, capsys):
+    """A worktree that was prepared at the same path after the dispatch is not the one the reviewer read."""
+    assert work.prepare() == 0
+    assert work.run('start', str(work.reviewer)) == 0
+    git(work.repo, 'worktree', 'remove', str(work.reviewer))
+    assert work.prepare() == 0
+    capsys.readouterr()
+    assert finish(work) == 1
+    assert 'was never started, so no reviewer assessed it' in capsys.readouterr().err
+    assert 'reviewed' not in record(work.reviewer)
+
+
+class FollowUp:
+    """A reviewed first assessment, and a fix commit after it, for a follow-up preparation.
+
+    Attributes:
+        work: The work branch.
+        earlier: The reviewer worktree of the first assessment.
+        earlier_tip: The tip that the first assessment reviewed.
+    """
+
+    def __init__(self, work):
+        """Review the current tip, and commit two fixes after it."""
+        self.work = work
+        self.earlier = review(work)
+        self.earlier_tip = work.tip
+        work.reviewer = work.reviewer.with_name('follow-up')
+        for name in ('fix-one.txt', 'fix-two.txt'):
+            (work.repo / name).write_text('fix\n', encoding='utf-8')
+            git(work.repo, 'add', name)
+            git(work.repo, 'commit', '-q', '-m', name)
+
+
+@pytest.fixture
+def follow_up(work):
+    """Provide the reviewed first assessment and the fixes after it."""
+    return FollowUp(work)
+
+
+def test_prepare_records_the_previous_tip_of_a_follow_up(follow_up, capsys):
+    """The new record holds the tip of the previous assessment, which every printed identity names."""
+    work = follow_up.work
+    capsys.readouterr()
+    assert work.prepare('--previous', str(follow_up.earlier)) == 0
+    expected = lines(work.reviewer.resolve(), work.base, work.tip, follow_up.earlier_tip)
+    assert capsys.readouterr().out == f'PASSED ./run-gates.sh\n{expected}REVIEWER WORKTREE {work.reviewer.resolve()}\n'
+    assert work.run('verify', str(work.reviewer)) == 0
+    assert capsys.readouterr().out == expected
+    delta = git(work.repo, 'diff', '--name-only', follow_up.earlier_tip, work.tip).split()
+    assert delta == ['fix-one.txt', 'fix-two.txt']
+
+
+def test_prepare_refuses_a_previous_tip_equal_to_the_tip(work, capsys):
+    """A follow-up from the tip itself has an empty delta, which Git would show without an error."""
+    earlier = review(work)
+    work.reviewer = work.reviewer.with_name('follow-up')
+    calls = len(work.gate_runs())
+    assert work.prepare('--previous', str(earlier)) == 2
+    assert f'the previous tip {work.tip} is not a strict ancestor of the tip' in capsys.readouterr().err
+    assert len(work.gate_runs()) == calls
+    assert not work.reviewer.exists()
+
+
+def test_prepare_refuses_a_previous_tip_off_the_branch(work, capsys):
+    """A reviewed tip on another branch is not where this candidate's reviewer stopped."""
+    git(work.repo, 'switch', '-q', '-c', 'other', 'main')
+    git(work.repo, 'commit', '-q', '--allow-empty', '-m', 'other')
+    other = review(work)
+    git(work.repo, 'switch', '-q', 'work')
+    work.reviewer = work.reviewer.with_name('follow-up')
+    assert work.prepare('--previous', str(other)) == 2
+    assert 'is not a strict ancestor of the tip' in capsys.readouterr().err
+    assert not work.reviewer.exists()
+
+
+@pytest.mark.parametrize('marks', [(), ('start',)], ids=['prepared', 'started'])
+def test_prepare_refuses_a_previous_worktree_that_no_reviewer_assessed(follow_up, capsys, marks):
+    """An intermediate tip that no review finished would narrow the delta to changes after it."""
+    work = follow_up.work
+    intermediate = work.reviewer.with_name('intermediate')
+    work.reviewer = intermediate
+    assert work.prepare() == 0
+    for mark in marks:
+        assert work.run(mark, str(intermediate)) == 0
+    (work.repo / 'fix-three.txt').write_text('fix\n', encoding='utf-8')
+    git(work.repo, 'add', 'fix-three.txt')
+    git(work.repo, 'commit', '-q', '-m', 'three')
+    work.reviewer = intermediate.with_name('follow-up')
+    capsys.readouterr()
+    assert work.prepare('--previous', str(intermediate)) == 2
+    assert f'no reviewer assessed the reviewer worktree at {intermediate.resolve()}' in capsys.readouterr().err
+    assert not work.reviewer.exists()
+
+
+def test_prepare_refuses_a_previous_worktree_that_changed(follow_up, capsys):
+    """The previous tip comes only from a worktree that is still a clean checkout of it."""
+    (follow_up.earlier / 'notes.txt').write_text('edited\n', encoding='utf-8')
+    assert follow_up.work.prepare('--previous', str(follow_up.earlier)) == 1
+    assert 'the reviewer worktree changed after the preparation' in capsys.readouterr().err
+    assert not follow_up.work.reviewer.exists()
 
 
 def test_remove_removes_a_reviewer_worktree(work):
@@ -414,6 +596,7 @@ class Group:
     Attributes:
         work: The work branch.
         reviewed: The reviewed tip.
+        reviewer: The reviewer worktree of the final review, which ``review`` prepares.
     """
 
     RECORDS = ('tasks/closed/T1.md', 'tasks/closed/T2.md')
@@ -427,51 +610,132 @@ class Group:
         (work.repo / 'tasks/TODO.md').write_text('# TODO\n', encoding='utf-8')
         git(work.repo, 'add', 'tasks')
         git(work.repo, 'commit', '-q', '-m', 'close')
-        self.reviewed = work.tip
+        self.reviewed = self.reviewer = None
+
+    def review(self, *arguments):
+        """Prepare, start and finish a review of the current tip, which becomes the reviewed tip."""
+        self.reviewed = self.work.tip
+        self.reviewer = review(self.work, *arguments)
 
     def evidence(self, *names):
-        """Append a verdict to each named record and commit it; return the commit."""
+        """Append a verdict to each named record and commit it on the reviewed tip; return the commit."""
         for name in names:
-            with (self.work.repo / name).open('a', encoding='utf-8') as record:
-                record.write('\nNo blocking findings.\n')
+            with (self.work.repo / name).open('a', encoding='utf-8') as file:
+                file.write('\nNo blocking findings.\n')
         git(self.work.repo, 'commit', '-q', '-am', 'evidence')
         return self.work.tip
 
     def land(self, commit, *records, branch='main'):
-        """Run land and return its status."""
+        """Run land on the reviewer worktree of the final review and return its status."""
         names = [argument for name in records for argument in ('--record', name)]
-        return self.work.run('land', self.reviewed, commit, *names, f'--branch={branch}')
+        return self.work.run('land', str(self.reviewer), commit, *names, f'--branch={branch}')
+
+    def main(self):
+        """Return the commit of main."""
+        return git(self.work.repo, 'rev-parse', 'main').strip()
 
 
 @pytest.fixture
 def group(work):
     """Provide the reviewed tip of a two-task group."""
-    return Group(work)
+    reviewed = Group(work)
+    reviewed.review()
+    return reviewed
 
 
-def test_land_fast_forwards_main_to_the_checked_commit(group, capsys):
-    """Both records gain their evidence, and main then ends at exactly the checked commit."""
+def test_land_fast_forwards_main_to_the_evidence_commit_on_the_reviewed_tip(group, capsys):
+    """Both records gain their evidence, and main then ends at exactly the checked commit, above the reviewed tip."""
     commit = group.evidence(*Group.RECORDS)
     assert group.land(commit, *Group.RECORDS) == 0
     assert capsys.readouterr().out == f'LANDED main {commit}\n'
-    assert git(group.work.repo, 'rev-parse', 'main').strip() == commit
+    assert group.main() == commit
+    assert git(group.work.repo, 'rev-parse', 'main~1').strip() == group.reviewed
 
 
-def test_land_never_changes_a_checkout_of_the_branch(group, capsys):
-    """Git refuses a branch that a worktree has checked out, so an ignored file there, maybe the only copy, stays."""
-    (group.work.repo / 'local.env').write_text('reviewed default\n', encoding='utf-8')
-    git(group.work.repo, 'add', 'local.env')
-    git(group.work.repo, 'commit', '-q', '-m', 'track the default')
-    group.reviewed = group.work.tip
+def test_land_refuses_an_upper_task_until_main_contains_its_base(work, capsys):
+    """A task prepared against a lower branch would bring the lower, unreviewed commits along."""
+    lower = work.tip
+    git(work.repo, 'switch', '-q', '-c', 'upper')
+    upper = Group(work)
+    upper.review('--base', lower)
+    commit = upper.evidence(*Group.RECORDS)
+    assert upper.land(commit, *Group.RECORDS) == 1
+    assert f'main does not contain the reviewed base {lower}; land the change below it first' in (
+        capsys.readouterr().err
+    )
+    assert upper.main() == work.base
+    # Once the lower change is on main, the upper one lands by a fast-forward.
+    git(work.repo, 'branch', '--force', 'main', lower)
+    assert upper.land(commit, *Group.RECORDS) == 0
+    assert upper.main() == commit
+
+
+def rewrite_tip(group):
+    """Rewrite the reviewed tip into another commit with the same tree."""
+    git(group.work.repo, 'commit', '-q', '--amend', '-m', 'rewritten')
+
+
+def test_land_refuses_evidence_on_a_rewritten_tip_with_the_reviewed_tree(group, capsys):
+    """Only the reviewed commit itself may be the parent, even when a rewrite left the tree the same."""
+    rewrite_tip(group)
+    rewritten = group.work.tip
+    assert git(group.work.repo, 'rev-parse', f'{rewritten}^{{tree}}') == git(
+        group.work.repo, 'rev-parse', f'{group.reviewed}^{{tree}}',
+    )
     commit = group.evidence(*Group.RECORDS)
-    holder = group.work.repo.parent / 'main-checkout'
-    git(group.work.repo, 'worktree', 'add', '-q', str(holder), 'main')
+    assert group.land(commit, *Group.RECORDS) == 1
+    assert f"has the parents ['{rewritten}']; the evidence commit needs the reviewed tip" in capsys.readouterr().err
+    assert group.main() == group.work.base
+
+
+def test_land_refuses_a_merge_evidence_commit(group, capsys):
+    """A merge with the reviewed tree and evidence could bring, or revert, a commit that no review assessed."""
+    repo = group.work.repo
+    git(repo, 'switch', '-q', 'main')
+    (repo / 'independent.txt').write_text('elsewhere\n', encoding='utf-8')
+    git(repo, 'add', 'independent.txt')
+    git(repo, 'commit', '-q', '-m', 'independent')
+    moved = group.main()
+    git(repo, 'switch', '-q', 'work')
+    evidence = group.evidence(*Group.RECORDS)
+    tree = git(repo, 'rev-parse', f'{evidence}^{{tree}}').strip()
+    merge = git(repo, 'commit-tree', tree, '-p', group.reviewed, '-p', moved, '-m', 'merge').strip()
+    assert group.land(merge, *Group.RECORDS) == 1
+    assert f"has the parents ['{group.reviewed}', '{moved}']" in capsys.readouterr().err
+    assert group.main() == moved
+
+
+@pytest.mark.parametrize('marks', [(), ('start',)], ids=['prepared', 'started'])
+def test_land_refuses_a_worktree_that_no_reviewer_assessed(work, capsys, marks):
+    """A tip that was prepared but never reviewed cannot land, whatever evidence the commit holds."""
+    group = Group(work)
+    assert work.prepare() == 0
+    for mark in marks:
+        assert work.run(mark, str(work.reviewer)) == 0
+    group.reviewed, group.reviewer = work.tip, work.reviewer
+    commit = group.evidence(*Group.RECORDS)
+    capsys.readouterr()
+    assert group.land(commit, *Group.RECORDS) == 2
+    assert 'no reviewer assessed the reviewer worktree' in capsys.readouterr().err
+    assert group.main() == work.base
+
+
+def test_land_never_changes_a_checkout_of_the_branch(work, capsys):
+    """Git refuses a branch that a worktree has checked out, so an ignored file there, maybe the only copy, stays."""
+    group = Group(work)
+    (work.repo / 'local.env').write_text('reviewed default\n', encoding='utf-8')
+    git(work.repo, 'add', 'local.env')
+    git(work.repo, 'commit', '-q', '-m', 'track the default')
+    group.review()
+    commit = group.evidence(*Group.RECORDS)
+    holder = work.repo.parent / 'main-checkout'
+    git(work.repo, 'worktree', 'add', '-q', str(holder), 'main')
     (holder / '.gitignore').write_text('local.env\n', encoding='utf-8')
     (holder / 'local.env').write_text('only copy\n', encoding='utf-8')
     assert group.land(commit, *Group.RECORDS) == 2
     err = capsys.readouterr().err
     assert f"cannot force update the branch 'main' used by worktree at '{holder}'" in err
-    assert git(group.work.repo, 'rev-parse', 'main').strip() == group.work.base
+    assert group.main() == work.base
     assert (holder / 'local.env').read_text(encoding='utf-8') == 'only copy\n'
 
 
@@ -496,20 +760,26 @@ def edit_todo(group):
     (group.work.repo / 'tasks/TODO.md').write_text('# TODO\n\n- Later.\n', encoding='utf-8')
 
 
+def edit_source(group):
+    """Change a reviewed source file after the review."""
+    (group.work.repo / CALC).write_text('def add(a, b):\n    return a - b\n', encoding='utf-8')
+
+
 @pytest.mark.parametrize(('change', 'message'), [
     (change_criterion, 'tasks/closed/T1.md does not keep its reviewed bytes'),
     (remove_record, 'tasks/closed/T1.md is not the same regular file'),
     (change_mode, 'tasks/closed/T1.md is not the same regular file'),
     (edit_todo, 'tasks/TODO.md differs from the reviewed tip'),
-], ids=['rewritten-criterion', 'removed-record', 'mode-change', 'todo-edit'])
+    (edit_source, f'{CALC} differs from the reviewed tip'),
+], ids=['rewritten-criterion', 'removed-record', 'mode-change', 'todo-edit', 'source-edit'])
 def test_land_refuses_a_commit_that_changes_more_than_the_evidence(group, capsys, change, message):
     """Only an append to a named record may differ from the reviewed tip; main does not move otherwise."""
     change(group)
-    git(group.work.repo, 'add', '-A', 'tasks')
+    git(group.work.repo, 'add', '-A', 'tasks', CALC)
     commit = group.evidence(Group.RECORDS[1])
     assert group.land(commit, *Group.RECORDS) == 1
     assert message in capsys.readouterr().err
-    assert git(group.work.repo, 'rev-parse', 'main').strip() == group.work.base
+    assert group.main() == group.work.base
 
 
 def test_land_refuses_a_record_without_a_verdict(group, capsys):
@@ -517,6 +787,7 @@ def test_land_refuses_a_record_without_a_verdict(group, capsys):
     commit = group.evidence(Group.RECORDS[0])
     assert group.land(commit, *Group.RECORDS) == 1
     assert 'tasks/closed/T2.md gains no verdict or evidence' in capsys.readouterr().err
+    assert group.main() == group.work.base
 
 
 def test_land_refuses_a_branch_that_moved_and_keeps_both_tips(group, capsys):
@@ -530,31 +801,31 @@ def test_land_refuses_a_branch_that_moved_and_keeps_both_tips(group, capsys):
     git(group.work.repo, 'switch', '-q', 'work')
     assert group.land(commit, *Group.RECORDS) == 1
     assert f'main moved to {moved}, which {commit} does not contain' in capsys.readouterr().err
-    assert git(group.work.repo, 'rev-parse', 'main').strip() == moved
+    assert group.main() == moved
     assert git(group.work.repo, 'rev-parse', 'work').strip() == commit
 
 
-@pytest.mark.parametrize('record', ['notes.txt', 'tasks/TODO.md', 'tasks/closed/deeper/T1.md'])
-def test_land_exempts_only_completion_records(group, capsys, record):
+@pytest.mark.parametrize('record_name', ['notes.txt', 'tasks/TODO.md', 'tasks/closed/deeper/T1.md'])
+def test_land_exempts_only_completion_records(group, capsys, record_name):
     """Only a completion record may gain an append, so naming a source file cannot land an unreviewed change."""
-    (group.work.repo / record).parent.mkdir(parents=True, exist_ok=True)
-    with (group.work.repo / record).open('a', encoding='utf-8') as file:
+    (group.work.repo / record_name).parent.mkdir(parents=True, exist_ok=True)
+    with (group.work.repo / record_name).open('a', encoding='utf-8') as file:
         file.write('unreviewed\n')
-    git(group.work.repo, 'add', '-f', record)
+    git(group.work.repo, 'add', '-f', record_name)
     commit = group.evidence(*Group.RECORDS)
-    assert group.land(commit, *Group.RECORDS, record) == 2
+    assert group.land(commit, *Group.RECORDS, record_name) == 2
     assert 'are no completion records; a record is tasks/closed/<ID>.md' in capsys.readouterr().err
-    assert git(group.work.repo, 'rev-parse', 'main').strip() == group.work.base
+    assert group.main() == group.work.base
 
 
 def test_land_needs_a_record(group, capsys):
     """Without a record, nothing shows that the verdict was appended, so the landing refuses."""
     with pytest.raises(ValueError, match='name the completion record'):
-        worktree_gates.land(group.work.repo, group.reviewed, group.reviewed, [], 'main')
+        worktree_gates.land(group.work.repo, group.reviewer, group.reviewed, [], 'main')
     with pytest.raises(SystemExit):
-        group.work.run('land', group.reviewed, group.reviewed)
+        group.work.run('land', str(group.reviewer), group.reviewed)
     assert 'the following arguments are required: --record' in capsys.readouterr().err
-    assert git(group.work.repo, 'rev-parse', 'main').strip() == group.work.base
+    assert group.main() == group.work.base
 
 
 def test_the_tool_runs_as_a_program(monkeypatch, capsys):

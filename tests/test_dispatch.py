@@ -38,15 +38,16 @@ worktree_gates = load('worktree_gates')
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
-    """Provide a directory whose configuration names the reviewer, with the range of its preparation stubbed.
+    """Provide a directory whose configuration names the reviewer, with the checks of its worktree stubbed.
 
-    The tests of the configuration, the login check and the CLI's status need no Git history, so the
-    verification of the reviewer worktree is replaced by a fixed range.
+    The tests of the configuration, the login check and the CLI's status need no Git history, so each check of
+    the reviewer worktree returns a fixed identity at this directory.
     """
     root = tmp_path / 'repo'
     root.mkdir()
     (root / 'agent-workflow.json').write_text(json.dumps(CONFIG), encoding='utf-8')
-    monkeypatch.setattr(dispatch, 'reviewed_range', lambda target: (BASE, TIP))
+    identity = {'ROOT': str(root), 'BASE': BASE, 'TIP': TIP}
+    monkeypatch.setattr(dispatch, 'worktree_gates', lambda command, target, *arguments: identity)
     return root
 
 
@@ -81,10 +82,28 @@ class Source:
         git(self.root, 'commit', '-q', '-m', name)
         return self.head()
 
-    def prepare(self, worktree):
+    def run(self, *arguments):
+        """Run worktree_gates.py on the checkout and return its exit status."""
+        return worktree_gates.main(['--repo', str(self.root), *arguments])
+
+    def prepare(self, worktree, *arguments):
         """Prepare a reviewer worktree at the current tip and return its path."""
-        assert worktree_gates.main(['--repo', str(self.root), 'prepare', str(worktree)]) == 0
+        assert self.run('prepare', str(worktree), *arguments) == 0
         return worktree
+
+    def review(self, worktree, *arguments):
+        """Prepare, start and finish a reviewer worktree, as a completed assessment does; return its path."""
+        self.prepare(worktree, *arguments)
+        assert self.run('start', str(worktree)) == 0
+        identity = record(worktree)
+        assert self.run('finish', str(worktree), '--base', identity['base'], '--tip', identity['tip']) == 0
+        return worktree
+
+
+def record(worktree):
+    """Return the record that the preparation wrote in the reviewer worktree's Git directory."""
+    path = Path(git(worktree, 'rev-parse', '--absolute-git-dir').strip()) / worktree_gates.RECORD
+    return json.loads(path.read_text(encoding='utf-8'))
 
 
 @pytest.fixture
@@ -98,14 +117,19 @@ def no_real_codex(tmp_path, monkeypatch):
     """Keep the real Codex CLI off PATH, so that no test can reach it or the user's login."""
     tools = tmp_path / 'tools-only'
     tools.mkdir()
-    for name in ('git', 'bash'):
+    # The stubs of a reviewer that changes its checkout use mv and sed.
+    for name in ('git', 'bash', 'mv', 'sed'):
         found = subprocess.run(['which', name], check=True, capture_output=True, text=True).stdout.strip()
         (tools / name).symlink_to(found)
     monkeypatch.setenv('PATH', str(tools))
 
 
-def stub_codex(tmp_path, monkeypatch, *events, status=0, login=0):
-    """Put a ``codex`` stub first on PATH that answers the login check and records its other arguments."""
+def stub_codex(tmp_path, monkeypatch, *events, status=0, login=0, review=''):
+    """Put a ``codex`` stub first on PATH that answers the login check and records its other arguments.
+
+    ``review`` is a shell fragment that the stub runs in its working directory before it prints the events, as a
+    reviewer that changes the checkout would.
+    """
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir()
     record = tmp_path / 'codex-args'
@@ -116,6 +140,7 @@ def stub_codex(tmp_path, monkeypatch, *events, status=0, login=0):
         f'if [ "$1" = login ]; then echo "login state {login}"; exit {login}; fi\n'
         f'printf "%s\\n" "$@" > {shlex.quote(str(record))}\n'
         f'printf "%s\\n" "$PWD" > {shlex.quote(str(record.with_name("codex-cwd")))}\n'
+        f'{review}\n'
         f'printf "%s" {shlex.quote(output)}\n'
         f'exit {status}\n',
         encoding='utf-8',
@@ -134,13 +159,13 @@ def test_dispatch_names_the_range_of_the_reviewer_worktree(tmp_path, source, mon
     """On a clean branch with two candidate commits, the prompt names a range whose diff holds both."""
     target = source.prepare(tmp_path / 'reviewer')
     capsys.readouterr()
-    record = stub_codex(tmp_path, monkeypatch, STARTED, REPORT)
+    arguments_file = stub_codex(tmp_path, monkeypatch, STARTED, REPORT)
     log = tmp_path / 'log.jsonl'
     with patch.object(dispatch.subprocess, 'run', wraps=subprocess.run) as run:
         status = dispatch.main([*FIRST, '--target', str(target), '--log', str(log)])
     # An open non-terminal stdin makes the CLI wait for more prompt text instead of starting.
     assert run.call_args_list[-1].kwargs['stdin'] is subprocess.DEVNULL
-    arguments = record.read_text(encoding='utf-8')
+    arguments = arguments_file.read_text(encoding='utf-8')
     tip = source.head()
     assert status == 0
     assert f'Repository: the reviewer worktree {target}, a fresh checkout of the tip.\n' in arguments
@@ -157,8 +182,11 @@ def test_dispatch_names_the_range_of_the_reviewer_worktree(tmp_path, source, mon
     assert 'Accepted boundary: tasks/open/T1.md\n' in arguments
     output = capsys.readouterr()
     assert output.out == 'SESSION abc\nNo blocking findings.\n'
-    assert 'compare it with the one taken before this dispatch' in output.err
+    assert output.err == ''
     assert 'thread.started' in log.read_text(encoding='utf-8')
+    # The worktree was started before the CLI ran, and finish accepted it after the report.
+    assert record(target)['started'] is True
+    assert record(target)['reviewed'] is True
 
 
 def test_dispatch_reads_the_tip_not_the_source_checkout(tmp_path, source, monkeypatch):
@@ -237,25 +265,162 @@ def test_dispatch_uses_the_settings_of_the_target(tmp_path, repo, monkeypatch):
     assert 'gpt-6.2-sol' not in arguments
 
 
-def test_dispatch_resumes_the_recorded_reviewer_on_the_new_tip(tmp_path, source, monkeypatch):
-    """A follow-up continues the named session and names the base, the earlier tip and the new tip."""
-    source.prepare(tmp_path / 'first')
+def test_dispatch_resumes_the_recorded_reviewer_from_the_previously_reviewed_tip(tmp_path, source, monkeypatch):
+    """After several fix commits, the follow-up names the entire delta from the tip that the reviewer assessed."""
+    first = source.review(tmp_path / 'first')
     earlier = source.head()
-    tip = source.commit('fix.txt', 'fix\n')
-    target = source.prepare(tmp_path / 'second')
-    record = stub_codex(tmp_path, monkeypatch, REPORT)
+    source.commit('fix-one.txt', 'fix\n')
+    tip = source.commit('fix-two.txt', 'fix\n')
+    target = source.prepare(tmp_path / 'second', '--previous', str(first))
+    record_file = stub_codex(tmp_path, monkeypatch, REPORT)
     status = dispatch.main([
         '--record', 'rec.md', '--target', str(target), '--log', str(tmp_path / 'log'),
-        '--resume', 'abc', '--since', earlier, '--delta', 'A fix.',
+        '--resume', 'abc', '--delta', 'Two fixes.',
     ])
-    lines = record.read_text(encoding='utf-8').splitlines()
+    lines = record_file.read_text(encoding='utf-8').splitlines()
     assert status == 0
     assert lines[:2] == ['exec', 'resume']
     assert 'abc' in lines
     assert 'gpt-6.2-sol' in lines
     prompt = '\n'.join(lines)
     assert f'the commits from base {source.base} to tip {tip}, in the reviewer worktree {target}.' in prompt
-    assert f'the diff of git diff {earlier} {tip}: A fix.' in prompt
+    assert f'the diff of git diff {earlier} {tip}: Two fixes.' in prompt
+    assert git(target, 'diff', '--name-only', earlier, tip).split() == ['fix-one.txt', 'fix-two.txt']
+    assert record(target)['reviewed'] is True
+
+
+def test_dispatch_refuses_a_follow_up_without_a_previous_tip(tmp_path, source, monkeypatch, capsys):
+    """A worktree prepared without --previous gives the follow-up no tip to start the delta from."""
+    target = source.prepare(tmp_path / 'reviewer')
+    record_file = stub_codex(tmp_path, monkeypatch, REPORT)
+    status = dispatch.main([
+        '--record', 'rec.md', '--target', str(target), '--log', str(tmp_path / 'log'), '--resume', 'abc',
+        '--delta', 'A fix.',
+    ])
+    assert status == 2
+    assert 'holds no previous tip; prepare the follow-up with worktree_gates.py prepare --previous' in (
+        capsys.readouterr().err
+    )
+    assert not record_file.exists()
+    assert 'started' not in record(target)
+
+
+def equal_tip(source, tmp_path):
+    """Review the tip, and name it as the previous tip of a follow-up at the same tip."""
+    return source.review(tmp_path / 'first')
+
+
+def unrelated_tip(source, tmp_path):
+    """Review a tip on another branch from main."""
+    git(source.root, 'switch', '-q', '-c', 'other', 'main')
+    source.commit('other.txt', 'other\n')
+    other = source.review(tmp_path / 'first')
+    git(source.root, 'switch', '-q', 'work')
+    return other
+
+
+def unreviewed_intermediate_tip(source, tmp_path):
+    """Review the tip, add a fix, and prepare and start a worktree at the fix that no review finished."""
+    source.review(tmp_path / 'first')
+    source.commit('fix-one.txt', 'fix\n')
+    intermediate = source.prepare(tmp_path / 'intermediate')
+    assert source.run('start', str(intermediate)) == 0
+    source.commit('fix-two.txt', 'fix\n')
+    return intermediate
+
+
+@pytest.mark.parametrize(('previous', 'message'), [
+    (equal_tip, 'is not a strict ancestor of the tip'),
+    (unrelated_tip, 'is not a strict ancestor of the tip'),
+    (unreviewed_intermediate_tip, 'no reviewer assessed the reviewer worktree at'),
+], ids=['equal', 'unrelated', 'intermediate'])
+def test_a_wrong_previous_tip_stops_the_follow_up_before_any_dispatch(
+    tmp_path, source, monkeypatch, capsys, previous, message,
+):
+    """Each wrong previous tip is refused by the preparation, so no reviewer worktree exists and nothing is sent."""
+    earlier = previous(source, tmp_path)
+    capsys.readouterr()
+    target = tmp_path / 'second'
+    assert source.run('prepare', str(target), '--previous', str(earlier)) == 2
+    assert message in capsys.readouterr().err
+    assert not target.exists()
+    record_file = stub_codex(tmp_path, monkeypatch, REPORT)
+    status = dispatch.main([
+        '--record', 'rec.md', '--target', str(target), '--log', str(tmp_path / 'log'), '--resume', 'abc',
+        '--delta', 'A fix.',
+    ])
+    assert status == 2
+    assert not record_file.exists()
+
+
+def test_dispatch_uses_the_root_of_a_subdirectory_target(tmp_path, source, monkeypatch):
+    """A subdirectory with its own configuration still dispatches with the root's configuration, at the root."""
+    source.commit('sub/agent-workflow.json', json.dumps({'dispatch': {'model': 'model-sub', 'effort': 'low'}}))
+    target = source.prepare(tmp_path / 'reviewer')
+    record_file = stub_codex(tmp_path, monkeypatch, STARTED, REPORT)
+    assert dispatch.main([*FIRST, '--target', str(target / 'sub'), '--log', str(tmp_path / 'log')]) == 0
+    arguments = record_file.read_text(encoding='utf-8')
+    assert '--model\ngpt-6.2-sol\n' in arguments
+    assert 'model-sub' not in arguments
+    assert f'Repository: the reviewer worktree {target}, a fresh checkout of the tip.\n' in arguments
+    assert f'Read {target}/.agents/skills/adversarial-review/SKILL.md' in arguments
+    assert record_file.with_name('codex-cwd').read_text(encoding='utf-8') == f'{target}\n'
+    assert record(target)['reviewed'] is True
+
+
+def substitute(source, tmp_path):
+    """Prepare a second clean worktree at a later tip, which the reviewer then moves into the target's place."""
+    source.commit('later.txt', 'later\n')
+    other = source.prepare(tmp_path / 'other')
+    return f'mv "$PWD" "$PWD.gone" && mv {shlex.quote(str(other))} "$PWD.gone/../reviewer"'
+
+
+def change_base(source, tmp_path):
+    """Rewrite the base of the record, as a substituted worktree with another base at the same tip would hold."""
+    return f'sed -i "s/{source.base}/{"0" * 40}/" "$(git rev-parse --absolute-git-dir)/{worktree_gates.RECORD}"'
+
+
+def move_tip(source, tmp_path):
+    """Commit in the reviewer worktree."""
+    return 'git -c user.name=r -c user.email=r@example.invalid commit -q --allow-empty -m reviewer'
+
+
+def dirty(source, tmp_path):
+    """Edit a tracked file of the reviewer worktree."""
+    return 'echo edited > one.txt'
+
+
+@pytest.mark.parametrize(('review', 'message'), [
+    (substitute, 'the reviewer worktree was prepared at'),
+    (change_base, f'holds the candidate from {"0" * 40} to'),
+    (move_tip, 'the reviewer worktree changed after the preparation'),
+    (dirty, 'the reviewer worktree changed after the preparation'),
+], ids=['substituted', 'changed-base', 'moved-tip', 'dirty'])
+def test_dispatch_refuses_a_verdict_on_another_candidate(tmp_path, source, monkeypatch, capsys, review, message):
+    """A report on a worktree that is no longer the prepared candidate is not accepted, and it is not marked."""
+    target = source.prepare(tmp_path / 'reviewer')
+    stub_codex(tmp_path, monkeypatch, STARTED, REPORT, review=review(source, tmp_path))
+    capsys.readouterr()
+    assert dispatch.main([*FIRST, '--target', str(target), '--log', str(tmp_path / 'log')]) == 1
+    output = capsys.readouterr()
+    assert output.out == 'SESSION abc\nNo blocking findings.\n'
+    assert message in output.err
+    assert 'The report is not a verdict on the prepared candidate. Do not accept it' in output.err
+    assert not record(target).get('reviewed')
+
+
+def test_dispatch_stops_when_the_start_fails(tmp_path, repo, monkeypatch, capsys):
+    """A worktree that start refuses is never handed to the CLI."""
+    def check(command, target, *arguments):
+        if command == 'start':
+            raise ValueError('worktree_gates: start refused')
+        return {'ROOT': str(repo), 'BASE': BASE, 'TIP': TIP}
+
+    monkeypatch.setattr(dispatch, 'worktree_gates', check)
+    record_file = stub_codex(tmp_path, monkeypatch, STARTED, REPORT)
+    assert dispatch.main([*FIRST, '--target', str(repo), '--log', str(tmp_path / 'log')]) == 2
+    assert 'dispatch: worktree_gates: start refused' in capsys.readouterr().err
+    assert not record_file.exists()
 
 
 @pytest.mark.parametrize(('text', 'message'), [
@@ -304,20 +469,23 @@ def test_dispatch_propagates_the_cli_status(tmp_path, repo, monkeypatch):
     assert dispatch.main([*FIRST, '--target', str(repo), '--log', str(tmp_path / 'log')]) == 3
 
 
-def test_dispatch_gives_no_snapshot_reminder_for_a_failed_run_without_a_report(tmp_path, repo, monkeypatch, capsys):
-    """A CLI failure that returned no report propagates its status without the reminder that follows a review."""
-    stub_codex(tmp_path, monkeypatch, STARTED, status=3)
-    assert dispatch.main([*FIRST, '--target', str(repo), '--log', str(tmp_path / 'log')]) == 3
-    assert 'snapshot' not in capsys.readouterr().err
+@pytest.mark.parametrize('events', [(STARTED,), (STARTED, REPORT)], ids=['no-report', 'partial-report'])
+def test_a_failed_run_is_never_finished(tmp_path, source, monkeypatch, events):
+    """A failed CLI run assessed nothing, so the worktree is not marked as reviewed."""
+    target = source.prepare(tmp_path / 'reviewer')
+    stub_codex(tmp_path, monkeypatch, *events, status=3)
+    assert dispatch.main([*FIRST, '--target', str(target), '--log', str(tmp_path / 'log')]) == 3
+    assert record(target)['started'] is True
+    assert 'reviewed' not in record(target)
 
 
-def test_dispatch_fails_without_a_report(tmp_path, repo, monkeypatch, capsys):
-    """A successful exit with no report is not a review."""
+def test_dispatch_fails_without_a_report(tmp_path, source, monkeypatch, capsys):
+    """A successful exit with no report is not a review, so the worktree is not marked as reviewed."""
+    target = source.prepare(tmp_path / 'reviewer')
     stub_codex(tmp_path, monkeypatch, STARTED)
-    assert dispatch.main([*FIRST, '--target', str(repo), '--log', str(tmp_path / 'log')]) == 1
-    error = capsys.readouterr().err
-    assert 'no report' in error
-    assert 'snapshot' not in error
+    assert dispatch.main([*FIRST, '--target', str(target), '--log', str(tmp_path / 'log')]) == 1
+    assert 'dispatch: the reviewer returned no report' in capsys.readouterr().err
+    assert 'reviewed' not in record(target)
 
 
 def test_dispatch_stops_when_the_cli_is_not_logged_in(tmp_path, repo, monkeypatch, capsys):

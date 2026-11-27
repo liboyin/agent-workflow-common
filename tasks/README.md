@@ -76,7 +76,8 @@ Close a task in the candidate, before its review. Do these steps in the closing 
 These rules apply to the record:
 
 - The record's Review section states that the verdict is pending. After the review passes, append the verdict and its evidence, as the [review procedure](../.agents/skills/adversarial-review/SKILL.md#5-land-main-agent) describes. Change nothing else in the record.
-- The record cites no commit of the candidate before the review, because the squash before the landing rewrites them.
+- Before the review, the record cites no commit of the candidate, because a squash before the review can rewrite them.
+- The appended evidence MAY cite the reviewed tip and the candidate's commits, because the landing keeps them.
 - If a check or the review was not performed, state that and the reason. A review waiver is not a passed review.
 - The record MUST be self-contained, because other machines see only committed files.
 - The record MAY link other committed files.

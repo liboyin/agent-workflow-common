@@ -47,7 +47,7 @@ Python 3.9 is supported only because macOS 27 Golden Gate provides it as its sys
 
 1. Commit the change on a work branch. Pass the gate and the review that [AGENTS.md](AGENTS.md) requires, as the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) describes.
 2. With the user's approval, push the branch and open a pull request. CI must pass on it.
-3. Land the commit on `main` with `worktree_gates.py land`, which fast-forwards `main` to the checked commit. With the user's approval, push `main`. GitHub then marks the pull request as merged.
+3. Land the evidence commit on `main` with `worktree_gates.py land`, which fast-forwards `main` to the reviewed tip and that commit. With the user's approval, push `main`. GitHub then marks the pull request as merged.
 4. With the user's approval, tag the landed commit with an annotated tag, such as `git tag -a v2.0.0`, whose message summarizes the release. Then push the tag. A tag never moves once it is pushed, because the projects install by tag.
 
 ## Development

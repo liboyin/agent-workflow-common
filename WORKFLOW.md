@@ -178,7 +178,7 @@ The governance files are AGENTS.md, this file, [STYLE.md](STYLE.md), [tasks/READ
 - The reviewer owns the classification and the verdict. The main agent owns the investigation, the fixes and the dispositions.
 - Bring a change to the main branch only when no Blocking finding remains and every finding has a disposition.
 - The candidate is the range of commits on a work branch from a base to a tip. The review assesses that range in a fresh worktree of the tip. Do not merge or push the branch until the review passes.
-- Land a reviewed change by a fast-forward to the checked commit. A tool first checks that the commit adds only the verdict and the evidence to the reviewed tip. The [review procedure](.agents/skills/adversarial-review/SKILL.md#5-land-main-agent) names the tool.
+- Land a reviewed change by a fast-forward to one evidence commit, whose sole parent is the reviewed tip. A tool first checks that the commit adds only the verdict and the evidence, and that the main branch contains the reviewed base. The [review procedure](.agents/skills/adversarial-review/SKILL.md#5-land-main-agent) names the tool.
 - Report deferred findings to the user.
 - Confirm with the user each disposition that changes scope, behavior, architecture or accepted risk.
 - Never discard or reclassify a finding silently.
@@ -230,7 +230,8 @@ AGENTS.md names the project's host data and the actions that need the user's exp
 # Version Control
 
 - Keep functionally independent changes in separate, self-contained commits. Commit a change once it is implemented, validated and documented.
-- Before a work branch merges, squash review fixes that only supersede one another into one commit. Keep fixes that are functionally independent separate. Do this before you append the verdict and the evidence to the completion record, so that they cite the commits that remain.
+- Squash commits that only supersede one another before the first review. Keep changes that are functionally independent separate.
+- A review fix is a new commit, and the landing keeps every reviewed commit, so the evidence can cite them. A rewrite after a review needs a new review.
 - If a rewrite changes a commit that a committed file cites by hash, update the citation in the same rewrite.
 - Honor a request to leave a draft uncommitted.
 - Stage explicit paths. NEVER use `git add -A` or `git commit -a`.

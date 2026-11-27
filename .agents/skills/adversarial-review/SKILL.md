@@ -40,31 +40,25 @@ Wait for the reviewer's exit status and report before you decide on any finding.
 
 ## Procedure
 
-### 1. Commit, prepare and snapshot (main agent)
+### 1. Commit and prepare (main agent)
 
-1. Commit the candidate on a work branch. Close each task in it under the [task rules](../../../tasks/README.md#close-a-task), with the verdict pending.
-2. Run `worktree_gates.py prepare <path>` from the source checkout, with a new path outside the repository. [worktree_gates.py](references/worktree_gates.py) refuses uncommitted work, runs `./run-gates.sh` on the tip in a worktree of its own, and creates the reviewer worktree at `<path>`. It prints the base and the tip. Its `--help` text describes each check.
+1. Commit the candidate on a work branch. Close each task in it under the [task rules](../../../tasks/README.md#close-a-task), with the verdict pending. You MAY squash its commits now, before the first preparation.
+2. Run `worktree_gates.py prepare <path>` from the source checkout, with a new path outside the repository. [worktree_gates.py](references/worktree_gates.py) refuses uncommitted work, runs `./run-gates.sh` on the tip in a worktree of its own, and creates the reviewer worktree at `<path>`. It prints the root, the base and the tip. Its `--help` text describes each check.
 3. Resolve each failure with a new commit, and prepare again.
-4. Take the integrity snapshot in the reviewer worktree, immediately before dispatch. Run `.agents/tools/snapshot.py` from the reviewer worktree's root.
-5. Note the processes that you own, if any are relevant.
-6. Update the [working record](#evidence-retention).
+4. Note the processes that you own, if any are relevant.
+5. Update the [working record](#evidence-retention).
 
-These rules apply to the snapshot:
-
-- If you prepare a new reviewer worktree, take a new snapshot there.
-- Write each snapshot outside the repository. A failed snapshot run blocks acceptance of the review.
-- Never inspect or hash ignored untracked content.
-- After a successful comparison, you MAY discard the snapshot, unless an investigation or evidence reuse needs it.
+For a follow-up, add `--previous <earlier path>`, the reviewer worktree of the previous assessment. The preparation refuses a worktree that no review finished, and a tip that is not a strict ancestor of the new tip. The new worktree's record holds the previous tip.
 
 The source checkout stays free during the review. Work on another branch, or in another Git worktree. A commit on the work branch only changes the tip of the next preparation.
 
 ### 2. Dispatch (main agent)
 
-Immediately before the reviewer starts, run `worktree_gates.py verify <path>`. It checks the reviewer worktree against what the preparation gated, and prints the base and the tip. `dispatch.py` runs it itself. Under Codex, run it before `spawn_agent` and before each `followup_task`. A failure blocks the dispatch.
+Immediately before the reviewer starts, run `worktree_gates.py start <path>`. It checks the reviewer worktree against what the preparation gated, and marks it as started. It prints the root, the base, the tip and, for a follow-up, the previous tip. `dispatch.py` runs it itself. Under Codex, run it before `spawn_agent` and before each `followup_task`. A failure blocks the dispatch.
 
 Ask the [recorded reviewer](#reviewer-session) to read this skill and perform step 3. Supply only these items:
 
-- The reviewer worktree's path, the base and the tip. For a follow-up, add the earlier tip and the delta.
+- The root, the base and the tip that `start` printed. For a follow-up, add the previous tip that it printed and the delta.
 - The in-scope paths.
 - The purpose, in a few sentences.
 - The path to each accepted boundary. A task group has one for each task. Under the [task rules](../../../tasks/README.md#two-kinds-of-work), this can be an open task or an ad-hoc completion record in the candidate.
@@ -81,14 +75,14 @@ These rules protect the reviewer's independence:
 - The reviewer MAY write evidence outside the repository.
 - Reading the source or the diff needs no scratch copy.
 - Anything that needs writable state runs in a scratch copy. This includes tests, mutants and the application.
-- The snapshot comparison detects accidents. It is not a security boundary.
+- The check after the review detects the changes that Git shows when it runs. It is not a security boundary.
 
 **Scratch runs.** Every scratch run MUST go through [mutate.py](references/mutate.py).
 
 - Read the [scratch-testing recipe](references/scratch-testing.md) before the first run.
 - If the tool cannot copy the candidate safely, return `Review blocked`.
 - A scratch run passes the reviewer worktree to `mutate.py` with `--repo`, so that the copy holds the tip.
-- The reviewer never prepares, removes or lands anything, because each of these changes the repository's Git metadata.
+- The reviewer never prepares, starts, finishes, removes or lands anything, because each of these changes the repository's Git metadata.
 - A scratch copy does not isolate settings, services or host data. The safety rules of [AGENTS.md](../../../AGENTS.md) and the scratch-copy safety rules of the [review profile](../../review-profile.md) apply to every scratch run.
 
 ### 3. Investigate and report (reviewer)
@@ -131,7 +125,7 @@ Then finish:
 
 ### 4. Validate and decide (main agent)
 
-1. Take a new snapshot in the reviewer worktree and compare it with the snapshot from step 1. An unexplained change blocks acceptance of the review.
+1. Run `worktree_gates.py finish <path> --base <base> --tip <tip>`, with the base and the tip that the reviewer was given. It checks the worktree again and marks it as reviewed. `dispatch.py` runs it itself. A failure blocks acceptance of the review.
 2. Investigate each finding yourself. Do not change the reviewer's classification.
 3. Record each finding as **Validated**, **Could not validate** or **Not independently validated**. Add the evidence and the disposition.
 4. Report every Non-blocking finding and every unfixed Nit to the user.
@@ -154,16 +148,17 @@ These rules apply to every disposition:
 - Honor the user's existing dispositions. A deferral is not acceptance without change.
 - `Review blocked` is not a passing verdict.
 - If you change the candidate, apply [Review Scope](#review-scope) to the change.
-- A fix is a new commit on the work branch, never an amend or a rebase, so that the earlier tip stays an ancestor. Prepare a new reviewer worktree, and dispatch a follow-up with the earlier tip, such as `dispatch.py --resume SESSION --since EARLIER_TIP`.
+- A fix is a new commit on the work branch, never an amend or a rebase, so that the earlier tip stays an ancestor. Prepare a new reviewer worktree with `--previous`, and dispatch a follow-up, such as `dispatch.py --resume SESSION --delta TEXT`.
+- A rewrite of a reviewed commit needs a new first assessment of the rewritten candidate.
 
 ### 5. Land (main agent)
 
 Land the change once no Blocking finding remains and every finding has a disposition.
 
-1. Squash the fix commits that only supersede one another, as [WORKFLOW.md](../../../WORKFLOW.md#version-control) requires. A squash leaves the reviewed tree unchanged.
-2. Append the verdict and its evidence to each completion record, and commit the append. The evidence cites the commits that remain.
-3. Run `worktree_gates.py land <reviewed tip> <commit> --record <record>`, with `--record` once for each record. It checks that the commit holds the reviewed tree and only the appended evidence, and fast-forwards `main` to that commit. It moves only the branch, so first switch any worktree that uses `main` to another branch, and finish any rebase of `main`.
-4. If `main` moved, integrate its new tip into the candidate, prepare again and obtain a follow-up review before you land.
+1. Append the verdict and its evidence to each completion record. Commit only the append, as one commit on the reviewed tip. The evidence MAY cite the reviewed tip and the candidate's commits, because the landing keeps them.
+2. Run `worktree_gates.py land <path> <commit> --record <record>`, with the reviewer worktree of the final review and `--record` once for each record. It takes the base and the tip from that worktree.
+3. `land` checks that the commit's sole parent is the reviewed tip, that it only appends the evidence, and that `main` contains the base. It then fast-forwards `main` to the commit. It moves only the branch, so first switch any worktree that uses `main` to another branch, and finish any rebase of `main`.
+4. If `main` lacks the base, land the change below it first. If `main` moved, integrate its new tip into the candidate, prepare again and obtain a follow-up review before you land.
 5. Remove each reviewer worktree with `worktree_gates.py remove <path>`. It refuses a worktree that changed after the preparation or holds an ignored file, because each could be someone's work.
 
 ## Report
@@ -193,7 +188,7 @@ Land the change once no Blocking finding remains and every finding has a disposi
 <One of: "No blocking findings". "N blocking findings. Fix and review again". "Review blocked", with the reason>
 ```
 
-The main agent appends the result of the snapshot comparison, and the validation and disposition of each finding. The main agent does not alter the reviewer's section or repeat the report. For a clean review, the comparison result is enough.
+The main agent appends the result of `finish`, and the validation and disposition of each finding. The main agent does not alter the reviewer's section or repeat the report. For a clean review, the result of `finish` is enough.
 
 ## Evidence Retention
 

@@ -14,19 +14,28 @@ gives the reviewer a fresh worktree at the same commit:
    measures that checkout. A gate that moves ``HEAD`` or leaves a change that ``git status`` shows fails
    the preparation, even when it exits 0. The gate worktree is then removed, with every ignored output.
 4. It creates the reviewer worktree at the tip. Its record, in the worktree's own Git directory, holds the
-   base and the tip.
+   worktree's root, the base and the tip.
+
+A follow-up names the reviewer worktree of the previous assessment with ``--previous``. That worktree must be
+marked as reviewed, and its tip must be a strict ancestor of the new tip. The new record holds that tip as the
+previous tip, so the delta of the follow-up starts where the reviewer stopped.
 
 Neither worktree runs a hook: each is created without a checkout and filled by ``git read-tree``.
 
-``verify`` checks that a reviewer worktree is still a clean checkout of its tip, and prints the base and the
-tip. Both reviewer paths run it immediately before the reviewer starts. ``remove`` removes a reviewer worktree
-that passes ``verify``. It refuses one with an ignored file, which could be someone's only copy.
+``verify`` checks that a reviewer worktree is still a clean checkout of its tip at the recorded root. It prints
+the root, the base, the tip and, for a follow-up, the previous tip. A subdirectory resolves to the root, and every
+reviewer path uses the printed root. ``start`` verifies the worktree immediately before the reviewer starts and
+marks it as started. ``finish`` verifies it again before the main agent accepts the verdict. It takes the base and
+the tip that the reviewer was given, refuses another candidate or a worktree that was never started, and marks it
+as reviewed. Both print the same lines as ``verify``. ``remove`` removes a
+reviewer worktree that passes ``verify``. It refuses one with an ignored file, which could be someone's only copy.
 
-``land`` brings the reviewed change to a branch. It checks that the tree of the commit equals the reviewed
-tip's tree, apart from an append to each named completion record, ``tasks/closed/<ID>.md``, which keeps its
-mode and its reviewed bytes, and it needs at least one record. It then fast-forwards the branch to exactly that
-commit, and refuses if the branch moved to a commit that the candidate does not contain. It moves only the branch,
-never a checkout, and git refuses a branch that a worktree uses.
+``land`` brings the reviewed change to a branch. It takes the base and the tip from the reviewer worktree of the
+final review, which ``finish`` must have marked. The evidence commit must have that tip as its sole parent, and its
+tree must equal the tip's tree, apart from an append to each named completion record, ``tasks/closed/<ID>.md``,
+which keeps its mode and its reviewed bytes. It needs at least one record. The branch must contain the base, and
+the commit must contain the branch. ``land`` then fast-forwards the branch to exactly that commit. It moves only
+the branch, never a checkout, and git refuses a branch that a worktree uses. Every check runs before the ref moves.
 
 Configuration: the optional ``worktree_gates`` object of ``agent-workflow.json`` in the source checkout.
 
@@ -50,6 +59,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 CONFIG_FILE = 'agent-workflow.json'
@@ -59,6 +69,28 @@ NO_HOOKS = ('-c', 'core.hooksPath=/dev/null')
 
 class Changed(ValueError):
     """A worktree or a candidate that no longer matches what was gated or reviewed."""
+
+
+@dataclass(frozen=True)
+class Review:
+    """The identity of one reviewer worktree, as its record holds it.
+
+    Attributes:
+        root: The worktree's root, as Git resolved it at the preparation.
+        base: The base commit of the candidate.
+        tip: The tip commit of the candidate, which the worktree checks out.
+        previous: The tip of the previous assessment for a follow-up, or None.
+    """
+
+    root: str
+    base: str
+    tip: str
+    previous: str | None = None
+
+    def lines(self) -> str:
+        """Return the lines that ``verify``, ``start`` and ``finish`` print, which ``dispatch.py`` parses."""
+        previous = '' if self.previous is None else f'PREVIOUS {self.previous}\n'
+        return f'ROOT {self.root}\nBASE {self.base}\nTIP {self.tip}\n{previous}'
 
 
 def _git(root: Path, *arguments: str) -> str:
@@ -172,6 +204,28 @@ def _record_path(worktree: Path) -> Path:
     return Path(_git(worktree, 'rev-parse', '--absolute-git-dir').strip()) / RECORD
 
 
+def _toplevel(worktree: Path) -> str:
+    """Return the root of the worktree that holds ``worktree``, as Git resolves it."""
+    return _git(worktree, 'rev-parse', '--show-toplevel').strip()
+
+
+def _read(worktree: Path) -> dict[str, object]:
+    """Return the record of a reviewer worktree.
+
+    Raises:
+        ValueError: If the path is in no worktree, or the worktree has no record of this tool.
+    """
+    try:
+        return dict(json.loads(_record_path(worktree).read_text(encoding='utf-8')))
+    except (OSError, subprocess.CalledProcessError):
+        raise ValueError(f'{worktree} is not a reviewer worktree that this tool prepared') from None
+
+
+def _write(worktree: Path, record: dict[str, object]) -> None:
+    """Write the record of a reviewer worktree."""
+    _record_path(worktree).write_text(json.dumps(record), encoding='utf-8')
+
+
 def run_gates(worktree: Path) -> bool:
     """Run ``./run-gates.sh`` in the worktree, with ``PYTHONPATH`` set to it; return whether it passed."""
     env = {**os.environ, 'PYTHONPATH': str(worktree)}
@@ -203,13 +257,20 @@ def gate(repo: Path, tip: str) -> bool:
             _git(repo, 'worktree', 'remove', '--force', str(worktree))
 
 
-def prepare(repo: Path, worktree: Path, base: str | None) -> tuple[str, str] | None:
-    """Gate the candidate and create the reviewer worktree; return the base and the tip, or None on a failed gate.
+def prepare(repo: Path, worktree: Path, base: str | None, previous: Path | None = None) -> Review | None:
+    """Gate the candidate and create the reviewer worktree; return its identity, or None on a failed gate.
+
+    Args:
+        repo: The source checkout, whose ``HEAD`` is the tip.
+        worktree: A new path for the reviewer worktree.
+        base: The base commit, or None for the merge base with ``main``.
+        previous: For a follow-up, the reviewer worktree of the previous assessment, or None.
 
     Raises:
         ValueError: If the source checkout is dirty outside its declared local paths, the range is unusable,
-            or the gate worktree is not contained.
-        Changed: If the gates changed their worktree.
+            the previous worktree was not reviewed or its tip is no strict ancestor of the tip, or the gate
+            worktree is not contained.
+        Changed: If the gates changed their worktree, or the previous worktree changed after its preparation.
     """
     local_only = load_local_only(repo)
     dirty = dirty_paths(repo)
@@ -219,28 +280,88 @@ def prepare(repo: Path, worktree: Path, base: str | None) -> tuple[str, str] | N
     for name in dirty:
         print(f'worktree_gates: the local change in {name} stays out of the review, as local_only declares')
     base, tip = resolve_range(repo, base)
+    earlier = None if previous is None else reviewed(previous).tip
+    # A follow-up from the tip itself, or from a tip off the branch, would show the reviewer a wrong delta.
+    if earlier is not None and (earlier == tip or not _is_ancestor(repo, earlier, tip)):
+        raise ValueError(f'the previous tip {earlier} is not a strict ancestor of the tip {tip}')
     if not gate(repo, tip):
         return None
     _add_worktree(repo, worktree, tip)
-    _record_path(worktree).write_text(json.dumps({'base': base, 'tip': tip}), encoding='utf-8')
-    return base, tip
+    review = Review(_toplevel(worktree), base, tip, earlier)
+    _write(worktree, {'root': review.root, 'base': base, 'tip': tip, 'previous': earlier})
+    return review
 
 
-def verify(worktree: Path) -> tuple[str, str]:
-    """Return the base and the tip of a reviewer worktree, after checking that it is a clean checkout of the tip.
+def verify(worktree: Path) -> Review:
+    """Return the identity of a reviewer worktree, after checking that it is a clean checkout of its tip.
+
+    ``worktree`` may be a subdirectory. The returned root is the worktree's, which every reviewer path uses.
 
     Raises:
-        ValueError: If the worktree has no record of this tool.
-        Changed: If its ``HEAD`` moved, or git status shows a change.
+        ValueError: If the path is in no reviewer worktree that this tool prepared.
+        Changed: If the worktree's root moved, its ``HEAD`` moved, or git status shows a change.
     """
-    try:
-        record = json.loads(_record_path(worktree).read_text(encoding='utf-8'))
-    except (OSError, subprocess.CalledProcessError):
-        raise ValueError(f'{worktree} is not a reviewer worktree that this tool prepared') from None
-    changed = changes(worktree, record['tip'])
+    record = _read(worktree)
+    previous = record.get('previous')
+    review = Review(
+        str(record['root']), str(record['base']), str(record['tip']), None if previous is None else str(previous),
+    )
+    root = _toplevel(worktree)
+    if root != review.root:
+        raise Changed(f'the reviewer worktree was prepared at {review.root}, not at {root}')
+    changed = changes(Path(root), review.tip)
     if changed:
         raise Changed(f'the reviewer worktree changed after the preparation:\n{changed}')
-    return record['base'], record['tip']
+    return review
+
+
+def start(worktree: Path) -> Review:
+    """Verify a reviewer worktree immediately before the reviewer starts, and mark it as started.
+
+    Raises:
+        ValueError: If the path is in no reviewer worktree that this tool prepared.
+        Changed: If the worktree changed after the preparation.
+    """
+    review = verify(worktree)
+    _write(worktree, {**_read(worktree), 'started': True})
+    return review
+
+
+def finish(worktree: Path, base: str, tip: str) -> Review:
+    """Verify a reviewer worktree before the verdict is accepted, and mark it as reviewed.
+
+    ``base`` and ``tip`` are what the reviewer was given. A worktree that was substituted for the one that the
+    reviewer started in holds another candidate, or a record without the mark of ``start``.
+
+    Raises:
+        ValueError: If the path is in no reviewer worktree that this tool prepared, or a revision names no commit.
+        Changed: If the worktree changed, holds another candidate, or was never started.
+    """
+    review = verify(worktree)
+    given = _commit(Path(review.root), base), _commit(Path(review.root), tip)
+    if given != (review.base, review.tip):
+        raise Changed(
+            f'the reviewer worktree holds the candidate from {review.base} to {review.tip}, not the one from '
+            f'{given[0]} to {given[1]} that the reviewer was given',
+        )
+    record = _read(worktree)
+    if not record.get('started'):
+        raise Changed(f'the reviewer worktree at {review.root} was never started, so no reviewer assessed it')
+    _write(worktree, {**record, 'reviewed': True})
+    return review
+
+
+def reviewed(worktree: Path) -> Review:
+    """Return the identity of a reviewer worktree that ``finish`` marked as reviewed.
+
+    Raises:
+        ValueError: If the path is in no reviewer worktree that this tool prepared, or it was not reviewed.
+        Changed: If the worktree changed after the preparation.
+    """
+    review = verify(worktree)
+    if not _read(worktree).get('reviewed'):
+        raise ValueError(f'no reviewer assessed the reviewer worktree at {review.root}; finish marks a review')
+    return review
 
 
 def remove(repo: Path, worktree: Path) -> None:
@@ -283,25 +404,40 @@ def merge_problems(repo: Path, reviewed: str, commit: str, records: list[str]) -
     return problems
 
 
-def land(repo: Path, reviewed: str, commit: str, records: list[str], branch: str) -> list[str]:
-    """Fast-forward ``branch`` to ``commit`` once it holds only the reviewed tip and the appended evidence.
+def land(repo: Path, worktree: Path, commit: str, records: list[str], branch: str) -> list[str]:
+    """Fast-forward ``branch`` to ``commit``, the evidence commit on the tip of the final review.
+
+    Every check runs before the ref moves, so a refusal leaves the branch where it was.
 
     Returns:
         The problems that stopped the landing; the branch moved only if there are none.
 
     Raises:
-        ValueError: If no record is named, a name is not a completion record, or a revision names no commit.
+        ValueError: If no record is named, a name is not a completion record, the worktree was not reviewed, or
+            a revision names no commit.
+        Changed: If the reviewer worktree changed after the preparation.
     """
     if not records:
         raise ValueError('name the completion record of each task with --record; each one gains the verdict')
     others = [name for name in records if not re.fullmatch(r'tasks/closed/[^/]+\.md', name)]
     if others:
         raise ValueError(f'{others} are no completion records; a record is tasks/closed/<ID>.md')
-    reviewed, commit = _commit(repo, reviewed), _commit(repo, commit)
-    problems = merge_problems(repo, reviewed, commit, records)
+    review = reviewed(worktree)
+    commit = _commit(repo, commit)
+    # Comparing hashes refuses a rewritten tip with the reviewed tree, and a merge that brings other commits.
+    parents = _git(repo, 'rev-list', '--parents', '-n', '1', commit).split()[1:]
+    if parents != [review.tip]:
+        return [f'{commit} has the parents {parents}; the evidence commit needs the reviewed tip {review.tip} alone']
+    problems = merge_problems(repo, review.tip, commit, records)
     if problems:
         return problems
     old = _commit(repo, f'refs/heads/{branch}')
+    # Without the base, the fast-forward would also bring the commits below the base, which no review assessed.
+    if not _is_ancestor(repo, review.base, old):
+        return [
+            f'{branch} does not contain the reviewed base {review.base}; land the change below it first, then '
+            'integrate it into the candidate and obtain a follow-up review',
+        ]
     if not _is_ancestor(repo, old, commit):
         return [
             f'{branch} moved to {old}, which {commit} does not contain; integrate it into the candidate, '
@@ -330,13 +466,26 @@ def main(argv: list[str] | None = None) -> int:
     preparing = commands.add_parser('prepare', help='gate the tip and create the reviewer worktree')
     preparing.add_argument('worktree', type=Path, help='a new path outside the repository, for the reviewer worktree')
     preparing.add_argument('--base', help="the base commit; default: the merge base of main and the tip")
-    verifying = commands.add_parser('verify', help='check a reviewer worktree and print its base and tip')
-    verifying.add_argument('worktree', type=Path)
+    preparing.add_argument(
+        '--previous', type=Path, metavar='WORKTREE',
+        help='for a follow-up: the reviewer worktree of the previous assessment, which finish marked',
+    )
+    for name, text in (
+        ('verify', 'check a reviewer worktree and print its root, base and tip'),
+        ('start', 'verify a reviewer worktree immediately before the reviewer starts, and mark it as started'),
+    ):
+        commands.add_parser(name, help=text).add_argument('worktree', type=Path)
+    finishing = commands.add_parser(
+        'finish', help='verify a started reviewer worktree before the verdict is accepted, and mark it as reviewed',
+    )
+    finishing.add_argument('worktree', type=Path)
+    finishing.add_argument('--base', required=True, help='the base that the reviewer was given')
+    finishing.add_argument('--tip', required=True, help='the tip that the reviewer was given')
     removing = commands.add_parser('remove', help='remove a reviewer worktree that prepare made')
     removing.add_argument('worktree', type=Path)
-    landing = commands.add_parser('land', help='check the commit for the branch and fast-forward the branch to it')
-    landing.add_argument('reviewed', help='the reviewed tip')
-    landing.add_argument('commit', help='the commit for the branch: the reviewed tree plus the appended evidence')
+    landing = commands.add_parser('land', help='check the evidence commit and fast-forward the branch to it')
+    landing.add_argument('worktree', type=Path, help='the reviewer worktree of the final review')
+    landing.add_argument('commit', help='the evidence commit, whose sole parent is the reviewed tip')
     landing.add_argument(
         '--record', action='append', required=True, help='a completion record that gains evidence; repeatable',
     )
@@ -345,18 +494,21 @@ def main(argv: list[str] | None = None) -> int:
     repo = args.repo.resolve()
     try:
         if args.command == 'prepare':
-            prepared = prepare(repo, args.worktree.resolve(), args.base)
-            if prepared is None:
+            previous = None if args.previous is None else args.previous.resolve()
+            review = prepare(repo, args.worktree.resolve(), args.base, previous)
+            if review is None:
                 return 1
-            print(f'BASE {prepared[0]}\nTIP {prepared[1]}\nREVIEWER WORKTREE {args.worktree.resolve()}')
-        elif args.command == 'verify':
-            base, tip = verify(args.worktree.resolve())
-            print(f'BASE {base}\nTIP {tip}')
+            print(f'{review.lines()}REVIEWER WORKTREE {review.root}')
+        elif args.command in ('verify', 'start'):
+            check = verify if args.command == 'verify' else start
+            print(check(args.worktree.resolve()).lines(), end='')
+        elif args.command == 'finish':
+            print(finish(args.worktree.resolve(), args.base, args.tip).lines(), end='')
         elif args.command == 'remove':
             remove(repo, args.worktree.resolve())
         else:
             commit = _commit(repo, args.commit)
-            problems = land(repo, args.reviewed, commit, args.record, args.branch)
+            problems = land(repo, args.worktree.resolve(), commit, args.record, args.branch)
             for problem in problems:
                 print(f'worktree_gates: {problem}', file=sys.stderr)
             if problems:
