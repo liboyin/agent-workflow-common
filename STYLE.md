@@ -34,6 +34,7 @@ The rules follow ASD-STE100 and ISO 24495-1 loosely. Full compliance with either
 
 ## Glossary
 
+- **Base:** the commit from which a candidate starts. The candidate holds the commits after it, up to the tip. The main branch must contain the base before the candidate lands.
 - **Boundary:** the statement of a change's intent, dependencies, non-goals, validation and done criteria.
 - **Candidate:** the range of commits on a work branch, from a base to a tip, that the gates and the review assess.
 - **Completion record:** the committed file in `tasks/closed/` that records a finished change and its evidence.
@@ -47,14 +48,17 @@ The rules follow ASD-STE100 and ISO 24495-1 loosely. Full compliance with either
 - **Main agent:** the agent that implements the change and reports to the user.
 - **Mutant:** a deliberate defect placed in a scratch copy to show that a test fails when a property breaks.
 - **Mutation evidence:** the record of mutants, the tests that ran against them, and the results.
+- **Previous tip:** the tip of the previous assessment. A follow-up reviews the delta from it to the new tip.
 - **Probe:** a small experiment in a scratch copy that tests one suspected failure.
 - **Provenance:** the evidence that a result belongs to a stated revision, environment and set of files. For a scratch run, it shows that the modules came from the scratch copy.
 - **Review profile:** the local file `.agents/review-profile.md`, which names the project's review focus areas and its scratch-copy safety rules.
 - **Reviewer:** the independent agent that assesses a candidate and does not edit the repository.
+- **Reviewer worktree:** the fresh Git worktree at the tip that `worktree_gates.py prepare` creates for the reviewer. Its root is its top-level directory, which every reviewer path uses.
 - **Revisit trigger:** the event that makes an agent reconsider a deferral.
 - **Scratch copy:** a disposable copy of the reviewer worktree, outside the repository, for tests and mutants.
 - **Synced file:** a file that `.agents/tools/sync.py` installs from a release of `agent-workflow-common`. It changes only through a new release.
 - **Task group:** related tasks that one agent implements and reviews together.
 - **Test-owned:** created by a test, and removed or restored by the same test.
+- **Tip:** the last commit of a candidate, which the gates and the reviewer assess.
 - **Verdict:** the reviewer's conclusion: no blocking findings, a number of blocking findings, or `Review blocked`.
 - **Working record:** the machine-local record of evidence that the main agent keeps during a review.
