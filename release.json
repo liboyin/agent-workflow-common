@@ -4,7 +4,6 @@
     ".agents/skills/adversarial-review/SKILL.md",
     ".agents/skills/adversarial-review/references/evidence-reuse.md",
     ".agents/skills/adversarial-review/references/mutate.py",
-    ".agents/skills/adversarial-review/references/parallel-candidates.md",
     ".agents/skills/adversarial-review/references/review-record.md",
     ".agents/skills/adversarial-review/references/scratch-testing.md",
     ".agents/skills/adversarial-review/references/worktree_gates.py",

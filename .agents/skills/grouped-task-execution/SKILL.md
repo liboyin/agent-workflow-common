@@ -23,28 +23,28 @@ Grouping does not expand authorization, and it does not settle an unresolved mat
 - Implement foundations before the behavior that depends on them.
 - Run focused checks between stages.
 
-## 3. Integrate and freeze
+## 3. Integrate and commit
 
 1. Resolve the integration issues.
 2. Compare the work with the plan from step 1, and record each deviation.
 3. Confirm the commit boundaries. [Review Scope](../adversarial-review/SKILL.md#review-scope) says when tasks may share one review.
-4. Freeze the candidate and run the final gates. Isolated evidence work MAY run at the same time.
+4. Verify the done criteria of each task, and close each one in the candidate under the [task rules](../../../tasks/README.md#close-a-task), with the verdict pending.
+5. Commit the candidate on a work branch, and prepare it for review, which runs the final gates. Isolated evidence work MAY run at the same time.
 
 These rules also apply:
 
-- Freeze, validate and review each independent candidate in the order from step 1.
+- Commit, validate and review each independent candidate in the order from step 1.
 - An intermediate state needs full gates and its own review only if it is committed independently.
-- Independent candidates MAY be reviewed in parallel, as [parallel candidates](../adversarial-review/references/parallel-candidates.md) describes.
+- Independent candidates MAY be reviewed in parallel, each on its own branch with its own reviewer worktree.
 
 ## 4. Review and resolve
 
 - Apply the [review procedure](../adversarial-review/SKILL.md#procedure) to the integrated group.
 - [Review Scope](../adversarial-review/SKILL.md#review-scope) says what the review covers, and when tasks that were already reviewed need a further review.
 
-## 5. Close
+## 5. Land
 
-1. Verify the done criteria of each task.
-2. Close the tasks under the [task rules](../../../tasks/README.md#close-a-task) before the commit.
+Land the group as the [review procedure](../adversarial-review/SKILL.md#5-land-main-agent) describes. Each completion record gains its verdict and evidence there.
 
 ## 6. Gap review
 

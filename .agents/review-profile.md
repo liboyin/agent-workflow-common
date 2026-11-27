@@ -5,7 +5,8 @@ This file names the review focus areas and the scratch-copy safety rules of `age
 ## Focus areas
 
 - Data loss in `sync.py`: each removal and replacement of a project's file, and the refusals that protect uncommitted and untracked work.
-- Path containment: a path from a release, a manifest or a freeze record that could lead outside the project, the worktree or the copy.
+- Path containment: a path from a release, a manifest or a preparation record that could lead outside the project, the worktree or the copy.
+- The landing: a commit that reaches `main` with content that the review did not assess, or a review that read another tree than the gates.
 - The offline check: a project whose synced files differ from their release, but which `sync.py --check` still passes.
 - Content in a synced file that is specific to one project. Every project receives the same bytes.
 - Python 3.9 compatibility, and the standard-library rule for the tools that a project runs on the host.

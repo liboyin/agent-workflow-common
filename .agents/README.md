@@ -44,11 +44,14 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
     "effort": "high",
     "skill": ".agents/skills/adversarial-review/SKILL.md",
     "safety": "Never contact the live service, and never read .env."
+  },
+  "worktree_gates": {
+    "local_only": [".devcontainer/docker-compose.devcontainer.yaml"]
   }
 }
 ```
 
-- `package` names the application package. `mutate.py` checks that its modules come from the scratch copy, and `worktree_gates.py` passes it to mypy. It equals the `pyproject.toml` project name with dashes replaced by underscores.
+- `package` names the application package. `mutate.py` checks that its modules come from the scratch copy. It equals the `pyproject.toml` project name with dashes replaced by underscores.
 - `check_docs.changed_lines_only` lists path prefixes of the files whose style is checked on changed lines only. The default is none.
 - A line whose only change is a link destination does not count as changed. Repointing the links to a moved file then brings no old text into scope.
 - `check_docs.tasks.id` is a regular expression that matches a whole task ID. The default is `T\d+`.
@@ -57,6 +60,7 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 - `dispatch.model` and `dispatch.effort` name the reviewer's model and reasoning effort. Both are required and must not be blank, because no tool or skill names a model.
 - `dispatch.skill` is the review skill that the reviewer reads, relative to the root. The example shows the default.
 - `dispatch.safety` is a project rule that the first prompt states. The default is none.
+- `worktree_gates.local_only` lists the paths whose local changes the review's preparation accepts, such as a file that must never be committed. An entry also covers the paths below it. The default is none. Where it can, a project moves such content into an ignored file instead.
 - `sync` is the manifest that `sync.py` writes. Never edit it by hand.
 
 ## sync.py
@@ -115,12 +119,12 @@ Run `.agents/tools/snapshot.py [UNTRACKED...] > before.json` from a repository, 
 
 `.agents/tools/dispatch.py` writes the reviewer's prompt, runs the Codex CLI with closed standard input, and prints the session ID and the report.
 
-- A first assessment needs `--record`, `--log`, `--boundary` and `--purpose`. Name each in-scope untracked file with `--untracked`.
+- `--target` names the reviewer worktree that `worktree_gates.py prepare` made. The tool runs `worktree_gates.py verify` on it first, and the prompt names the base and the tip that it prints.
+- A first assessment needs `--record`, `--log`, `--boundary` and `--purpose`.
 - A task group passes `--boundary` once for each task, and the prompt names every boundary.
-- A follow-up needs `--record`, `--log`, `--resume SESSION` and `--delta`.
-- `--target` names the repository or the frozen worktree. The default is the working directory.
+- A follow-up needs `--record`, `--log`, `--resume SESSION`, `--since EARLIER_TIP` and `--delta`. The earlier tip must be an ancestor of the tip, so a fix is a new commit.
 - After a report, the tool reminds the main agent on standard error to compare integrity snapshots before any edit.
-- The exit status is the CLI's status. It is 1 for a run without a report, and 2 for a missing CLI, a missing login or an invalid configuration.
+- The exit status is the CLI's status. It is 1 for a run without a report. It is 2 for a target that is no unchanged reviewer worktree, a missing CLI, a missing login or an invalid configuration.
 - The tool runs the CLI with `--dangerously-bypass-approvals-and-sandbox`. Use it only where the user accepts that.
 
 ## The review tools
@@ -128,7 +132,11 @@ Run `.agents/tools/snapshot.py [UNTRACKED...] > before.json` from a repository, 
 The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Each one's `--help` text describes its arguments.
 
 - [mutate.py](skills/adversarial-review/references/mutate.py) runs tests and mutants in an isolated scratch copy, and checks that the modules came from the copy.
-- [worktree_gates.py](skills/adversarial-review/references/worktree_gates.py) freezes a candidate in its own Git worktree. It runs the commands of the [default gate script](#run-gatessh) there, not the project's `run-gates.sh`.
+- [worktree_gates.py](skills/adversarial-review/references/worktree_gates.py) prepares a committed candidate for review and lands it.
+  - `prepare PATH [--base COMMIT]` refuses uncommitted work outside `worktree_gates.local_only`. It runs `./run-gates.sh` on the tip in a temporary worktree, and then creates the reviewer worktree at `PATH`. The base defaults to the merge base with the branch `main`.
+  - `verify PATH` checks that the reviewer worktree still holds what the gates passed, and prints the base and the tip.
+  - `land REVIEWED_TIP COMMIT --record RECORD...` checks that the commit adds only the appended evidence to the reviewed tree, and fast-forwards `main` to it. Each record is a `tasks/closed/<ID>.md`. It moves only the branch, so it refuses a `main` that a worktree uses, also during a rebase.
+  - `remove PATH` removes a reviewer worktree that still matches its record. It refuses one with a change, an ignored or special file, or a nested repository, which could be someone's only copy.
 
 ## run-gates.sh
 

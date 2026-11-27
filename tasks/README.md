@@ -57,7 +57,7 @@ Before implementation, expand the task's file in place into a full boundary. Use
 
 ### Close a task
 
-Do these steps in the closing commit:
+Close a task in the candidate, before its review. Do these steps in the closing commit:
 
 1. Move `open/<ID>.md` to `closed/<ID>.md` with `git mv`. The accepted boundary then becomes the record's "Origin and boundary" without a copy.
 2. Remove the task's line from TODO's index.
@@ -75,6 +75,8 @@ Do these steps in the closing commit:
 
 These rules apply to the record:
 
+- The record's Review section states that the verdict is pending. After the review passes, append the verdict and its evidence, as the [review procedure](../.agents/skills/adversarial-review/SKILL.md#5-land-main-agent) describes. Change nothing else in the record.
+- The record cites no commit of the candidate before the review, because the squash before the landing rewrites them.
 - If a check or the review was not performed, state that and the reason. A review waiver is not a passed review.
 - The record MUST be self-contained, because other machines see only committed files.
 - The record MAY link other committed files.

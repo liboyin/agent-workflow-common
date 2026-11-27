@@ -793,11 +793,44 @@ def test_mutate_refuses_an_absolute_symlink_even_into_the_repository(tmp_path, r
 
 
 def test_mutate_refuses_a_relative_symlink_that_leads_from_the_copy_back_to_the_original(tmp_path, repo):
-    """Surplus ``..`` components stop at ``/`` in the repository, so only a check in the copy catches them."""
+    """Surplus ``..`` components stop at ``/`` in the repository, so the walk refuses the first ``..`` above it."""
     (repo / 'link').symlink_to('../' * 64 + str(repo / CALC).lstrip('/'))
     assert (repo / 'link').resolve() == (repo / CALC).resolve()
-    with pytest.raises(ValueError, match='out of the copy'):
+    with pytest.raises(ValueError, match='out of the repository'):
         mutate.copy_candidate(repo, tmp_path / 'deeper/tree', ['link', CALC])
+
+
+def test_mutate_refuses_a_symlink_chain_that_leaves_the_repository_and_comes_back(tmp_path, repo):
+    """The link reads the right file today, but its outer link can be repointed, so the walk refuses it."""
+    (tmp_path / 'outside').mkdir()
+    (tmp_path / 'outside/back').symlink_to(repo)
+    (repo / 'link').symlink_to(f'../outside/back/{CALC}')
+    assert (repo / 'link').resolve() == (repo / CALC).resolve()
+    with pytest.raises(ValueError, match='link is a symlink out of the repository'):
+        mutate.copy_candidate(repo, tmp_path / 'tree', ['link', CALC])
+
+
+@pytest.mark.parametrize('target', [CALC, 'sample_app/../tests', 'loop'])
+def test_mutate_walks_each_link_of_a_copy(tmp_path, target):
+    """A link inside the copy passes, and a link above it, or a loop longer than the kernel allows, is refused."""
+    tree = tmp_path / 'tree'
+    (tree / 'sample_app').mkdir(parents=True)
+    (tree / 'tests').mkdir()
+    (tree / CALC).touch()
+    if target == 'loop':
+        (tree / 'a').symlink_to('b')
+        (tree / 'b').symlink_to('a')
+        (tree / 'link').symlink_to('a')
+    else:
+        (tree / 'link').symlink_to(target)
+    (tree / 'up').symlink_to('../tree/sample_app')
+    with pytest.raises(ValueError, match='up is a symlink out of the copy'):
+        mutate._refuse_links_out_of(tree, ['up'])
+    if target == 'loop':
+        with pytest.raises(ValueError, match='link is a symlink out of the copy'):
+            mutate._refuse_links_out_of(tree, ['link'])
+    else:
+        mutate._refuse_links_out_of(tree, ['link'])
 
 
 def test_mutate_refuses_a_relative_symlink_that_leaves_a_run_copy_at_another_depth(tmp_path, capsys):
@@ -809,7 +842,7 @@ def test_mutate_refuses_a_relative_symlink_that_leaves_a_run_copy_at_another_dep
     git(repo, 'commit', '-q', '-m', 'link')
     status = mutate.main(['--tests', TESTS[0], '--evidence', str(tmp_path / 'evidence.txt'), '--repo', str(repo)])
     assert status == 2
-    assert 'link is a symlink out of the copy' in capsys.readouterr().err
+    assert 'link is a symlink out of the repository' in capsys.readouterr().err
     assert not (tmp_path / 'evidence.txt').exists()
 
 

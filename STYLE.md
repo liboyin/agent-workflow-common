@@ -35,12 +35,11 @@ The rules follow ASD-STE100 and ISO 24495-1 loosely. Full compliance with either
 ## Glossary
 
 - **Boundary:** the statement of a change's intent, dependencies, non-goals, validation and done criteria.
-- **Candidate:** the frozen set of changes that the gates and the review assess.
+- **Candidate:** the range of commits on a work branch, from a base to a tip, that the gates and the review assess.
 - **Completion record:** the committed file in `tasks/closed/` that records a finished change and its evidence.
 - **Deferral:** the decision to leave a finding or a task open. It records a reason and a revisit trigger.
 - **Disposition:** the main agent's recorded decision on a finding: fix it, defer it, or accept it without change.
 - **Finding:** a defect that the reviewer reports. Its class is Blocking, Non-blocking or Nit.
-- **Freeze:** to stop editing a candidate, so that the gates and the review assess one fixed state.
 - **Gate:** one of the required checks that `./run-gates.sh` runs and AGENTS.md describes, under the rules in [WORKFLOW.md](WORKFLOW.md#validation-and-review).
 - **Governance file:** a file that tells agents how to work. [WORKFLOW.md](WORKFLOW.md#governance-files) lists them.
 - **Handoff:** the main agent's final message to the user about a change.
@@ -53,7 +52,7 @@ The rules follow ASD-STE100 and ISO 24495-1 loosely. Full compliance with either
 - **Review profile:** the local file `.agents/review-profile.md`, which names the project's review focus areas and its scratch-copy safety rules.
 - **Reviewer:** the independent agent that assesses a candidate and does not edit the repository.
 - **Revisit trigger:** the event that makes an agent reconsider a deferral.
-- **Scratch copy:** a disposable copy of the candidate, outside the repository, for tests and mutants.
+- **Scratch copy:** a disposable copy of the reviewer worktree, outside the repository, for tests and mutants.
 - **Synced file:** a file that `.agents/tools/sync.py` installs from a release of `agent-workflow-common`. It changes only through a new release.
 - **Task group:** related tasks that one agent implements and reviews together.
 - **Test-owned:** created by a test, and removed or restored by the same test.

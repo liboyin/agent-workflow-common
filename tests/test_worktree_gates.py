@@ -1,18 +1,16 @@
-"""Exercise worktree_gates.py with owned Git repositories and stub gates."""
+"""Exercise worktree_gates.py with owned Git repositories and a stub of each project's run-gates.sh."""
 
-import errno
 import json
 import os
 import runpy
 import shlex
-import shutil
 import subprocess
 import sys
 import threading
 from pathlib import Path
 
 import pytest
-from review_repo import CALC, REFERENCES, TEST_SOURCE, TESTS, git, load
+from review_repo import CALC, REFERENCES, git, load
 
 worktree_gates = load('worktree_gates')
 
@@ -40,714 +38,541 @@ def test_git_isolation_hides_inherited_configuration_from_code_under_test(tmp_pa
             worktree_gates._git(repo, 'config', '--get', key)
 
 
+class Work:
+    """A repository whose main branch holds a stub run-gates.sh, and whose work branch holds two candidate commits.
 
-def gate_stubs(repo, monkeypatch, tmp_path, *, coverage=0, mypy=0, sync=0):
-    """Commit fake coverage and sync gates and put mypy and ruff stubs first on PATH; each records its run."""
-    calls = tmp_path / 'calls'
-    template = f'#!/bin/bash\necho "$0 $PWD $PYTHONPATH $*" >> {shlex.quote(str(calls))}\nexit %d\n'
-    for name, status in (('check-coverage.sh', coverage), ('.agents/tools/sync.py', sync)):
-        script = repo / name
-        script.parent.mkdir(parents=True, exist_ok=True)
-        script.write_text(template % status, encoding='utf-8')
+    Attributes:
+        repo: The source checkout, on the work branch.
+        calls: The file to which each run of the stub appends its working directory and PYTHONPATH.
+        base: The commit on main from which the work branch starts.
+        reviewer: The path at which a test prepares the reviewer worktree.
+    """
+
+    def __init__(self, repo, tmp_path, gates):
+        """Commit the stub and the two candidate commits."""
+        self.repo, self.calls, self.reviewer = repo, tmp_path / 'calls', tmp_path / 'reviewer'
+        script = repo / 'run-gates.sh'
+        script.write_text(
+            '#!/bin/bash\n'
+            f'echo "$PWD|$PYTHONPATH" >> {shlex.quote(str(self.calls))}\n'
+            # An ignored conftest.py that reached the gates would change what pytest collects.
+            'if [ -e tests/conftest.py ]; then echo "conftest found"; exit 1; fi\n'
+            f'{gates}\n',
+            encoding='utf-8',
+        )
         script.chmod(0o755)
-        git(repo, 'add', name)
-    git(repo, 'commit', '-q', '-m', 'gate')
-    bin_dir = tmp_path / 'bin'
-    bin_dir.mkdir()
-    for name, status in (('mypy', mypy), ('ruff', 0)):
-        (bin_dir / name).write_text(template % status, encoding='utf-8')
-        (bin_dir / name).chmod(0o755)
-    monkeypatch.setenv('PATH', str(bin_dir), prepend=':')
-    return calls
+        (repo / '.gitignore').write_text('.env\n__pycache__/\ntests/conftest.py\ncache/\n', encoding='utf-8')
+        git(repo, 'add', 'run-gates.sh', '.gitignore')
+        git(repo, 'commit', '-q', '-m', 'gates')
+        self.base = git(repo, 'rev-parse', 'HEAD').strip()
+        git(repo, 'switch', '-q', '-c', 'work')
+        (repo / CALC).write_text('def add(a, b):\n    return b + a\n', encoding='utf-8')
+        git(repo, 'commit', '-q', '-am', 'one')
+        (repo / 'notes.txt').write_text('two\n', encoding='utf-8')
+        git(repo, 'add', 'notes.txt')
+        git(repo, 'commit', '-q', '-m', 'two')
+
+    @property
+    def tip(self):
+        """Return the source checkout's HEAD."""
+        return git(self.repo, 'rev-parse', 'HEAD').strip()
+
+    def run(self, *arguments):
+        """Run the tool on the source checkout and return its exit status."""
+        return worktree_gates.main(['--repo', str(self.repo), *arguments])
+
+    def prepare(self, *arguments):
+        """Prepare the reviewer worktree and return the exit status."""
+        return self.run('prepare', str(self.reviewer), *arguments)
+
+    def gate_runs(self):
+        """Return the working directory and PYTHONPATH of each run of the stub."""
+        if not self.calls.exists():
+            return []
+        return [line.split('|') for line in self.calls.read_text(encoding='utf-8').splitlines()]
+
+    def worktrees(self):
+        """Return the paths of every worktree that git has registered for the repository."""
+        listing = git(self.repo, 'worktree', 'list', '--porcelain')
+        return [line.split(' ', 1)[1] for line in listing.splitlines() if line.startswith('worktree ')]
 
 
-def test_worktree_gates_freeze_the_candidate_and_run_each_gate_there(tmp_path, repo, monkeypatch, capsys):
-    """Only the named files reach the worktree, deletions included, and gates see its PYTHONPATH."""
-    calls = gate_stubs(repo, monkeypatch, tmp_path)
-    (repo / CALC).write_text('def add(a, b):\n    return b + a\n', encoding='utf-8')
-    (repo / 'tests/test_calc.py').write_text('changed but not named\n', encoding='utf-8')
-    (repo / 'tests/new.txt').write_text('new', encoding='utf-8')
-    (repo / '.gitignore').unlink()
-    worktree = (tmp_path / 'wt').resolve()
-    status = worktree_gates.main([str(worktree), CALC, 'tests/new.txt', '.gitignore', '--repo', str(repo)])
-    assert status == 0
-    assert 'b + a' in (worktree / CALC).read_text(encoding='utf-8')
-    assert (worktree / 'tests/new.txt').exists()
-    assert not (worktree / '.gitignore').exists()
-    assert (worktree / 'tests/test_calc.py').read_text(encoding='utf-8') == TEST_SOURCE
-    lines = calls.read_text(encoding='utf-8').splitlines()
-    assert [line.split()[0] for line in lines] == [
-        './check-coverage.sh', str(tmp_path / 'bin/mypy'), str(tmp_path / 'bin/ruff'), '.agents/tools/sync.py',
-    ]
-    assert [line.split()[3:] for line in lines] == [[], ['sample_app'], ['check', '.'], ['--check']]
-    assert all(line.split()[1:3] == [str(worktree), str(worktree)] for line in lines)
-    assert capsys.readouterr().out.count('PASSED') == 4
+@pytest.fixture
+def work_factory(repo, tmp_path):
+    """Provide a function that builds the work branch with the given lines at the end of the stub."""
+    return lambda gates='exit 0': Work(repo, tmp_path, gates)
 
 
-def test_worktree_gates_run_every_gate_and_report_a_failure(tmp_path, repo, monkeypatch, capsys):
-    """One failing gate fails the run but does not hide the others."""
-    calls = gate_stubs(repo, monkeypatch, tmp_path, mypy=1)
-    assert worktree_gates.main([str(tmp_path / 'wt'), CALC, '--repo', str(repo)]) == 1
-    assert len(calls.read_text(encoding='utf-8').splitlines()) == 4
-    assert 'FAILED mypy sample_app' in capsys.readouterr().out
+@pytest.fixture
+def work(work_factory):
+    """Provide the work branch with a stub that passes."""
+    return work_factory()
 
 
-def test_worktree_gates_report_a_gate_that_cannot_start_as_failed(tmp_path, repo, monkeypatch, capsys):
-    """A missing gate, such as sync.py in a project that has not installed a release, fails without hiding the rest."""
-    calls = gate_stubs(repo, monkeypatch, tmp_path)
-    git(repo, 'rm', '-q', '.agents/tools/sync.py')
-    git(repo, 'commit', '-q', '-m', 'no sync')
-    assert worktree_gates.main([str(tmp_path / 'wt'), CALC, '--repo', str(repo)]) == 1
-    assert len(calls.read_text(encoding='utf-8').splitlines()) == 3
+def test_prepare_gates_the_tip_elsewhere_and_gives_the_reviewer_a_fresh_worktree(work, capsys):
+    """The gates run once in a worktree of their own, which goes; the reviewer worktree is at the same tip."""
+    assert work.prepare() == 0
     out = capsys.readouterr().out
-    assert out.count('PASSED') == 3
-    assert 'FAILED .agents/tools/sync.py --check: No such file or directory' in out
+    assert f'BASE {work.base}\nTIP {work.tip}\n' in out
+    assert 'PASSED ./run-gates.sh' in out
+    [(directory, pythonpath)] = work.gate_runs()
+    assert pythonpath == directory
+    assert Path(directory) != work.reviewer.resolve()
+    assert not Path(directory).exists()
+    assert work.worktrees() == [str(work.repo), str(work.reviewer.resolve())]
+    assert git(work.reviewer, 'rev-parse', 'HEAD').strip() == work.tip
+    assert (work.reviewer / 'notes.txt').read_text(encoding='utf-8') == 'two\n'
+    assert git(work.reviewer, 'status', '--porcelain') == ''
+
+
+def test_prepare_names_a_range_that_holds_both_candidate_commits(work, capsys):
+    """The default base is the merge base with main, so the range diff holds the first commit too."""
+    assert work.prepare() == 0
+    out = capsys.readouterr().out
+    base = out.split('BASE ')[1].split()[0]
+    tip = out.split('TIP ')[1].split()[0]
+    assert git(work.repo, 'diff', '--name-only', base, tip).split() == ['notes.txt', CALC]
+
+
+@pytest.mark.parametrize('change', ['edited', 'untracked', 'staged'])
+def test_prepare_refuses_an_uncommitted_change_before_any_gate(work, capsys, change):
+    """A forgotten commit or a forgotten new file stops the preparation, and no worktree is made."""
+    if change == 'edited':
+        (work.repo / CALC).write_text('changed\n', encoding='utf-8')
+    elif change == 'untracked':
+        (work.repo / 'tests/new_test.py').write_text('\n', encoding='utf-8')
+    else:
+        (work.repo / 'staged.txt').write_text('\n', encoding='utf-8')
+        git(work.repo, 'add', 'staged.txt')
+    assert work.prepare() == 2
+    assert 'are not committed; commit them, or declare a local-only path' in capsys.readouterr().err
+    assert work.gate_runs() == []
+    assert work.worktrees() == [str(work.repo)]
+
+
+def test_prepare_accepts_and_prints_a_change_in_a_declared_local_path(work, capsys):
+    """A declared path and the paths below it may differ; the preparation names each one, and the rest stays guarded."""
+    config = {'package': 'sample_app', 'worktree_gates': {'local_only': ['./.devcontainer', 'local.txt']}}
+    (work.repo / 'agent-workflow.json').write_text(json.dumps(config), encoding='utf-8')
+    (work.repo / '.devcontainer').mkdir()
+    (work.repo / '.devcontainer/compose.yaml').write_text('a\n', encoding='utf-8')
+    (work.repo / 'local.txt').write_text('a\n', encoding='utf-8')
+    git(work.repo, 'add', 'agent-workflow.json', '.devcontainer', 'local.txt')
+    git(work.repo, 'commit', '-q', '-m', 'local')
+    (work.repo / '.devcontainer/compose.yaml').write_text('wsl only\n', encoding='utf-8')
+    (work.repo / '.devcontainer/new.env').write_text('wsl only\n', encoding='utf-8')
+    (work.repo / 'local.txt').write_text('changed\n', encoding='utf-8')
+    assert work.prepare() == 0
+    out = capsys.readouterr().out
+    for name in ('.devcontainer/compose.yaml', '.devcontainer/new.env', 'local.txt'):
+        assert f'the local change in {name} stays out of the review' in out
+    assert (work.reviewer / '.devcontainer/compose.yaml').read_text(encoding='utf-8') == 'a\n'
+    (work.repo / 'local.txt.bak').write_text('a\n', encoding='utf-8')
+    work.reviewer = work.reviewer.with_name('second')
+    assert work.prepare() == 2
+    assert "['local.txt.bak'] are not committed" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(('content', 'message'), [
-    (None, 'is missing'),
-    ('{', 'is not valid JSON'),
-    ('[]', 'must name the package'),
-    ('{"package": "sample-app"}', 'must name the package'),
-], ids=['missing', 'not-json', 'not-an-object', 'not-an-identifier'])
-def test_worktree_gates_refuse_a_configuration_that_names_no_package_before_freezing(
-    tmp_path, repo, capsys, content, message,
-):
-    """The package comes only from agent-workflow.json; without a valid one, no worktree is made."""
-    config = repo / 'agent-workflow.json'
-    if content is None:
-        config.unlink()
-    else:
-        config.write_text(content, encoding='utf-8')
-    worktree = tmp_path / 'wt'
-    assert worktree_gates.main([str(worktree), CALC, '--repo', str(repo)]) == 2
+    ('{', 'agent-workflow.json: '),
+    ('[]', 'the file or worktree_gates is not an object'),
+    ('{"worktree_gates": []}', 'the file or worktree_gates is not an object'),
+    ('{"worktree_gates": {"local": []}}', 'unknown key worktree_gates.local'),
+    ('{"worktree_gates": {"local_only": "a"}}', 'worktree_gates.local_only must be a list of paths'),
+    ('{"worktree_gates": {"local_only": [1]}}', 'worktree_gates.local_only must be a list of paths'),
+    ('{"worktree_gates": {"local_only": ["../a"]}}', 'is not a relative path inside the repository'),
+], ids=['invalid', 'not-an-object', 'table-not-an-object', 'unknown-key', 'not-a-list', 'not-text', 'climbing'])
+def test_prepare_refuses_an_unusable_configuration(work, capsys, content, message):
+    """The local paths come from the configuration, so a configuration that cannot name them stops the preparation."""
+    (work.repo / 'agent-workflow.json').write_text(content, encoding='utf-8')
+    git(work.repo, 'commit', '-q', '-am', 'config')
+    assert work.prepare() == 2
     assert message in capsys.readouterr().err
-    assert not worktree.exists()
-    assert git(repo, 'worktree', 'list', '--porcelain').count('worktree ') == 1
+    assert work.gate_runs() == []
 
 
-@pytest.mark.parametrize('kind', ['climbing', 'absolute', 'root'])
-def test_worktree_gates_refuse_paths_outside_the_repository(tmp_path, repo, monkeypatch, capsys, kind):
-    """A candidate path must name a file inside the repository, and an owned file outside is left alone."""
-    gate_stubs(repo, monkeypatch, tmp_path)
-    sentinel = tmp_path / 'outside'
-    sentinel.write_text('keep', encoding='utf-8')
-    # '../outside' is relative to the worktree, tmp_path/wt; '.' names the whole tree, not a file in it.
-    name = {'climbing': '../outside', 'absolute': str(sentinel), 'root': '.'}[kind]
-    assert worktree_gates.main([str(tmp_path / 'wt'), name, '--repo', str(repo)]) == 2
-    assert 'not a relative path' in capsys.readouterr().err
-    assert sentinel.read_text(encoding='utf-8') == 'keep'
-    assert not (tmp_path / 'wt').exists()
+def test_prepare_needs_no_configuration(work):
+    """A project without agent-workflow.json declares no local path."""
+    git(work.repo, 'rm', '-q', 'agent-workflow.json')
+    git(work.repo, 'commit', '-q', '-m', 'no config')
+    assert work.prepare() == 0
 
 
-def test_worktree_gates_refuse_a_path_below_a_symlink_in_the_repository(tmp_path, repo, monkeypatch, capsys):
-    """A symlinked parent must not redirect a removal outside the tree; the sentinel survives."""
-    gate_stubs(repo, monkeypatch, tmp_path)
-    outside = tmp_path / 'outside'
-    outside.mkdir()
-    (outside / 'data').write_text('keep', encoding='utf-8')
-    (repo / 'link').symlink_to(outside)
-    assert worktree_gates.main([str(tmp_path / 'wt'), 'link/data', '--repo', str(repo)]) == 2
-    assert 'below a symlink' in capsys.readouterr().err
-    assert (outside / 'data').read_text(encoding='utf-8') == 'keep'
-    assert not (tmp_path / 'wt').exists()
+def test_an_ignored_file_in_the_source_checkout_never_reaches_the_gates(work):
+    """An ignored conftest.py that would fail the suite stays in the source checkout."""
+    (work.repo / 'tests/conftest.py').write_text('raise SystemExit(1)\n', encoding='utf-8')
+    assert work.prepare() == 0
+    assert len(work.gate_runs()) == 1
 
 
-def test_worktree_gates_refuse_a_path_below_a_symlink_in_the_worktree(tmp_path, repo, monkeypatch, capsys):
-    """A committed symlink, replaced by a directory in the repository, is caught in the new worktree."""
-    gate_stubs(repo, monkeypatch, tmp_path)
-    outside = tmp_path / 'outside'
-    outside.mkdir()
-    (outside / 'data').write_text('keep', encoding='utf-8')
-    (repo / 'link').symlink_to(outside)
-    git(repo, 'add', 'link')
-    git(repo, 'commit', '-q', '-m', 'link')
-    (repo / 'link').unlink()
-    (repo / 'link').mkdir()
-    (repo / 'link/data').write_text('new', encoding='utf-8')
-    assert worktree_gates.main([str(tmp_path / 'wt'), 'link/data', '--repo', str(repo)]) == 2
-    assert 'below a symlink' in capsys.readouterr().err
-    assert (outside / 'data').read_text(encoding='utf-8') == 'keep'
-    assert not (tmp_path / 'wt').exists()
+def test_an_ignored_file_that_a_gate_leaves_never_reaches_the_reviewer(work_factory):
+    """A passing gate may leave ignored outputs; the reviewer worktree is a different checkout without them."""
+    work = work_factory('mkdir -p cache && touch cache/output tests/conftest.py')
+    assert work.prepare() == 0
+    [(directory, _)] = work.gate_runs()
+    assert Path(directory) != work.reviewer.resolve()
+    assert not (work.reviewer / 'tests/conftest.py').exists()
+    assert not (work.reviewer / 'cache').exists()
 
 
-def test_worktree_gates_refuse_a_named_file_that_git_ignores(tmp_path, repo, monkeypatch, capsys):
-    """An ignored file is in no reviewed tree, so its freeze is refused before a removal could delete its only copy."""
-    calls = gate_stubs(repo, monkeypatch, tmp_path)
-    assert worktree_gates.main([str(tmp_path / 'wt'), CALC, '.env', '--repo', str(repo)]) == 2
-    assert "['.env'] are ignored by git" in capsys.readouterr().err
-    assert not calls.exists()
-    assert not (tmp_path / 'wt').exists()
-    assert (repo / '.env').read_text(encoding='utf-8') == 'SECRET=1\n'
+def test_the_gates_measure_the_package_of_the_gate_worktree(work_factory, tmp_path, monkeypatch):
+    """PYTHONPATH names the gate worktree, so a package elsewhere, such as an editable install's, is not imported."""
+    found = tmp_path / 'found'
+    work = work_factory(
+        f'python3 -c "import sample_app, os; print(os.path.dirname(sample_app.__file__))" > {shlex.quote(str(found))}',
+    )
+    other = tmp_path / 'other'
+    (other / 'sample_app').mkdir(parents=True)
+    (other / 'sample_app/__init__.py').touch()
+    monkeypatch.setenv('PYTHONPATH', str(other))
+    assert work.prepare() == 0
+    [(directory, _)] = work.gate_runs()
+    assert found.read_text(encoding='utf-8').strip() == str(Path(directory) / 'sample_app')
 
 
-@pytest.mark.parametrize(('source', 'target'), [
-    ('named', 'absolute'), ('committed', 'absolute'), ('named', 'relative'), ('named', 'bridge back inside'),
-    ('named', 'out and back'),
-])
-def test_worktree_gates_refuse_a_symlink_out_of_the_worktree(tmp_path, repo, monkeypatch, capsys, source, target):
-    """No gate runs a test through a link whose resolution passes anything that can change after the freeze."""
-    calls = gate_stubs(repo, monkeypatch, tmp_path)
-    outside = tmp_path / 'outside.py'
-    outside.write_text('def test_outside():\n    pass\n', encoding='utf-8')
-    # A link outside the tree that leads back into it; it could be repointed after the freeze.
-    (tmp_path / 'bridge.py').symlink_to(tmp_path / 'wt/tests/test_calc.py')
-    link = repo / 'tests/test_outside.py'
-    # From tmp_path/wt/tests, as from tmp_path/repo/tests, ../../ leads out of the tree.
-    link.symlink_to({
-        'absolute': str(outside), 'relative': '../../outside.py', 'bridge back inside': '../../bridge.py',
-        'out and back': '../../wt/tests/test_calc.py',
-    }[target])
-    names = [CALC]
-    if source == 'committed':
-        git(repo, 'add', 'tests/test_outside.py')
-        git(repo, 'commit', '-q', '-m', 'link')
-    else:
-        names.append('tests/test_outside.py')
-    assert worktree_gates.main([str(tmp_path / 'wt'), *names, '--repo', str(repo)]) == 2
-    assert "['tests/test_outside.py'] are symlinks whose resolution leaves the worktree" in capsys.readouterr().err
-    assert not calls.exists()
-    assert not (tmp_path / 'wt').exists()
+@pytest.mark.parametrize('target', ['../outside/calc.py', '/etc/hostname', 'hop'])
+def test_a_symlink_that_leaves_the_tree_stops_the_preparation_before_any_gate(work, capsys, target):
+    """A link out of the tree, absolute or relative, and a chain through a link outside it, stop the gates."""
+    if target == 'hop':
+        # The gate worktree is the directory gates in its own temporary directory. This link leaves it and comes
+        # back in by that name, so it reads the right file there, but a check of only its end would accept it.
+        target = '../gates/notes.txt'
+    (work.repo / 'link').symlink_to(target)
+    git(work.repo, 'add', 'link')
+    git(work.repo, 'commit', '-q', '-m', 'link')
+    assert work.prepare() == 2
+    assert "['link'] are symlinks whose resolution leaves the worktree" in capsys.readouterr().err
+    assert work.gate_runs() == []
+    assert work.worktrees() == [str(work.repo)]
 
 
-@pytest.mark.parametrize('kind', [
-    'tracked file matching an ignore pattern', 'symlink inside the tree', 'symlink chain inside the tree',
-    'path absent from the tree and HEAD',
-])
-def test_worktree_gates_accept_content_that_the_review_can_see(tmp_path, repo, monkeypatch, kind):
-    """A tracked file matching a pattern, links inside the tree and a deletion of nothing are all reviewable."""
-    gate_stubs(repo, monkeypatch, tmp_path)
-    if kind == 'symlink inside the tree':
-        name = 'alias.py'
-        (repo / name).symlink_to(CALC)
-    elif kind == 'symlink chain inside the tree':
-        # tests/alias.py -> ../alias.py -> ./sample_app/../sample_app/calc.py, never leaving the tree.
-        name = 'tests/alias.py'
-        (repo / 'alias.py').symlink_to('./sample_app/../sample_app/calc.py')
-        git(repo, 'add', 'alias.py')
-        git(repo, 'commit', '-q', '-m', 'alias')
-        (repo / name).symlink_to('../alias.py')
-    elif kind == 'path absent from the tree and HEAD':
-        name = 'never-existed.txt'
-    else:
-        name = 'config/.env'
-        (repo / 'config').mkdir()
-        (repo / name).write_text('A=1\n', encoding='utf-8')
-        git(repo, 'add', '-f', name)
-        git(repo, 'commit', '-q', '-m', 'tracked despite the pattern')
-        (repo / name).write_text('A=2\n', encoding='utf-8')
-    worktree = tmp_path / 'wt'
-    assert worktree_gates.main([str(worktree), name, '--repo', str(repo)]) == 0
-    assert worktree_gates.main([str(worktree), '--compare', '--repo', str(repo)]) == 0
+@pytest.mark.parametrize('target', [CALC, 'sample_app/../notes.txt', 'tests/../sample_app'])
+def test_a_symlink_that_stays_inside_the_tree_is_accepted(work, target):
+    """A relative link whose every step stays inside the tree is ordinary content."""
+    (work.repo / 'link').symlink_to(target)
+    git(work.repo, 'add', 'link')
+    git(work.repo, 'commit', '-q', '-m', 'link')
+    assert work.prepare() == 0
 
 
-@pytest.mark.parametrize('mode', ['--compare', '--remove'])
-def test_worktree_gates_refuse_an_unnamed_path_that_only_gits_view_changed(tmp_path, repo, monkeypatch, capsys, mode):
-    """A named .gitattributes can make git see an unnamed file as changed though its bytes are not.
-
-    The reviewed tree would then hold content that no reviewed file shows, so both modes refuse.
-    """
-    gate_stubs(repo, monkeypatch, tmp_path)
-    (repo / 'data.txt').write_bytes(b'one\r\ntwo\r\n')
-    git(repo, 'add', 'data.txt')
-    git(repo, 'commit', '-q', '-m', 'CRLF data')
-    (repo / '.gitattributes').write_text('data.txt text eol=lf\n', encoding='utf-8')
-    worktree = (tmp_path / 'wt').resolve()
-    assert worktree_gates.main([str(worktree), '.gitattributes', '--repo', str(repo)]) == 0
-    assert worktree_gates.main([str(worktree), mode, '--repo', str(repo)]) == 2
-    assert "changed after the freeze in ['data.txt']" in capsys.readouterr().err
-    assert worktree.exists()
+def test_a_chain_of_more_than_forty_links_is_refused(tmp_path):
+    """The walk stops where the kernel would, so a loop of links cannot run forever."""
+    (tmp_path / 'a').symlink_to('b')
+    (tmp_path / 'b').symlink_to('a')
+    assert not worktree_gates._stays_inside(tmp_path, 'a')
+    assert not worktree_gates._stays_inside(tmp_path, '..')
 
 
-def test_worktree_gates_remove_a_worktree_whose_freeze_failed(tmp_path, repo, monkeypatch, capsys):
-    """A copy that fails after another file was copied leaves no half-made worktree, on disk or registered."""
-    calls = gate_stubs(repo, monkeypatch, tmp_path)
-    (repo / 'new-file.txt').write_text('copied before the error', encoding='utf-8')
-    (repo / 'a-directory').mkdir()
-    worktree = tmp_path / 'wt'
-    assert worktree_gates.main([str(worktree), 'new-file.txt', 'a-directory', '--repo', str(repo)]) == 2
-    assert 'Is a directory' in capsys.readouterr().err
-    assert not calls.exists()
-    assert not worktree.exists()
-    assert str(worktree) not in git(repo, 'worktree', 'list')
+def test_a_gitlink_stops_the_preparation_before_any_gate(work, capsys):
+    """A submodule's content is in no reviewed tree, so the preparation refuses it."""
+    git(work.repo, 'update-index', '--add', '--cacheinfo', f'160000,{work.base},vendor/lib')
+    # An unpopulated submodule is an empty directory, which git status reports as clean.
+    (work.repo / 'vendor/lib').mkdir(parents=True)
+    git(work.repo, 'commit', '-q', '-m', 'gitlink')
+    assert work.prepare() == 2
+    assert "['vendor/lib'] are gitlinks" in capsys.readouterr().err
+    assert work.gate_runs() == []
 
 
-def test_worktree_gates_remove_a_worktree_whose_freeze_record_cannot_be_written(tmp_path, repo, monkeypatch, capsys):
-    """A worktree without a usable freeze record is removed, not left registered."""
-    calls = gate_stubs(repo, monkeypatch, tmp_path)
-    write_text = Path.write_text
-
-    def full_disk(path, *args, **kwargs):
-        """Fail only the write of the freeze record."""
-        if path.name == worktree_gates.MANIFEST:
-            raise OSError(errno.ENOSPC, 'no space for the freeze record')
-        return write_text(path, *args, **kwargs)
-
-    monkeypatch.setattr(Path, 'write_text', full_disk)
-    worktree = tmp_path / 'wt'
-    assert worktree_gates.main([str(worktree), CALC, '--repo', str(repo)]) == 2
-    assert 'no space for the freeze record' in capsys.readouterr().err
-    assert not calls.exists()
-    assert not worktree.exists()
-    assert str(worktree) not in git(repo, 'worktree', 'list')
+@pytest.mark.parametrize('gates', [
+    'echo changed > notes.txt',
+    'chmod +x notes.txt',
+    'rm notes.txt',
+    'touch new.txt',
+    'git -c core.hooksPath=/dev/null checkout -q --detach HEAD~1',
+    # A new commit with the same tree moves HEAD and changes no file.
+    'git -c core.hooksPath=/dev/null -c user.name=gate -c user.email=gate@example.com commit -q --allow-empty -m gate',
+], ids=['rewritten', 'mode', 'deleted', 'new-file', 'moved-head', 'new-commit'])
+def test_a_gate_that_passes_after_changing_its_worktree_fails_the_preparation(work_factory, capsys, gates):
+    """A change to a path that git does not ignore, or to HEAD, makes the gated tree another tree."""
+    work = work_factory(f'{gates}\nexit 0')
+    assert work.prepare() == 1
+    assert 'in the gate worktree' in capsys.readouterr().err
+    assert work.worktrees() == [str(work.repo)]
 
 
-def test_worktree_gates_freeze_without_running_the_repositorys_hooks(tmp_path, repo, monkeypatch):
-    """A freeze is a copy: a post-checkout hook neither runs nor can fail it."""
-    gate_stubs(repo, monkeypatch, tmp_path)
-    marker = tmp_path / 'hook-ran'
-    hook = repo / '.git/hooks/post-checkout'
-    hook.write_text(f'#!/bin/sh\ntouch {shlex.quote(str(marker))}\nexit 1\n', encoding='utf-8')
+def test_a_failing_gate_fails_the_preparation_and_leaves_no_worktree(work_factory, capsys):
+    """The gate worktree goes on every path, and no reviewer worktree is made."""
+    work = work_factory('exit 3')
+    assert work.prepare() == 1
+    assert 'FAILED ./run-gates.sh' in capsys.readouterr().out
+    assert work.worktrees() == [str(work.repo)]
+    assert not work.reviewer.exists()
+
+
+def test_a_project_without_run_gates_fails_the_preparation(work, capsys):
+    """A script that cannot start fails like a failing gate."""
+    git(work.repo, 'rm', '-q', 'run-gates.sh')
+    git(work.repo, 'commit', '-q', '-m', 'no gates')
+    assert work.prepare() == 1
+    assert 'FAILED ./run-gates.sh: No such file or directory' in capsys.readouterr().out
+
+
+def test_neither_worktree_runs_a_hook_of_the_repository(work):
+    """A post-checkout hook in the repository never runs, in the gate worktree or the reviewer worktree."""
+    hook = work.repo / '.git/hooks/post-checkout'
+    marker = work.repo.parent / 'hook-ran'
+    hook.write_text(f'#!/bin/bash\ntouch {shlex.quote(str(marker))}\n', encoding='utf-8')
     hook.chmod(0o755)
-    assert worktree_gates.main([str(tmp_path / 'wt'), CALC, '--repo', str(repo)]) == 0
+    assert work.prepare() == 0
     assert not marker.exists()
 
 
-@pytest.mark.parametrize('inner', ['.env', 'notes.txt'], ids=['ignored', 'not-ignored'])
-@pytest.mark.parametrize('mode', ['--compare', '--remove'])
-def test_worktree_gates_stage_nothing_from_a_named_file_replaced_by_a_directory(
-    tmp_path, repo, monkeypatch, capsys, mode, inner,
-):
-    """The check refuses before staging, so no file in the directory, ignored or not, reaches the object store."""
-    gate_stubs(repo, monkeypatch, tmp_path)
-    name = 'reviewed.txt'
-    (repo / name).write_text('reviewed', encoding='utf-8')
-    worktree = tmp_path / 'wt'
-    assert worktree_gates.main([str(worktree), name, '--repo', str(repo)]) == 0
-    (worktree / name).unlink()
-    (worktree / name).mkdir()
-    (worktree / name / inner).write_text('SECRET=only-in-the-worktree\n', encoding='utf-8')
-    blob = git(worktree, 'hash-object', '--no-filters', f'{name}/{inner}').strip()
-    with pytest.raises(subprocess.CalledProcessError):
-        git(repo, 'cat-file', '-e', blob)
-    assert worktree_gates.main([str(worktree), mode, '--repo', str(repo)]) == 2
-    assert f"changed after the freeze in ['{name}'" in capsys.readouterr().err
-    with pytest.raises(subprocess.CalledProcessError):
-        git(repo, 'cat-file', '-e', blob)
-    assert (worktree / name / inner).exists()
+def test_a_reviewer_worktree_that_differs_from_the_gated_one_is_refused(work, capsys):
+    """A smudge filter that writes other bytes in each checkout makes the two worktrees differ at one commit."""
+    counter = work.repo.parent / 'counter'
+    git(work.repo, 'config', 'filter.stamp.smudge', f'cat; echo $$ >> {shlex.quote(str(counter))}; cat {counter}')
+    git(work.repo, 'config', 'filter.stamp.clean', 'cat')
+    (work.repo / '.gitattributes').write_text('notes.txt filter=stamp\n', encoding='utf-8')
+    git(work.repo, 'add', '.gitattributes')
+    git(work.repo, 'commit', '-q', '-m', 'filter')
+    assert work.prepare() == 1
+    assert 'the reviewer worktree differs from the gated worktree' in capsys.readouterr().err
+    assert work.worktrees() == [str(work.repo)]
 
 
-def test_worktree_gates_force_add_no_named_directory_to_the_reviewed_tree(tmp_path, repo, monkeypatch):
-    """Even called directly, as after a change between the check and the staging, a named directory is not forced."""
-    gate_stubs(repo, monkeypatch, tmp_path)
-    worktree = tmp_path / 'wt'
-    assert worktree_gates.main([str(worktree), CALC, '--repo', str(repo)]) == 0
-    (worktree / 'named').mkdir()
-    (worktree / 'named/.env').write_text('SECRET=only-in-the-worktree\n', encoding='utf-8')
-    blob = git(worktree, 'hash-object', '--no-filters', 'named/.env').strip()
-    worktree_gates.reviewed_content(worktree, [CALC, 'named'])
-    with pytest.raises(subprocess.CalledProcessError):
-        git(repo, 'cat-file', '-e', blob)
+def test_a_reviewer_worktree_whose_record_cannot_be_written_is_removed(work, monkeypatch, capsys):
+    """A preparation that fails after git made the reviewer worktree leaves nothing registered."""
+    real = Path.write_text
+
+    def full_disk(path, *args, **kwargs):
+        """Fail only the record's write."""
+        if path.name == worktree_gates.RECORD:
+            raise OSError(28, 'No space left on device')
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'write_text', full_disk)
+    assert work.prepare() == 2
+    assert 'No space left on device' in capsys.readouterr().err
+    assert work.worktrees() == [str(work.repo)]
 
 
-def test_worktree_gates_report_a_worktree_that_cannot_be_made(tmp_path, repo, capsys):
-    """An existing, non-empty destination is a clean error, and its contents are kept."""
-    (tmp_path / 'wt').mkdir()
-    (tmp_path / 'wt/keep').touch()
-    assert worktree_gates.main([str(tmp_path / 'wt'), CALC, '--repo', str(repo)]) == 2
-    assert 'worktree_gates:' in capsys.readouterr().err
-    assert (tmp_path / 'wt/keep').exists()
+def test_a_worktree_that_git_cannot_fill_is_removed(work, monkeypatch, capsys):
+    """A failed read-tree after git registered the worktree leaves nothing registered."""
+    real = worktree_gates._git
+
+    def failing(root, *arguments):
+        """Fail only the read-tree that fills a new worktree."""
+        if 'read-tree' in arguments:
+            raise subprocess.CalledProcessError(128, ['git', 'read-tree'])
+        return real(root, *arguments)
+
+    monkeypatch.setattr(worktree_gates, '_git', failing)
+    assert work.prepare() == 2
+    assert 'read-tree' in capsys.readouterr().err
+    assert work.worktrees() == [str(work.repo)]
 
 
-NEW = 'tests/new.txt'
+@pytest.mark.parametrize(('arguments', 'message'), [
+    (['--base', 'HEAD'], 'is empty; commit the candidate on a work branch'),
+    (['--base', 'nothing'], 'nothing names no commit'),
+    (['--base=--all'], "'--all' is not a revision"),
+], ids=['empty', 'unknown', 'option'])
+def test_prepare_refuses_an_unusable_base(work, capsys, arguments, message):
+    """An empty range, or a base that names no commit, stops the preparation before any gate."""
+    assert work.prepare(*arguments) == 2
+    assert message in capsys.readouterr().err
+    assert work.gate_runs() == []
 
 
-def frozen(tmp_path, repo, monkeypatch):
-    """Freeze a candidate that changes a file, adds one and deletes one; return its worktree."""
-    gate_stubs(repo, monkeypatch, tmp_path)
-    (repo / CALC).write_text('def add(a, b):\n    return b + a\n', encoding='utf-8')
-    (repo / NEW).write_text('new', encoding='utf-8')
-    (repo / '.gitignore').unlink()
-    worktree = (tmp_path / 'wt').resolve()
-    assert worktree_gates.main([str(worktree), CALC, NEW, '.gitignore', '--repo', str(repo)]) == 0
-    return worktree
+def test_prepare_refuses_a_base_that_is_not_an_ancestor_of_the_tip(work, capsys):
+    """A base on another branch would narrow or widen the review, so it is refused."""
+    git(work.repo, 'switch', '-q', 'main')
+    git(work.repo, 'commit', '-q', '--allow-empty', '-m', 'elsewhere')
+    elsewhere = git(work.repo, 'rev-parse', 'HEAD').strip()
+    git(work.repo, 'switch', '-q', 'work')
+    assert work.prepare('--base', elsewhere) == 2
+    assert f'the base {elsewhere} is not an ancestor of the tip' in capsys.readouterr().err
 
 
-def commit_candidate(repo):
-    """Commit the candidate that ``frozen`` made, as the reviewed content."""
-    git(repo, 'add', CALC, NEW)
-    git(repo, 'rm', '-q', '--cached', '.gitignore')
-    git(repo, 'commit', '-q', '-m', 'candidate')
+def test_prepare_refuses_an_empty_range_on_main(work, capsys):
+    """A checkout of main itself has no candidate commits."""
+    git(work.repo, 'switch', '-q', 'main')
+    assert work.prepare() == 2
+    assert 'is empty' in capsys.readouterr().err
 
 
-def test_worktree_gates_compare_accepts_unchanged_working_files(tmp_path, repo, monkeypatch, capsys):
-    """Working files that still match the reviewed ones compare equal, and unrelated changes do not count."""
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    (repo / 'tests/test_calc.py').write_text('unrelated work\n', encoding='utf-8')
-    assert worktree_gates.main([str(worktree), '--compare', '--repo', str(repo)]) == 0
-    assert 'differ' not in capsys.readouterr().err
+def test_prepare_takes_the_base_of_a_stacked_branch(work, capsys):
+    """--base names the tip of the branch below, so the review covers only the stacked commit."""
+    git(work.repo, 'commit', '-q', '--allow-empty', '-m', 'stacked')
+    below = git(work.repo, 'rev-parse', 'HEAD~1').strip()
+    assert work.prepare('--base', 'HEAD~1') == 0
+    assert f'BASE {below}\n' in capsys.readouterr().out
 
 
-@pytest.mark.parametrize('change', ['content', 'mode', 'deleted', 'restored', 'link'])
-def test_worktree_gates_compare_reports_a_working_file_that_changed_after_the_freeze(
-    tmp_path, repo, monkeypatch, capsys, change,
-):
-    """A reviewed file whose content, mode, kind or existence changed is named, and nothing is removed."""
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    name = CALC
-    if change == 'content':
-        (repo / CALC).write_text('def add(a, b):\n    return 0\n', encoding='utf-8')
+def test_prepare_takes_the_branch_main_not_a_tag_of_that_name(work, capsys):
+    """A tag called main on the first candidate commit would narrow the range; the base is the branch's merge base."""
+    git(work.repo, 'tag', 'main', 'work~1')
+    assert work.prepare() == 0
+    assert f'BASE {work.base}\n' in capsys.readouterr().out
+
+
+def test_a_sparse_checkout_leaves_no_tracked_path_out_of_the_review(work):
+    """A sparse pattern of the repository does not reach either worktree, so the reviewer sees every tracked path."""
+    git(work.repo, 'config', 'core.sparseCheckout', 'true')
+    git(work.repo, 'config', 'core.sparseCheckoutCone', 'false')
+    (work.repo / '.git/info').mkdir(exist_ok=True)
+    (work.repo / '.git/info/sparse-checkout').write_text('/run-gates.sh\n/.gitignore\n', encoding='utf-8')
+    git(work.repo, 'read-tree', '-mu', 'HEAD')
+    assert not (work.repo / CALC).exists()
+    assert work.prepare() == 0
+    assert (work.reviewer / CALC).read_text(encoding='utf-8') == 'def add(a, b):\n    return b + a\n'
+
+
+def test_a_checkout_that_lacks_a_tracked_path_stops_the_preparation(work, monkeypatch, capsys):
+    """If git leaves a tracked path out of the gate worktree anyway, no gate runs on the incomplete tree."""
+    real = worktree_gates._add_worktree
+
+    def incomplete(repo, worktree, tip):
+        """Fill the worktree, then lose a tracked file, as a checkout that git left partial would."""
+        real(repo, worktree, tip)
+        (worktree / 'notes.txt').unlink()
+
+    monkeypatch.setattr(worktree_gates, '_add_worktree', incomplete)
+    assert work.prepare() == 2
+    assert "the checkout of the tip lacks ['notes.txt']" in capsys.readouterr().err
+    assert work.gate_runs() == []
+    assert work.worktrees() == [str(work.repo)]
+
+
+def normalize_line_endings(work, name):
+    """Commit a text file under an attribute that maps CRLF to LF, so git sees a CRLF copy as unchanged."""
+    (work.repo / name).write_bytes(b'text\n')
+    (work.repo / '.gitattributes').write_text('*.txt text eol=lf\n', encoding='utf-8')
+    git(work.repo, 'add', '.gitattributes', name)
+    git(work.repo, 'commit', '-q', '-m', 'normalize')
+
+
+@pytest.mark.parametrize('name', ['plain.txt', 'carriage\r.txt'])
+def test_verify_sees_a_change_that_git_normalizes_away(work, capsys, name):
+    """The fingerprint reads the bytes on disk, which git's own view maps to the unchanged blob."""
+    normalize_line_endings(work, name)
+    assert work.prepare() == 0
+    (work.reviewer / name).write_bytes(b'text\r\n')
+    assert git(work.reviewer, 'hash-object', f'--path={name}', name) == git(work.reviewer, 'rev-parse', f'HEAD:{name}')
+    capsys.readouterr()
+    assert work.run('verify', str(work.reviewer)) == 1
+    assert 'the reviewer worktree changed after the preparation' in capsys.readouterr().err
+
+
+def test_a_gate_change_that_git_normalizes_away_fails_the_preparation(work_factory, capsys):
+    """A gate that rewrites line endings leaves git's view unchanged, but not the bytes that the reviewer would read."""
+    work = work_factory("printf 'text\\r\\n' > plain.txt\nexit 0")
+    normalize_line_endings(work, 'plain.txt')
+    assert work.prepare() == 1
+    assert 'the gates changed' in capsys.readouterr().err
+
+
+def test_prepare_needs_a_merge_base_with_main(work, capsys):
+    """A repository without main has no default base."""
+    git(work.repo, 'branch', '-q', '-m', 'main', 'trunk')
+    assert work.prepare() == 2
+    assert 'no merge base with main; name the base with --base' in capsys.readouterr().err
+
+
+def test_prepare_refuses_a_reviewer_worktree_inside_the_repository(work, capsys):
+    """A worktree inside the source checkout would be an untracked path of it."""
+    work.reviewer = work.repo / 'review'
+    assert work.prepare() == 2
+    assert 'lies inside the repository' in capsys.readouterr().err
+
+
+def test_verify_prints_the_range_of_an_untouched_reviewer_worktree(work, capsys):
+    """Both reviewer paths read the base and the tip from the record of the reviewer worktree."""
+    assert work.prepare() == 0
+    capsys.readouterr()
+    assert work.run('verify', str(work.reviewer)) == 0
+    assert capsys.readouterr().out == f'BASE {work.base}\nTIP {work.tip}\n'
+
+
+@pytest.mark.parametrize('change', ['edited', 'mode', 'deleted', 'directory', 'untracked', 'moved-head', 'commit'])
+def test_verify_refuses_a_reviewer_worktree_that_changed(work, capsys, change):
+    """A change to the reviewed commit or its bytes in the reviewer worktree stops the reviewer from starting."""
+    assert work.prepare() == 0
+    reviewer = work.reviewer
+    if change == 'edited':
+        (reviewer / 'notes.txt').write_text('edited\n', encoding='utf-8')
     elif change == 'mode':
-        (repo / CALC).chmod(0o755)
+        (reviewer / 'notes.txt').chmod(0o755)
     elif change == 'deleted':
-        (repo / CALC).unlink()
-    elif change == 'restored':
-        name = '.gitignore'
-        (repo / name).write_text('.env\n', encoding='utf-8')
+        (reviewer / 'notes.txt').unlink()
+    elif change == 'directory':
+        (reviewer / 'notes.txt').unlink()
+        (reviewer / 'notes.txt').mkdir()
+        (reviewer / 'notes.txt/inner').touch()
+    elif change == 'untracked':
+        (reviewer / 'new.txt').touch()
+    elif change == 'moved-head':
+        git(reviewer, '-c', 'core.hooksPath=/dev/null', 'checkout', '-q', '--detach', 'HEAD~1')
     else:
-        name = NEW
-        (repo / name).unlink()
-        (repo / name).symlink_to('test_calc.py')
-    assert worktree_gates.main([str(worktree), '--compare', '--repo', str(repo)]) == 1
-    error = capsys.readouterr().err
-    assert "the repository's working files differ" in error
-    assert f"['{name}']" in error
-    assert (worktree / NEW).exists()
+        git(reviewer, 'commit', '-q', '--allow-empty', '-m', 'later')
+    capsys.readouterr()
+    assert work.run('verify', str(reviewer)) == 1
+    assert 'worktree_gates: the reviewer worktree' in capsys.readouterr().err
 
 
-
-def test_worktree_gates_compare_reports_a_named_file_that_matched_head_at_the_freeze(
-    tmp_path, repo, monkeypatch, capsys,
-):
-    """A named file without changes is still reviewed content, so a later edit to it is reported."""
-    gate_stubs(repo, monkeypatch, tmp_path)
-    worktree = (tmp_path / 'wt').resolve()
-    assert worktree_gates.main([str(worktree), TESTS[0], '--repo', str(repo)]) == 0
-    (repo / TESTS[0]).write_text('edited after the review\n', encoding='utf-8')
-    assert worktree_gates.main([str(worktree), '--compare', '--repo', str(repo)]) == 1
-    assert f"['{TESTS[0]}']" in capsys.readouterr().err
-
-def test_worktree_gates_compare_refuses_a_reviewed_path_below_a_symlink(tmp_path, repo, monkeypatch, capsys):
-    """A parent that became a symlink must not lead the comparison to read outside the repository."""
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    (repo / 'tests').rename(repo / 'moved')
-    (repo / 'tests').symlink_to(tmp_path)
-    assert worktree_gates.main([str(worktree), '--compare', '--repo', str(repo)]) == 2
-    assert 'below a symlink' in capsys.readouterr().err
+@pytest.mark.parametrize('target', ['/etc', 'hop'])
+def test_verify_refuses_a_symlink_that_leaves_the_reviewer_worktree(work, tmp_path, capsys, target):
+    """Containment is checked again, so a link made after the preparation stops the reviewer."""
+    assert work.prepare() == 0
+    if target == 'hop':
+        # The chain leaves the worktree through an outer link and comes back: the outer link can change.
+        (tmp_path / 'outside').mkdir()
+        (tmp_path / 'outside/back').symlink_to(work.reviewer)
+        target = '../outside/back/notes.txt'
+        assert (work.reviewer / 'out').parent.joinpath(target).resolve() == (work.reviewer / 'notes.txt').resolve()
+    (work.reviewer / 'out').symlink_to(target)
+    assert work.run('verify', str(work.reviewer)) == 2
+    assert "['out'] are symlinks whose resolution leaves the worktree" in capsys.readouterr().err
 
 
-def test_worktree_gates_remove_the_worktree_once_the_commit_holds_the_reviewed_content(tmp_path, repo, monkeypatch):
-    """After the commit, which may hold other files too, the worktree and its registration are gone."""
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    commit_candidate(repo)
-    (repo / 'other.txt').write_text('a completion record', encoding='utf-8')
-    git(repo, 'add', 'other.txt')
-    git(repo, 'commit', '-q', '-m', 'more')
-    assert worktree_gates.main([str(worktree), '--remove', '--repo', str(repo)]) == 0
-    assert not worktree.exists()
-    assert str(worktree) not in git(repo, 'worktree', 'list')
+@pytest.mark.parametrize('place', ['top', 'nested'])
+def test_verify_refuses_a_special_file_that_git_cannot_see(work, capsys, place):
+    """A FIFO is in no listing, so no fingerprint covers it, and the check refuses it."""
+    assert work.prepare() == 0
+    name = 'pipe' if place == 'top' else 'tests/deeper/pipe'
+    (work.reviewer / name).parent.mkdir(parents=True, exist_ok=True)
+    os.mkfifo(work.reviewer / name)
+    assert work.run('verify', str(work.reviewer)) == 2
+    assert f"['{name}'] are special files" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize('state', [
-    'uncommitted', 'changed', 'deletion uncommitted', 'new file uncommitted', 'new file ignored after the freeze',
-])
-def test_worktree_gates_keep_a_worktree_whose_reviewed_content_is_not_committed(
-    tmp_path, repo, monkeypatch, capsys, state,
-):
-    """The forced removal would destroy the only copy of reviewed content, so it is refused and named."""
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    name = CALC
-    if state == 'changed':
-        (repo / CALC).write_text('def add(a, b):\n    return a + b + 0\n', encoding='utf-8')
-        commit_candidate(repo)
-    elif state == 'deletion uncommitted':
-        name = '.gitignore'
-        git(repo, 'add', CALC, NEW)
-        git(repo, 'commit', '-q', '-m', 'partial')
-    elif state in ('new file uncommitted', 'new file ignored after the freeze'):
-        name = NEW
-        if state == 'new file ignored after the freeze':
-            # The exclude file is shared with the worktree, and the frozen copy becomes the only one.
-            with (repo / '.git/info/exclude').open('a', encoding='utf-8') as handle:
-                handle.write(f'\n{NEW}\n')
-            (repo / NEW).unlink()
-        git(repo, 'add', CALC)
-        git(repo, 'rm', '-q', '--cached', '.gitignore')
-        git(repo, 'commit', '-q', '-m', 'partial')
-    assert worktree_gates.main([str(worktree), '--remove', '--repo', str(repo)]) == 1
-    error = capsys.readouterr().err
-    assert 'the commit at HEAD differ' in error
-    assert f"'{name}'" in error
-    assert 'the worktree is kept' in error
-    assert 'b + a' in (worktree / CALC).read_text(encoding='utf-8')
-    assert (worktree / NEW).read_text(encoding='utf-8') == 'new'
-    assert str(worktree) in git(repo, 'worktree', 'list')
+def test_verify_allows_a_special_file_that_git_ignores(work):
+    """A FIFO below an ignored path is ignored content, like a cache."""
+    assert work.prepare() == 0
+    (work.reviewer / 'cache').mkdir()
+    os.mkfifo(work.reviewer / 'cache/pipe')
+    assert work.run('verify', str(work.reviewer)) == 0
 
 
-@pytest.mark.parametrize('mode', ['--compare', '--remove'])
-def test_worktree_gates_see_a_mode_change_that_git_is_configured_to_ignore(tmp_path, repo, monkeypatch, capsys, mode):
-    """With core.filemode off, a reviewed mode change still counts: it is compared, and never removed unseen."""
-    gate_stubs(repo, monkeypatch, tmp_path)
-    git(repo, 'config', 'core.filemode', 'false')
-    (repo / CALC).chmod(0o755)
-    worktree = (tmp_path / 'wt').resolve()
-    assert worktree_gates.main([str(worktree), CALC, '--repo', str(repo)]) == 0
-    (repo / CALC).chmod(0o644)
-    assert worktree_gates.main([str(worktree), mode, '--repo', str(repo)]) == 1
-    assert f"['{CALC}']" in capsys.readouterr().err
-    assert os.access(worktree / CALC, os.X_OK)
+def test_verify_reports_a_failed_ignore_check(work, monkeypatch, capsys):
+    """If git cannot say whether a special file is ignored, the check stops instead of guessing."""
+    assert work.prepare() == 0
+    os.mkfifo(work.reviewer / 'pipe')
+    real_run = subprocess.run
+
+    def run(command, *args, **kwargs):
+        """Fail only the ignore check, as git does for a broken repository."""
+        if 'check-ignore' in command:
+            return subprocess.CompletedProcess(command, 128, b'', b'fatal: broken')
+        return real_run(command, *args, **kwargs)
+
+    monkeypatch.setattr(worktree_gates.subprocess, 'run', run)
+    assert work.run('verify', str(work.reviewer)) == 2
+    assert 'check-ignore' in capsys.readouterr().err
 
 
-@pytest.mark.parametrize('mode', ['--compare', '--remove'])
-@pytest.mark.parametrize('spelling', ['canonical', 'dotted'])
-def test_worktree_gates_skip_only_the_files_named_as_changed(tmp_path, repo, monkeypatch, capsys, mode, spelling):
-    """A file named as changed, in any spelling, may differ as a task record does; any other difference counts."""
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    (repo / NEW).write_text('results added after the review', encoding='utf-8')
-    (repo / CALC).write_text('def add(a, b):\n    return a + b + 0\n', encoding='utf-8')
-    commit_candidate(repo)
-    arguments = [str(worktree), mode, '--repo', str(repo), '--changed', NEW if spelling == 'canonical' else f'./{NEW}']
-    assert worktree_gates.main(arguments) == 1
-    error = capsys.readouterr().err
-    assert f"['{CALC}']" in error
-    assert worktree.exists()
-    (repo / CALC).write_text('def add(a, b):\n    return b + a\n', encoding='utf-8')
-    git(repo, 'commit', '-q', '-am', 'the reviewed content')
-    assert worktree_gates.main(arguments) == 0
-    assert worktree.exists() == (mode == '--compare')
-
-
-def test_worktree_gates_remove_leaves_the_worktree_index_alone(tmp_path, repo, monkeypatch):
-    """Reading the reviewed content stages nothing in the worktree."""
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    before = git(worktree, 'status', '--porcelain')
-    assert worktree_gates.main([str(worktree), '--remove', '--repo', str(repo)]) == 1
-    assert git(worktree, 'status', '--porcelain') == before
-    assert '?? tests/new.txt' in before
-
-
-@pytest.mark.parametrize('mode', ['--compare', '--remove'])
-@pytest.mark.parametrize('change', ['restored', 'edited', 'deleted'])
-def test_worktree_gates_refuse_a_frozen_worktree_that_changed_after_the_freeze(
-    tmp_path, repo, monkeypatch, capsys, mode, change,
-):
-    """A reviewed file changed in the worktree, even back to HEAD's content, is named instead of compared away."""
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    commit_candidate(repo)
-    if change == 'restored':
-        git(worktree, 'checkout', '--', CALC)
-    elif change == 'edited':
-        (worktree / CALC).write_text('def add(a, b):\n    return 0\n', encoding='utf-8')
-    else:
-        (worktree / CALC).unlink()
-    assert worktree_gates.main([str(worktree), mode, '--repo', str(repo)]) == 2
-    assert f"changed after the freeze in ['{CALC}']" in capsys.readouterr().err
-    assert str(worktree) in git(repo, 'worktree', 'list')
-
-
-def test_worktree_gates_keep_a_worktree_whose_index_stages_a_change(tmp_path, repo, monkeypatch, capsys):
-    """A blob staged in the worktree exists nowhere else, so the forced removal that would discard it is refused."""
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    commit_candidate(repo)
-    reviewed = (worktree / CALC).read_text(encoding='utf-8')
-    (worktree / CALC).write_text('staged only\n', encoding='utf-8')
-    git(worktree, 'add', CALC)
-    (worktree / CALC).write_text(reviewed, encoding='utf-8')
-    assert worktree_gates.main([str(worktree), '--remove', '--repo', str(repo)]) == 2
-    assert f"the worktree index stages changes in ['{CALC}']" in capsys.readouterr().err
-    assert git(worktree, 'show', f':{CALC}') == 'staged only\n'
-
-
-@pytest.mark.parametrize('mode', ['--compare', '--remove'])
-def test_worktree_gates_refuse_a_worktree_without_a_freeze_record(tmp_path, repo, capsys, mode):
-    """A worktree made by hand has no record of the reviewed paths, so neither mode trusts it."""
-    worktree = (tmp_path / 'wt').resolve()
-    git(repo, 'worktree', 'add', '-q', '--detach', str(worktree), 'HEAD')
-    assert worktree_gates.main([str(worktree), mode, '--repo', str(repo)]) == 2
-    assert 'has no freeze record' in capsys.readouterr().err
-    assert worktree.exists()
-
-
-@pytest.mark.parametrize('content', [
-    '[]', '{"files": {}}', '{"head": "0"}', 'not json', '{"head": "%(head)s", "files": null}',
-    '{"head": "%(head)s", "files": {}}', '{"head": "%(head)s", "files": null, "paths": {}}',
-])
-def test_worktree_gates_refuse_a_freeze_record_they_cannot_read(tmp_path, repo, monkeypatch, capsys, content):
-    """A record from another version or a damaged one is a clean refusal, and the worktree is kept."""
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    head = git(worktree, 'rev-parse', 'HEAD').strip()
-    (Path(git(worktree, 'rev-parse', '--absolute-git-dir').strip()) / 'worktree-gates.json').write_text(
-        content % {'head': head}, encoding='utf-8',
-    )
-    assert worktree_gates.main([str(worktree), '--remove', '--repo', str(repo)]) == 2
-    assert 'worktree_gates:' in capsys.readouterr().err
-    assert worktree.exists()
-
-
-@pytest.mark.parametrize('mode', ['--compare', '--remove'])
-@pytest.mark.parametrize('field', ['files', 'paths'])
-def test_worktree_gates_refuse_a_freeze_record_with_one_damaged_field(tmp_path, repo, monkeypatch, capsys, field, mode):
-    """A record that is right but for one field is refused as a record, before any comparison could pass it."""
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    manifest = Path(git(worktree, 'rev-parse', '--absolute-git-dir').strip()) / 'worktree-gates.json'
-    record = json.loads(manifest.read_text(encoding='utf-8'))
-    if field == 'files':
-        record['files'] = []
-    else:
-        del record['paths']
-    manifest.write_text(json.dumps(record), encoding='utf-8')
-    assert worktree_gates.main([str(worktree), mode, '--repo', str(repo)]) == 2
-    assert 'is not a freeze record of this tool' in capsys.readouterr().err
-    assert worktree.exists()
-
-
-@pytest.mark.parametrize('kind', ['absolute', 'climbing', 'dotted'])
-def test_worktree_gates_refuse_a_freeze_record_that_names_a_path_in_another_spelling(
-    tmp_path, repo, monkeypatch, capsys, kind,
-):
-    """A record key that is absolute, climbs or is not git's spelling is refused, even with a matching fingerprint."""
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    commit_candidate(repo)
-    sentinel = tmp_path / 'outside'  # '../outside' from the worktree, tmp_path/wt, reaches it too
-    sentinel.write_text('keep', encoding='utf-8')
-    name, target = {
-        'absolute': (str(sentinel), sentinel), 'climbing': ('../outside', sentinel),
-        'dotted': (f'./{NEW}', worktree / NEW),
-    }[kind]
-    path = Path(git(worktree, 'rev-parse', '--absolute-git-dir').strip()) / 'worktree-gates.json'
-    record = json.loads(path.read_text(encoding='utf-8'))
-    record['files'][name] = worktree_gates._recorded(target)
-    path.write_text(json.dumps(record), encoding='utf-8')
-    assert worktree_gates.main([str(worktree), '--compare', '--repo', str(repo)]) == 2
-    assert 'is not a freeze record of this tool' in capsys.readouterr().err
-    assert sentinel.read_text(encoding='utf-8') == 'keep'
-
-
-@pytest.mark.parametrize('mode', ['--compare', '--remove'])
-def test_worktree_gates_store_a_named_path_in_the_spelling_git_reports(tmp_path, repo, monkeypatch, mode):
-    """A path named as ./path or with a doubled slash still matches git's view of the frozen worktree."""
-    gate_stubs(repo, monkeypatch, tmp_path)
-    (repo / CALC).write_text('def add(a, b):\n    return b + a\n', encoding='utf-8')
-    (repo / NEW).write_text('new', encoding='utf-8')
-    worktree = (tmp_path / 'wt').resolve()
-    names = [f'./{CALC}', NEW.replace('/', '//')]
-    assert worktree_gates.main([str(worktree), *names, '--repo', str(repo)]) == 0
-    git(repo, 'add', CALC, NEW)
-    git(repo, 'commit', '-q', '-m', 'candidate')
-    assert worktree_gates.main([str(worktree), mode, '--repo', str(repo)]) == 0
-    assert worktree.exists() == (mode == '--compare')
-
-
-@pytest.mark.parametrize('mode', ['--compare', '--remove'])
-@pytest.mark.parametrize('change', ['commit', 'unnamed file'])
-def test_worktree_gates_refuse_a_worktree_changed_outside_its_named_files(
-    tmp_path, repo, monkeypatch, capsys, mode, change,
-):
-    """A commit in the worktree or a change to an unnamed path is outside the review, so neither mode accepts it."""
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    commit_candidate(repo)
-    if change == 'commit':
-        git(worktree, 'commit', '-q', '--allow-empty', '-m', 'only here')
-        expected = "HEAD moved"
-    else:
-        for root in (repo, worktree):
-            (root / 'tests/extra.txt').write_text('added after the freeze', encoding='utf-8')
-        expected = "changed after the freeze in ['tests/extra.txt']"
-    assert worktree_gates.main([str(worktree), mode, '--repo', str(repo)]) == 2
-    assert expected in capsys.readouterr().err
-    assert str(worktree) in git(repo, 'worktree', 'list')
-
-
-@pytest.mark.parametrize('mode', ['--compare', '--remove'])
-@pytest.mark.parametrize('named', [True, False], ids=['named', 'unnamed'])
-@pytest.mark.parametrize('name', ['helper.sh', 'helper\r.sh'], ids=['plain', 'carriage-return'])
-def test_worktree_gates_refuse_an_edit_that_git_normalizes_away(
-    tmp_path, repo, monkeypatch, capsys, mode, named, name,
-):
-    """A CRLF edit to an LF script is a change on disk, though git's eol attribute maps it to the same blob.
-
-    Git allows a carriage return in a path name, and the scan must still find that file.
-    """
-    script = b'#!/bin/bash\nexit 0\n'
-    (repo / '.gitattributes').write_text('*.sh text eol=lf\n', encoding='utf-8')
-    (repo / name).write_bytes(script)
-    git(repo, 'add', '.gitattributes', name)
-    git(repo, 'commit', '-q', '-m', 'Track the script with LF')
-    gate_stubs(repo, monkeypatch, tmp_path)
-    worktree = (tmp_path / 'wt').resolve()
-    assert worktree_gates.main([str(worktree), CALC, *([name] if named else []), '--repo', str(repo)]) == 0
-    (worktree / name).write_bytes(script.replace(b'\n', b'\r\n'))
-    # Precondition: git sees no change, so only the working bytes can reveal the edit.
-    assert git(worktree, 'hash-object', f'--path={name}', name) == git(worktree, 'rev-parse', f'HEAD:{name}')
-    assert worktree_gates.main([str(worktree), mode, '--repo', str(repo)]) == 2
-    assert f'changed after the freeze in {[name]!r}' in capsys.readouterr().err
-    assert (worktree / name).read_bytes() == script.replace(b'\n', b'\r\n')
-
-
-def test_worktree_gates_never_read_an_unnamed_path_through_a_symlinked_parent(tmp_path, repo, monkeypatch, capsys):
-    """An unnamed directory swapped for a link to an identical copy outside is refused before anything is read."""
-    gate_stubs(repo, monkeypatch, tmp_path)
-    (repo / CALC).write_text('def add(a, b):\n    return b + a\n', encoding='utf-8')
-    worktree = (tmp_path / 'wt').resolve()
-    assert worktree_gates.main([str(worktree), CALC, '--repo', str(repo)]) == 0
-    outside = tmp_path / 'outside-tests'
-    shutil.copytree(worktree / 'tests', outside)
-    shutil.rmtree(worktree / 'tests')
-    (worktree / 'tests').symlink_to(outside)
-    assert worktree_gates.main([str(worktree), '--compare', '--repo', str(repo)]) == 2
+def test_a_path_below_a_symlink_is_never_read(work, tmp_path, capsys):
+    """A tracked path whose parent became a symlink could be read from outside, so the check refuses it."""
+    assert work.prepare() == 0
+    (tmp_path / 'elsewhere').mkdir()
+    os.rename(work.reviewer / 'tests', tmp_path / 'elsewhere/tests')
+    (work.reviewer / 'tests').symlink_to(tmp_path / 'elsewhere/tests')
+    assert work.run('verify', str(work.reviewer)) == 2
     assert 'tests/test_calc.py lies below a symlink' in capsys.readouterr().err
 
 
-def test_worktree_gates_report_a_path_that_is_not_a_worktree(tmp_path, repo, capsys):
-    """A directory that git does not know is a clean error, and it is kept."""
-    (tmp_path / 'plain').mkdir()
-    (tmp_path / 'plain/keep').touch()
-    assert worktree_gates.main([str(tmp_path / 'plain'), '--remove', '--repo', str(repo)]) == 2
-    assert 'worktree_gates:' in capsys.readouterr().err
-    assert (tmp_path / 'plain/keep').exists()
-
-
-def test_worktree_gates_refuse_to_remove_the_main_working_tree(repo, capsys):
-    """The repository itself is never removed, even when it is clean."""
-    assert worktree_gates.main([str(repo), '--remove', '--repo', str(repo)]) == 2
-    assert 'worktree_gates:' in capsys.readouterr().err
-    assert (repo / CALC).exists()
-
-
-@pytest.mark.parametrize('arguments', [['wt'], ['wt', 'file', '--remove'], ['wt', 'file', '--compare']])
-def test_worktree_gates_require_files_only_to_freeze(arguments, capsys):
-    """Freezing needs the candidate's files; comparing and removing take none."""
-    with pytest.raises(SystemExit) as raised:
-        worktree_gates.main(arguments)
-    assert raised.value.code == 2
-    assert 'name the files' in capsys.readouterr().err
-
-
-@pytest.mark.parametrize('mode', ['--compare', '--remove'])
-@pytest.mark.parametrize('place', ['top', 'nested'])
-def test_worktree_gates_refuse_a_special_file_that_git_cannot_see(tmp_path, repo, monkeypatch, capsys, mode, place):
-    """A FIFO made in the worktree after the freeze is in no listing, so both modes refuse instead of deleting it."""
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    if mode == '--remove':
-        commit_candidate(repo)
-    name = 'pipe' if place == 'top' else 'tests/deeper/pipe'
-    (worktree / name).parent.mkdir(parents=True, exist_ok=True)
-    os.mkfifo(worktree / name)
-    assert worktree_gates.main([str(worktree), mode, '--repo', str(repo)]) == 2
-    assert f"['{name}'] are special files" in capsys.readouterr().err
-    assert (worktree / name).exists()
-
-
-@pytest.mark.parametrize('mode', ['--compare', '--remove'])
-def test_worktree_gates_never_open_a_named_file_replaced_by_a_fifo(tmp_path, repo, monkeypatch, mode):
-    """Reading a FIFO waits for a writer, so a named file replaced by one is refused without being opened.
-
-    The tool runs in a child process with a timeout, so that a regression fails instead of hanging the suite.
-    """
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    (worktree / CALC).unlink()
-    os.mkfifo(worktree / CALC)
-    command = [sys.executable, str(REFERENCES / 'worktree_gates.py'), str(worktree), mode, '--repo', str(repo)]
-    try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=20, check=False)
-    except subprocess.TimeoutExpired:
-        pytest.fail('the check opened the FIFO and waited for a writer')
-    assert done.returncode == 2
-    assert 'worktree_gates:' in done.stderr
-    assert (worktree / CALC).is_fifo()
-
-
-def test_worktree_gates_fingerprint_a_special_file_by_its_kind_alone(tmp_path):
+def test_a_fingerprint_never_opens_a_fifo(tmp_path):
     """A FIFO has a kind of its own and no content, so it differs from any file and is never opened."""
     fifo = tmp_path / 'pipe'
     os.mkfifo(fifo)
@@ -763,36 +588,352 @@ def test_worktree_gates_fingerprint_a_special_file_by_its_kind_alone(tmp_path):
     assert found == [('special', b'')]
 
 
-def test_worktree_gates_allow_a_special_file_that_git_ignores(tmp_path, repo, monkeypatch):
-    """A FIFO below an ignored path is ignored content, like a gate's cache, so the removal may delete it."""
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    commit_candidate(repo)
-    # The candidate deletes .gitignore, so the rule goes where every worktree of the repository reads it.
-    (repo / '.git/info/exclude').write_text('cache/\n', encoding='utf-8')
-    (worktree / 'cache').mkdir()
-    os.mkfifo(worktree / 'cache/pipe')
-    assert worktree_gates.main([str(worktree), '--remove', '--repo', str(repo)]) == 0
-    assert not worktree.exists()
+@pytest.mark.parametrize('record', [
+    None, '{', '[]', '{"base": "x", "tip": "y", "paths": {}}', '{"base": "%s", "tip": "%s", "paths": []}',
+], ids=['missing', 'invalid', 'not-an-object', 'not-hashes', 'paths-not-an-object'])
+def test_verify_refuses_a_worktree_without_a_usable_record(work, capsys, record):
+    """Only a worktree that prepare made, with its record intact, is a review target."""
+    assert work.prepare() == 0
+    path = Path(git(work.reviewer, 'rev-parse', '--absolute-git-dir').strip()) / worktree_gates.RECORD
+    if record is None:
+        path.unlink()
+    else:
+        path.write_text(record.replace('%s', work.tip), encoding='utf-8')
+    capsys.readouterr()
+    assert work.run('verify', str(work.reviewer)) == 2
+    assert 'worktree_gates:' in capsys.readouterr().err
 
 
-def test_worktree_gates_report_a_failed_ignore_check(tmp_path, repo, monkeypatch, capsys):
-    """If git cannot say whether a special file is ignored, the comparison stops instead of guessing."""
-    worktree = frozen(tmp_path, repo, monkeypatch)
-    os.mkfifo(worktree / 'pipe')
-    real_run = subprocess.run
-
-    def run(command, *args, **kwargs):
-        """Fail only the ignore check, as git does for a broken repository."""
-        if 'check-ignore' in command:
-            return subprocess.CompletedProcess(command, 128, b'', b'fatal: broken')
-        return real_run(command, *args, **kwargs)
-
-    monkeypatch.setattr(worktree_gates.subprocess, 'run', run)
-    assert worktree_gates.main([str(worktree), '--compare', '--repo', str(repo)]) == 2
-    assert 'check-ignore' in capsys.readouterr().err
+def test_verify_refuses_a_path_that_is_no_worktree(work, tmp_path, capsys):
+    """A directory outside every repository is no review target."""
+    assert work.run('verify', str(tmp_path / 'nowhere')) == 2
+    assert 'is not a reviewer worktree that this tool prepared' in capsys.readouterr().err
 
 
-def test_worktree_gates_run_as_a_program(monkeypatch, capsys):
+def test_remove_removes_a_reviewer_worktree(work):
+    """The reviewer worktree goes once the review is over."""
+    assert work.prepare() == 0
+    assert work.run('remove', str(work.reviewer)) == 0
+    assert not work.reviewer.exists()
+    assert work.worktrees() == [str(work.repo)]
+
+
+@pytest.mark.parametrize(('change', 'message'), [
+    ('untracked', 'the reviewer worktree changed after the preparation'),
+    ('staged', 'git keeps the reviewer worktree'),
+    ('ignored', "holds ['cache/settings.txt'], which git status does not show and git would delete"),
+    ('fifo', "holds ['cache/pipe'], which git status does not show and git would delete"),
+    ('nested', "holds ['tests/.git'], which git status does not show and git would delete"),
+])
+def test_remove_keeps_a_reviewer_worktree_that_holds_work(work, capsys, change, message):
+    """A new, ignored or special file, a nested repository or a staged change could be someone's work."""
+    assert work.prepare() == 0
+    if change == 'untracked':
+        (work.reviewer / 'notes-of-mine.txt').write_text('mine\n', encoding='utf-8')
+    elif change == 'nested':
+        # A repository in a tracked directory, with the only copy of a commit; git status stays clean.
+        git(work.reviewer / 'tests', 'init', '-q')
+        git(work.reviewer / 'tests', 'add', '.')
+        git(work.reviewer / 'tests', 'commit', '-q', '-m', 'only copy')
+        assert git(work.reviewer, 'status', '--porcelain', '--ignored') == ''
+    elif change == 'fifo':
+        # git status lists no FIFO, even an ignored one, but git would delete it with the worktree.
+        (work.reviewer / 'cache').mkdir()
+        os.mkfifo(work.reviewer / 'cache/pipe')
+    elif change == 'ignored':
+        (work.reviewer / 'cache').mkdir()
+        (work.reviewer / 'cache/settings.txt').write_text('only copy\n', encoding='utf-8')
+    elif change == 'staged':
+        (work.reviewer / 'notes.txt').write_text('staged\n', encoding='utf-8')
+        git(work.reviewer, 'add', 'notes.txt')
+        (work.reviewer / 'notes.txt').write_text('two\n', encoding='utf-8')
+    capsys.readouterr()
+    assert work.run('remove', str(work.reviewer)) == 1
+    assert message in capsys.readouterr().err
+    assert work.reviewer.exists()
+
+
+def test_remove_refuses_a_worktree_that_prepare_did_not_make(work, capsys):
+    """The source checkout itself is never removed."""
+    assert work.run('remove', str(work.repo)) == 2
+    assert 'is not a reviewer worktree that this tool prepared' in capsys.readouterr().err
+    assert (work.repo / CALC).exists()
+
+
+class Group:
+    """A reviewed tip on the work branch that closes two tasks with the verdict pending, as WORKFLOW.md requires.
+
+    Attributes:
+        work: The work branch.
+        reviewed: The reviewed tip.
+    """
+
+    RECORDS = ('tasks/closed/T1.md', 'tasks/closed/T2.md')
+
+    def __init__(self, work):
+        """Commit both records and TODO with the verdict pending."""
+        self.work = work
+        (work.repo / 'tasks/closed').mkdir(parents=True)
+        for name in self.RECORDS:
+            (work.repo / name).write_text('# Record\n\n- Criterion: the gate fails.\n\n## Review\n\nPending.\n')
+        (work.repo / 'tasks/TODO.md').write_text('# TODO\n', encoding='utf-8')
+        git(work.repo, 'add', 'tasks')
+        git(work.repo, 'commit', '-q', '-m', 'close')
+        self.reviewed = work.tip
+
+    def evidence(self, *names):
+        """Append a verdict to each named record and commit it; return the commit."""
+        for name in names:
+            with (self.work.repo / name).open('a', encoding='utf-8') as record:
+                record.write('\nNo blocking findings.\n')
+        git(self.work.repo, 'commit', '-q', '-am', 'evidence')
+        return self.work.tip
+
+    def land(self, commit, *records, branch='main'):
+        """Run land and return its status."""
+        names = [argument for name in records for argument in ('--record', name)]
+        return self.work.run('land', self.reviewed, commit, *names, f'--branch={branch}')
+
+
+@pytest.fixture
+def group(work):
+    """Provide the reviewed tip of a two-task group."""
+    return Group(work)
+
+
+def test_land_fast_forwards_main_to_the_checked_commit(group, capsys):
+    """Both records gain their evidence, and main then ends at exactly the checked commit."""
+    commit = group.evidence(*Group.RECORDS)
+    assert group.land(commit, *Group.RECORDS) == 0
+    assert capsys.readouterr().out == f'LANDED main {commit}\n'
+    assert git(group.work.repo, 'rev-parse', 'main').strip() == commit
+
+
+def test_land_never_changes_a_checkout_of_the_branch(group, capsys):
+    """Git refuses a branch that a worktree has checked out, so an ignored file there, maybe the only copy, stays."""
+    (group.work.repo / 'local.env').write_text('reviewed default\n', encoding='utf-8')
+    git(group.work.repo, 'add', 'local.env')
+    git(group.work.repo, 'commit', '-q', '-m', 'track the default')
+    group.reviewed = group.work.tip
+    commit = group.evidence(*Group.RECORDS)
+    holder = group.work.repo.parent / 'main-checkout'
+    git(group.work.repo, 'worktree', 'add', '-q', str(holder), 'main')
+    (holder / '.gitignore').write_text('local.env\n', encoding='utf-8')
+    (holder / 'local.env').write_text('only copy\n', encoding='utf-8')
+    assert group.land(commit, *Group.RECORDS) == 2
+    err = capsys.readouterr().err
+    assert f"cannot force update the branch 'main' used by worktree at '{holder}'" in err
+    assert git(group.work.repo, 'rev-parse', 'main').strip() == group.work.base
+    assert (holder / 'local.env').read_text(encoding='utf-8') == 'only copy\n'
+
+
+def change_criterion(group):
+    """Rewrite an acceptance criterion and append evidence after it."""
+    path = group.work.repo / Group.RECORDS[0]
+    path.write_text(path.read_text(encoding='utf-8').replace('the gate fails', 'the gate passes'), encoding='utf-8')
+
+
+def remove_record(group):
+    """Remove a named record."""
+    git(group.work.repo, 'rm', '-q', Group.RECORDS[0])
+
+
+def change_mode(group):
+    """Make a named record executable."""
+    (group.work.repo / Group.RECORDS[0]).chmod(0o755)
+
+
+def edit_todo(group):
+    """Edit TODO after the review."""
+    (group.work.repo / 'tasks/TODO.md').write_text('# TODO\n\n- Later.\n', encoding='utf-8')
+
+
+@pytest.mark.parametrize(('change', 'message'), [
+    (change_criterion, 'tasks/closed/T1.md does not keep its reviewed bytes'),
+    (remove_record, 'tasks/closed/T1.md is not the same regular file'),
+    (change_mode, 'tasks/closed/T1.md is not the same regular file'),
+    (edit_todo, 'tasks/TODO.md differs from the reviewed tip'),
+], ids=['rewritten-criterion', 'removed-record', 'mode-change', 'todo-edit'])
+def test_land_refuses_a_commit_that_changes_more_than_the_evidence(group, capsys, change, message):
+    """Only an append to a named record may differ from the reviewed tip; main does not move otherwise."""
+    change(group)
+    git(group.work.repo, 'add', '-A', 'tasks')
+    commit = group.evidence(Group.RECORDS[1])
+    assert group.land(commit, *Group.RECORDS) == 1
+    assert message in capsys.readouterr().err
+    assert git(group.work.repo, 'rev-parse', 'main').strip() == group.work.base
+
+
+def test_land_refuses_a_record_without_a_verdict(group, capsys):
+    """Each named record must gain its verdict and evidence."""
+    commit = group.evidence(Group.RECORDS[0])
+    assert group.land(commit, *Group.RECORDS) == 1
+    assert 'tasks/closed/T2.md gains no verdict or evidence' in capsys.readouterr().err
+
+
+def test_land_refuses_a_branch_that_moved_and_keeps_both_tips(group, capsys):
+    """An independent edit on main after the check stops the landing, even though Git could merge it cleanly."""
+    commit = group.evidence(*Group.RECORDS)
+    git(group.work.repo, 'switch', '-q', 'main')
+    (group.work.repo / 'independent.txt').write_text('elsewhere\n', encoding='utf-8')
+    git(group.work.repo, 'add', 'independent.txt')
+    git(group.work.repo, 'commit', '-q', '-m', 'independent')
+    moved = git(group.work.repo, 'rev-parse', 'HEAD').strip()
+    git(group.work.repo, 'switch', '-q', 'work')
+    assert group.land(commit, *Group.RECORDS) == 1
+    assert f'main moved to {moved}, which {commit} does not contain' in capsys.readouterr().err
+    assert git(group.work.repo, 'rev-parse', 'main').strip() == moved
+    assert git(group.work.repo, 'rev-parse', 'work').strip() == commit
+
+
+def test_land_refuses_a_branch_that_a_paused_rebase_holds(group, capsys):
+    """A rebasing worktree's HEAD is detached, but git still counts the branch as used, so the landing refuses it."""
+    commit = group.evidence(*Group.RECORDS)
+    holder = group.work.repo.parent / 'main-checkout'
+    git(group.work.repo, 'worktree', 'add', '-q', str(holder), 'main')
+    paused = subprocess.run(
+        ['git', '-C', str(holder), '-c', 'core.hooksPath=/dev/null', 'rebase', '-q', '--force-rebase',
+         '--exec', 'false', 'HEAD~1'], capture_output=True, check=False,
+    )
+    assert paused.returncode != 0
+    assert 'detached' in git(group.work.repo, 'worktree', 'list', '--porcelain')
+    assert group.land(commit, *Group.RECORDS) == 2
+    assert f"used by worktree at '{holder}'" in capsys.readouterr().err
+    assert git(group.work.repo, 'rev-parse', 'main').strip() == group.work.base
+
+
+def test_land_reports_an_update_that_git_refuses(group, capsys):
+    """A lock that a crashed git left stops the update; the branch stays, and git's reason is shown."""
+    commit = group.evidence(*Group.RECORDS)
+    lock = group.work.repo / '.git/refs/heads/main.lock'
+    lock.touch()
+    assert group.land(commit, *Group.RECORDS) == 2
+    assert 'git could not fast-forward main' in capsys.readouterr().err
+    lock.unlink()
+    assert git(group.work.repo, 'rev-parse', 'main').strip() == group.work.base
+
+
+@pytest.mark.parametrize('branch', ['-main', 'no..branch'])
+def test_land_refuses_an_invalid_branch_name(group, capsys, branch):
+    """A branch name that git rejects, or that git would read as an option, is refused."""
+    commit = group.evidence(*Group.RECORDS)
+    assert group.land(commit, *Group.RECORDS, branch=branch) == 2
+    assert 'is not a branch name' in capsys.readouterr().err
+
+
+def test_the_record_paths_are_spelled_as_git_spells_them(group):
+    """A record named with './' still matches the path that git reports."""
+    commit = group.evidence(*Group.RECORDS)
+    assert group.land(commit, *[f'./{name}' for name in Group.RECORDS]) == 0
+
+
+@pytest.mark.parametrize('record', ['notes.txt', 'tasks/TODO.md', 'tasks/closed/deeper/T1.md'])
+def test_land_exempts_only_completion_records(group, capsys, record):
+    """Only a completion record may gain an append, so naming a source file cannot land an unreviewed change."""
+    (group.work.repo / record).parent.mkdir(parents=True, exist_ok=True)
+    with (group.work.repo / record).open('a', encoding='utf-8') as file:
+        file.write('unreviewed\n')
+    git(group.work.repo, 'add', '-f', record)
+    commit = group.evidence(*Group.RECORDS)
+    assert group.land(commit, *Group.RECORDS, record) == 2
+    assert 'are no completion records; a record is tasks/closed/<ID>.md' in capsys.readouterr().err
+    assert git(group.work.repo, 'rev-parse', 'main').strip() == group.work.base
+
+
+def test_land_refuses_a_symbolic_branch(group, capsys):
+    """A symbolic main would make the fetch move the branch that it names, which a worktree may have checked out."""
+    commit = group.evidence(*Group.RECORDS)
+    repo = group.work.repo
+    git(repo, 'branch', '-q', 'side', 'main')
+    git(repo, 'symbolic-ref', 'refs/heads/main', 'refs/heads/side')
+    assert group.land(commit, *Group.RECORDS) == 2
+    assert 'main is a symbolic ref' in capsys.readouterr().err
+    assert git(repo, 'rev-parse', 'refs/heads/side').strip() == group.work.base
+
+
+def test_land_prints_the_commit_that_it_landed(group, capsys):
+    """A reflog name resolves to another commit after the branch moved; the message names the landed one."""
+    commit = group.evidence(*Group.RECORDS)
+    repo = group.work.repo
+    git(repo, 'update-ref', 'refs/heads/main', commit)
+    git(repo, 'update-ref', 'refs/heads/main', group.work.base)
+    assert git(repo, 'rev-parse', 'main@{1}').strip() == commit
+    assert group.land('main@{1}', *Group.RECORDS) == 0
+    assert capsys.readouterr().out == f'LANDED main {commit}\n'
+    assert git(repo, 'rev-parse', 'main').strip() == commit
+
+
+def test_land_needs_a_record(group, capsys):
+    """Without a record, nothing shows that the verdict was appended, so the landing refuses."""
+    with pytest.raises(ValueError, match='name the completion record'):
+        worktree_gates.land(group.work.repo, group.reviewed, group.reviewed, [], 'main')
+    with pytest.raises(SystemExit):
+        group.work.run('land', group.reviewed, group.reviewed)
+    assert 'the following arguments are required: --record' in capsys.readouterr().err
+    assert git(group.work.repo, 'rev-parse', 'main').strip() == group.work.base
+
+
+def test_a_replacement_ref_stops_the_preparation_the_verification_and_the_landing(group, capsys):
+    """A replacement could show the reviewer an empty diff, or the check an evidence-only tree, for a larger commit."""
+    work = group.work
+    good = group.evidence(*Group.RECORDS)
+    git(work.repo, 'switch', '-q', '-c', 'other', group.reviewed)
+    (work.repo / 'notes.txt').write_text('unreviewed\n', encoding='utf-8')
+    bad = group.evidence(*Group.RECORDS)
+    git(work.repo, 'replace', bad, good)
+    assert group.land(bad, *Group.RECORDS) == 2
+    assert 'the repository has replacement refs under refs/replace/' in capsys.readouterr().err
+    assert git(work.repo, '--no-replace-objects', 'rev-parse', 'main').strip() == work.base
+    assert work.prepare() == 2
+    assert 'replacement refs' in capsys.readouterr().err
+    assert work.gate_runs() == []
+    git(work.repo, 'replace', '-d', bad)
+    assert work.prepare() == 0
+    git(work.repo, 'replace', bad, good)
+    capsys.readouterr()
+    assert work.run('verify', str(work.reviewer)) == 2
+    assert 'replacement refs' in capsys.readouterr().err
+
+
+def test_land_refuses_a_repository_with_grafts(group, capsys):
+    """A graft can make a commit look like a descendant of the branch, so the landing refuses one."""
+    commit = group.evidence(*Group.RECORDS)
+    grafts = group.work.repo / git(group.work.repo, 'rev-parse', '--git-path', 'info/grafts').strip()
+    grafts.parent.mkdir(exist_ok=True)
+    grafts.write_text(f'{commit}\n', encoding='utf-8')
+    assert group.land(commit, *Group.RECORDS) == 2
+    assert 'the repository has grafts' in capsys.readouterr().err
+    assert git(group.work.repo, 'rev-parse', 'main').strip() == group.work.base
+
+
+def test_land_finds_a_graft_file_whose_name_ends_with_a_space(group, monkeypatch, capsys):
+    """The path that git prints keeps its trailing space, so the check looks at the file that git reads."""
+    commit = group.evidence(*Group.RECORDS)
+    grafts = group.work.repo.parent / 'grafts '
+    grafts.write_text(f'{commit}\n', encoding='utf-8')
+    monkeypatch.setenv('GIT_GRAFT_FILE', str(grafts))
+    assert group.land(commit, *Group.RECORDS) == 2
+    assert 'the repository has grafts' in capsys.readouterr().err
+
+
+def test_a_committed_symlink_is_a_link_whatever_the_configuration_says(work, capsys):
+    """With core.symlinks false, git would write a link as a plain file, which no containment check would see.
+
+    A branch-specific include can set it only for the source checkout, so the fill turns symlinks on itself.
+    """
+    (work.repo / 'link').symlink_to('/etc/hostname')
+    git(work.repo, 'add', 'link')
+    git(work.repo, 'commit', '-q', '-m', 'link')
+    include = work.repo.parent / 'symlinks.gitconfig'
+    include.write_text('[core]\n    symlinks = true\n', encoding='utf-8')
+    git(work.repo, 'config', 'core.symlinks', 'false')
+    git(work.repo, 'config', 'includeIf.onbranch:work.path', str(include))
+    assert work.prepare() == 2
+    assert "['link'] are symlinks whose resolution leaves the worktree" in capsys.readouterr().err
+    assert work.gate_runs() == []
+
+
+def test_the_tool_runs_as_a_program(monkeypatch, capsys):
     """The entry point runs the command line; --help exits cleanly."""
     monkeypatch.setattr(sys, 'argv', ['worktree_gates', '--help'])
     with pytest.raises(SystemExit) as raised:

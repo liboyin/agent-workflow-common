@@ -177,13 +177,14 @@ The governance files are AGENTS.md, this file, [STYLE.md](STYLE.md), [tasks/READ
 - Every non-trivial change MUST pass the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) before it reaches the main branch.
 - The reviewer owns the classification and the verdict. The main agent owns the investigation, the fixes and the dispositions.
 - Bring a change to the main branch only when no Blocking finding remains and every finding has a disposition.
-- A candidate MAY be committed on a work branch before its review, so that the review assesses exact commits. Do not merge or push that branch until the review passes.
+- The candidate is the range of commits on a work branch from a base to a tip. The review assesses that range in a fresh worktree of the tip. Do not merge or push the branch until the review passes.
+- Land a reviewed change by a fast-forward to the checked commit. A tool first checks that the commit adds only the verdict and the evidence to the reviewed tip. The [review procedure](.agents/skills/adversarial-review/SKILL.md#5-land-main-agent) names the tool.
 - Report deferred findings to the user.
 - Confirm with the user each disposition that changes scope, behavior, architecture or accepted risk.
 - Never discard or reclassify a finding silently.
 - After a non-trivial fix, run the gates again and obtain an updated verdict.
 
-**Completion record.** Every committed non-trivial change leaves a completion record in `tasks/closed/`, under the [task rules](tasks/README.md#maintaining-tasks). This holds for a recorded task and for an ad-hoc request.
+**Completion record.** Every committed non-trivial change leaves a completion record in `tasks/closed/`, under the [task rules](tasks/README.md#maintaining-tasks). This holds for a recorded task and for an ad-hoc request. The candidate holds the record with the verdict pending, and the verdict and its evidence are appended after the review.
 
 **Exemptions.** Documentation-only changes and read-only assessments are exempt from the gates, the formal review and the completion record. Governance files and skill instructions count as documentation.
 
@@ -229,7 +230,7 @@ AGENTS.md names the project's host data and the actions that need the user's exp
 # Version Control
 
 - Keep functionally independent changes in separate, self-contained commits. Commit a change once it is implemented, validated and documented.
-- Before a work branch merges, squash review fixes that only supersede one another into one commit. Keep fixes that are functionally independent separate. Do this before you write the completion record, so that the record cites the commits that remain.
+- Before a work branch merges, squash review fixes that only supersede one another into one commit. Keep fixes that are functionally independent separate. Do this before you append the verdict and the evidence to the completion record, so that they cite the commits that remain.
 - If a rewrite changes a commit that a committed file cites by hash, update the citation in the same rewrite.
 - Honor a request to leave a draft uncommitted.
 - Stage explicit paths. NEVER use `git add -A` or `git commit -a`.

@@ -40,30 +40,32 @@ Wait for the reviewer's exit status and report before you decide on any finding.
 
 ## Procedure
 
-### 1. Freeze, gate and snapshot (main agent)
+### 1. Commit, prepare and snapshot (main agent)
 
-1. Stop editing the candidate.
-2. Obtain a passing result for every gate on the exact candidate. Resolve each failure before dispatch.
-3. Take the integrity snapshot after the last gate run and immediately before dispatch. Run `.agents/tools/snapshot.py` from the repository root, and pass each in-scope untracked file as an argument.
-4. Note the processes that you own, if any are relevant.
-5. Update the [working record](#evidence-retention).
+1. Commit the candidate on a work branch. Close each task in it under the [task rules](../../../tasks/README.md#close-a-task), with the verdict pending.
+2. Run `worktree_gates.py prepare <path>` from the source checkout, with a new path outside the repository. [worktree_gates.py](references/worktree_gates.py) refuses uncommitted work, runs `./run-gates.sh` on the tip in a worktree of its own, and creates the reviewer worktree at `<path>`. It prints the base and the tip. Its `--help` text describes each check.
+3. Resolve each failure with a new commit, and prepare again.
+4. Take the integrity snapshot in the reviewer worktree, immediately before dispatch. Run `.agents/tools/snapshot.py` from the reviewer worktree's root.
+5. Note the processes that you own, if any are relevant.
+6. Update the [working record](#evidence-retention).
 
 These rules apply to the snapshot:
 
-- If you edit the candidate or run a gate on it after the snapshot, take a new snapshot.
+- If you prepare a new reviewer worktree, take a new snapshot there.
 - Write each snapshot outside the repository. A failed snapshot run blocks acceptance of the review.
 - Never inspect or hash ignored untracked content.
 - After a successful comparison, you MAY discard the snapshot, unless an investigation or evidence reuse needs it.
 
-If you want to keep working while the candidate is under review, read [parallel candidates](references/parallel-candidates.md).
+The source checkout stays free during the review. Work on another branch, or in another Git worktree. A commit on the work branch only changes the tip of the next preparation.
 
 ### 2. Dispatch (main agent)
 
+Immediately before the reviewer starts, run `worktree_gates.py verify <path>`. It checks the reviewer worktree against what the preparation gated, and prints the base and the tip. `dispatch.py` runs it itself. Under Codex, run it before `spawn_agent` and before each `followup_task`. A failure blocks the dispatch.
+
 Ask the [recorded reviewer](#reviewer-session) to read this skill and perform step 3. Supply only these items:
 
-- The repository path and the exact candidate: a dirty tree, a commit or a range. For a follow-up, add the earlier candidate and the delta.
-- The base revision. Read it from the candidate with `git rev-parse HEAD`.
-- The in-scope paths, each included untracked file, and the unrelated dirty paths to ignore.
+- The reviewer worktree's path, the base and the tip. For a follow-up, add the earlier tip and the delta.
+- The in-scope paths.
 - The purpose, in a few sentences.
 - The path to each accepted boundary. A task group has one for each task. Under the [task rules](../../../tasks/README.md#two-kinds-of-work), this can be an open task or an ad-hoc completion record in the candidate.
 - The location of the working record that holds the evidence, and a separate report destination if you need one.
@@ -85,8 +87,8 @@ These rules protect the reviewer's independence:
 
 - Read the [scratch-testing recipe](references/scratch-testing.md) before the first run.
 - If the tool cannot copy the candidate safely, return `Review blocked`.
-- The tool copies every tracked file from the working tree, and only the named untracked ones. If tracked files outside the scope are dirty, the main agent freezes the candidate with [worktree_gates.py](references/worktree_gates.py) before dispatch and supplies that worktree as the candidate. A scratch run then passes the worktree to `mutate.py` with `--repo`.
-- The reviewer never freezes a candidate, because the freeze registers a worktree in the repository's Git metadata.
+- A scratch run passes the reviewer worktree to `mutate.py` with `--repo`, so that the copy holds the tip.
+- The reviewer never prepares, removes or lands anything, because each of these changes the repository's Git metadata.
 - A scratch copy does not isolate settings, services or host data. The safety rules of [AGENTS.md](../../../AGENTS.md) and the scratch-copy safety rules of the [review profile](../../review-profile.md) apply to every scratch run.
 
 ### 3. Investigate and report (reviewer)
@@ -94,7 +96,7 @@ These rules protect the reviewer's independence:
 Read these before you judge the change:
 
 - The current AGENTS.md, WORKFLOW.md and review profile.
-- The complete diff and the in-scope untracked files. Never read ignored untracked content.
+- The complete diff from the base to the tip. Never read ignored untracked content.
 - The relevant source, tests, documentation and configuration.
 
 Try to falsify the change:
@@ -113,7 +115,7 @@ Classify each finding by its impact, its likelihood, the requirements and the ri
 
 Verify safely and within bounds:
 
-- Rely on the supplied passing gates for the frozen candidate. Do not repeat the full suite without a specific concern.
+- Rely on the supplied passing gates for the tip. Do not repeat the full suite without a specific concern.
 - If you need a focused test, run it with `mutate.py --tests`.
 - Apply the [mutation requirements](../../../WORKFLOW.md#tests) of WORKFLOW.md, also for removed or weakened coverage.
 - Check the supplied evidence independently, as [Evidence Retention](#evidence-retention) describes.
@@ -129,7 +131,7 @@ Then finish:
 
 ### 4. Validate and decide (main agent)
 
-1. Take a new snapshot and compare it with the snapshot from step 1. An unexplained change blocks acceptance of the review.
+1. Take a new snapshot in the reviewer worktree and compare it with the snapshot from step 1. An unexplained change blocks acceptance of the review.
 2. Investigate each finding yourself. Do not change the reviewer's classification.
 3. Record each finding as **Validated**, **Could not validate** or **Not independently validated**. Add the evidence and the disposition.
 4. Report every Non-blocking finding and every unfixed Nit to the user.
@@ -152,6 +154,17 @@ These rules apply to every disposition:
 - Honor the user's existing dispositions. A deferral is not acceptance without change.
 - `Review blocked` is not a passing verdict.
 - If you change the candidate, apply [Review Scope](#review-scope) to the change.
+- A fix is a new commit on the work branch, never an amend or a rebase, so that the earlier tip stays an ancestor. Prepare a new reviewer worktree, and dispatch a follow-up with the earlier tip, such as `dispatch.py --resume SESSION --since EARLIER_TIP`.
+
+### 5. Land (main agent)
+
+Land the change once no Blocking finding remains and every finding has a disposition.
+
+1. Squash the fix commits that only supersede one another, as [WORKFLOW.md](../../../WORKFLOW.md#version-control) requires. A squash leaves the reviewed tree unchanged.
+2. Append the verdict and its evidence to each completion record, and commit the append. The evidence cites the commits that remain.
+3. Run `worktree_gates.py land <reviewed tip> <commit> --record <record>`, with `--record` once for each record. It checks that the commit holds the reviewed tree and only the appended evidence, and fast-forwards `main` to that commit. It moves only the branch, so first switch any worktree that uses `main` to another branch, and finish any rebase of `main`.
+4. If `main` moved, integrate its new tip into the candidate, prepare again and obtain a follow-up review before you land.
+5. Remove each reviewer worktree with `worktree_gates.py remove <path>`. It refuses a worktree that changed after the preparation, or holds an ignored or special file or a nested repository, because each could be someone's work.
 
 ## Report
 
@@ -190,7 +203,7 @@ The main agent appends the result of the snapshot comparison, and the validation
 - Keep it outside the repository and outside every scratch copy. Use the location that the user requests, or another writable location.
 - Temporary storage is allowed. State its lifetime in the record.
 - Link reports and evidence from the record. Do not keep competing summaries.
-- Retain the candidate's content for follow-up diffs. Use commit references for committed inputs, and patches for uncommitted inputs.
+- Retain the candidate's content for follow-up diffs. The base and each tip are commits, so record their hashes.
 
 **Mutation evidence.** [WORKFLOW.md](../../../WORKFLOW.md#tests) says when mutation evidence is required.
 

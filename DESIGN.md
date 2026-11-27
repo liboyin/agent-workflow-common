@@ -53,7 +53,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 
 ## 3. Configuration
 
-<a id="d7"></a>**D7: the package name comes from `agent-workflow.json`.** `mutate.py` and `worktree_gates.py` read its top-level `package` key. `check-coverage.sh` derives the package from the `pyproject.toml` project name, with dashes replaced by underscores, so that it stays byte-identical in every project.
+<a id="d7"></a>**D7: the package name comes from `agent-workflow.json`.** `mutate.py` reads its top-level `package` key. `check-coverage.sh` derives the package from the `pyproject.toml` project name, with dashes replaced by underscores, so that it stays byte-identical in every project.
 
 <a id="d8"></a>**D8: the reviewer's model and effort come only from `agent-workflow.json`.** `dispatch.py` requires `dispatch.model` and `dispatch.effort`, and no skill names a model.
 
@@ -84,7 +84,7 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 - The freeze of uncommitted work is removed, with the parallel-candidates procedure. Parallel work happens on another branch or in another Git worktree.
 - A simplified `worktree_gates.py` stays. It runs `./run-gates.sh` in a fresh worktree at the tip. After the gates and identity check pass, it creates a separate reviewer worktree at the same commit. It disables hooks and checks containment in both worktrees. Logic, documentation and workflows that only the freeze needed go.
 - The user first chose to remove `worktree_gates.py`. The review of T4's plan showed that a commit still needs those tested safeguards, so the user chose to keep the simplified tool.
-- Branches and squashes are now open and encouraged, so the freeze no longer pays for its complexity. [T4](tasks/open/T4.md) implements it.
+- Branches and squashes are now open and encouraged, so the freeze no longer pays for its complexity. [T4](tasks/closed/T4.md) implements it.
 
 <a id="d12"></a>**D12: the user chooses the main harness, and every formal review uses Codex.** The installed WORKFLOW.md states both rules and links to the review skill for the dispatch procedure.
 
@@ -106,12 +106,12 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 
 - Only one agent changes the repository at a time, so a race inside one tool command is not a risk that the tools carry. Parallel reviewers only read.
 - The tools guard against mistakes and against the states that Git leaves, such as a stale lock or a checked-out branch. They add no locks, compare-and-swap updates or rollbacks for concurrent changes.
-- [T4](tasks/open/T4.md)'s review proposed such guards in its later rounds. They went with this decision, which supersedes the user's earlier choice of a rollback after a racing checkout.
+- [T4](tasks/closed/T4.md)'s review proposed such guards in its later rounds. They went with this decision, which supersedes the user's earlier choice of a rollback after a racing checkout.
 
 <a id="d15"></a>**D15: the implementation choices of T3 to T5.** The user settled them on 27 November 2026. Each task's decision points hold the options and the trade-offs.
 
 - [T3](tasks/closed/T3.md#decision-points): this repository's CI keeps its own jobs.
-- [T4](tasks/open/T4.md#decision-points): the tip is the source checkout's `HEAD`, and the base defaults to its merge base with `main`. The candidate includes task closure with the verdict pending. A tool checks that the tree for `main` equals the reviewed tip, except for verdicts and evidence appended to the named completion records. A fix is a new commit. The next release is `v2.0.0`.
+- [T4](tasks/closed/T4.md#decision-points): the tip is the source checkout's `HEAD`, and the base defaults to its merge base with `main`. The candidate includes task closure with the verdict pending. A tool checks that the tree for `main` equals the reviewed tip, except for verdicts and evidence appended to the named completion records. A fix is a new commit. The next release is `v2.0.0`.
 - T4: the landing operation fast-forwards the destination branch to the exact checked commit. If the branch diverges, integrate its new tip into the candidate, rerun the gates and obtain a follow-up review before landing.
 - T4: the preparation refuses uncommitted changes in the source checkout, except in the paths that `worktree_gates.local_only` declares. A project moves local-only content into ignored files where it can.
 - [T5](tasks/open/T5.md#decision-points): README holds the first adoption, and `.agents/README.md` the update steps. Unsynced templates come with a test. `dispatch.py` gains a prompt-only mode, and AGENTS.md records the host-access decision. `check-coverage.sh` checks the `package` key, and the switch-over notes keep each project's specifics.

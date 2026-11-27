@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Dispatch the adversarial reviewer through the Codex CLI, or continue a recorded one.
 
-The base revision is read from the target when the prompt is written, never remembered. Standard
-input is closed, because the CLI otherwise waits for more prompt text. The raw event stream goes to
+The target is a reviewer worktree that ``worktree_gates.py prepare`` made. Before anything is sent, the
+tool runs ``worktree_gates.py verify`` on it, and the prompt names the base and the tip that its record
+holds. A follow-up names the earlier tip with ``--since``, which must be an ancestor of the tip, so the
+delta is the diff between the two tips. Standard input is closed, because the CLI otherwise waits for
+more prompt text. The raw event stream goes to
 ``--log``; the session ID and the reviewer's report are printed, followed by a reminder on standard
 error to compare integrity snapshots before any edit. A missing CLI or login stops the dispatch
 before anything is sent. A task group passes ``--boundary`` once for each task.
@@ -30,12 +33,16 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 CONFIG_FILE = 'agent-workflow.json'
+# The installed copy beside this tool: both are synced to the same place in every project.
+WORKTREE_GATES = Path(__file__).resolve().parents[1] / 'skills/adversarial-review/references/worktree_gates.py'
+_COMMIT = re.compile(r'[0-9a-f]{40}([0-9a-f]{24})?')
 _RULES = (
     'The repository is read-only for you; run anything that needs writable state in a disposable scratch copy '
     "under the skill's rules."
@@ -113,16 +120,51 @@ def login_problem() -> str | None:
     return None
 
 
-def base_revision(target: Path) -> str:
-    """Return the target's current ``HEAD`` revision."""
-    return subprocess.run(
-        ['git', '-C', str(target), 'rev-parse', 'HEAD'], check=True, capture_output=True, text=True,
-    ).stdout.strip()
+def reviewed_range(target: Path) -> tuple[str, str]:
+    """Return the base and the tip of a reviewer worktree, after ``worktree_gates.py verify`` checked it.
+
+    Raises:
+        ValueError: If the target is not a prepared reviewer worktree, or it changed after the preparation.
+    """
+    done = subprocess.run(
+        [sys.executable, str(WORKTREE_GATES), 'verify', str(target)], stdin=subprocess.DEVNULL,
+        capture_output=True, text=True, check=False,
+    )
+    lines = done.stdout.splitlines()
+    if done.returncode != 0 or len(lines) != 2:
+        raise ValueError(done.stderr.strip() or f'worktree_gates.py verify exited with {done.returncode}')
+    found = [line.split(' ', 1) for line in lines]
+    if [label for label, _ in found] != ['BASE', 'TIP'] or not all(_COMMIT.fullmatch(value) for _, value in found):
+        raise ValueError(f'worktree_gates.py verify printed no range: {done.stdout!r}')
+    return found[0][1], found[1][1]
+
+
+def earlier_tip(target: Path, since: str, tip: str) -> str:
+    """Return the full hash of the earlier tip of a follow-up, which must precede the current tip.
+
+    Raises:
+        ValueError: If ``since`` names no commit, is the tip itself, or is not an ancestor of the tip.
+    """
+    if since.startswith('-'):
+        raise ValueError(f'--since {since!r} is not a revision')
+    done = subprocess.run(
+        ['git', '-C', str(target), 'rev-parse', '--verify', '--quiet', f'{since}^{{commit}}'],
+        capture_output=True, text=True, check=False,
+    )
+    earlier = done.stdout.strip()
+    if done.returncode != 0:
+        raise ValueError(f'--since {since} names no commit')
+    ancestor = subprocess.run(
+        ['git', '-C', str(target), 'merge-base', '--is-ancestor', earlier, tip], capture_output=True, check=False,
+    )
+    if earlier == tip or ancestor.returncode != 0:
+        raise ValueError(f'--since {since} is not an earlier tip of {tip}; a fix is a new commit on the branch')
+    return earlier
 
 
 def first_prompt(
-    target: Path, boundaries: list[str], record: str, purpose: str, scope: str, untracked: list[str],
-    ignored: list[str], config: Config,
+    target: Path, base: str, tip: str, boundaries: list[str], record: str, purpose: str, scope: str,
+    config: Config,
 ) -> str:
     """Return the prompt for a first assessment, supplying only what the review skill allows.
 
@@ -130,8 +172,6 @@ def first_prompt(
     """
     label = 'Accepted boundary' if len(boundaries) == 1 else 'Accepted boundaries'
     accepted = ', '.join(boundaries)
-    include = f"In-scope untracked files: {', '.join(untracked)}.\n" if untracked else ''
-    ignore = f"Unrelated paths to ignore: {', '.join(ignored)}.\n" if ignored else ''
     rules = f'{_RULES} {config.safety}'.rstrip()
     identity = (
         'Your CLI cannot observe its own model or effort; the dispatch arguments are '
@@ -140,17 +180,20 @@ def first_prompt(
     return (
         f'Read {target / config.skill} and perform step 3 (Investigate and report) as the independent reviewer. '
         f'{rules}\n\n'
-        f'Repository: {target}\nTarget: the working tree, base revision {base_revision(target)}.\n'
-        f'In-scope paths: {scope}.\n{include}{ignore}Purpose: {purpose}\n{label}: {accepted}\n'
+        f'Repository: the reviewer worktree {target}, a fresh checkout of the tip.\n'
+        f'Candidate: the commits from base {base} to tip {tip}, the diff of git diff {base} {tip}.\n'
+        f'In-scope paths: {scope}.\nPurpose: {purpose}\n{label}: {accepted}\n'
         f'Working record with the gate results and mutation evidence: {record}\n\n{identity}'
     )
 
 
-def follow_up_prompt(target: Path, record: str, delta: str) -> str:
-    """Return the prompt for a follow-up on a recorded reviewer's earlier assessment."""
+def follow_up_prompt(target: Path, base: str, tip: str, since: str, record: str, delta: str) -> str:
+    """Return the prompt for a follow-up on a recorded reviewer's earlier assessment of the tip ``since``."""
     return (
-        f'Follow-up on the same rules; the base revision is now {base_revision(target)}. Delta: {delta}\n'
-        f'Evidence: {record}\nAssess the delta and your earlier findings, and return an updated report and verdict.'
+        f'Follow-up on the same rules. The candidate is now the commits from base {base} to tip {tip}, in the '
+        f'reviewer worktree {target}. The delta since your last assessment is the diff of git diff {since} {tip}: '
+        f'{delta}\nEvidence: {record}\n'
+        'Assess the delta and your earlier findings, and return an updated report and verdict.'
     )
 
 
@@ -188,11 +231,13 @@ def main(argv: list[str] | None = None) -> int:
         argv: CLI arguments, defaulting to the process arguments.
 
     Returns:
-        The CLI's exit status, one if it succeeded without returning a report, or two if the CLI is
-        missing or not logged in, or the configuration is invalid.
+        The CLI's exit status, one if it succeeded without returning a report, or two if the target is not
+        an unchanged reviewer worktree, the CLI is missing or not logged in, or the configuration is invalid.
     """
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--target', type=Path, default=Path.cwd(), help='the repository or frozen worktree')
+    parser.add_argument(
+        '--target', type=Path, default=Path.cwd(), help='the reviewer worktree that worktree_gates.py prepare made',
+    )
     parser.add_argument('--record', required=True, help='the working record holding the evidence')
     parser.add_argument('--log', type=Path, required=True, help="where to write the CLI's raw events")
     parser.add_argument(
@@ -200,19 +245,23 @@ def main(argv: list[str] | None = None) -> int:
         help="an accepted boundary; required for a first assessment; repeat it for each task of a group",
     )
     parser.add_argument('--purpose', help='the purpose in a few sentences; required for a first assessment')
-    parser.add_argument('--scope', default='every changed tracked file', help='the in-scope paths')
-    parser.add_argument('--untracked', action='append', default=[], help='an in-scope untracked file; repeatable')
-    parser.add_argument('--ignore', action='append', default=[], help='an unrelated dirty path; repeatable')
+    parser.add_argument('--scope', default='every path that the range changes', help='the in-scope paths')
     parser.add_argument('--resume', metavar='SESSION', help='continue this recorded reviewer')
+    parser.add_argument('--since', metavar='TIP', help='the tip of the earlier assessment; required with --resume')
     parser.add_argument('--delta', help='what changed; required with --resume')
     args = parser.parse_args(argv)
     # The arguments are checked first, so that a wrong command line never reaches the CLI.
-    if args.resume and not args.delta:
-        parser.error('--resume needs --delta')
+    if args.resume and not (args.delta and args.since):
+        parser.error('--resume needs --since and --delta')
     if not args.resume and not (args.boundary and args.purpose):
         parser.error('a first assessment needs --boundary and --purpose')
     target = args.target.resolve()
     try:
+        if args.log.resolve().is_relative_to(target):
+            # Writing the log would change the reviewer worktree after its verification.
+            raise ValueError(f'--log {args.log} lies inside the reviewer worktree; name a path outside it')
+        base, tip = reviewed_range(target)
+        since = earlier_tip(target, args.since, tip) if args.resume else ''
         config = load_config(target)
     except ValueError as error:
         print(f'dispatch: {error}', file=sys.stderr)
@@ -222,11 +271,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f'dispatch: {problem}. {_BLOCKED}', file=sys.stderr)
         return 2
     if args.resume:
-        prompt = follow_up_prompt(target, args.record, args.delta)
+        prompt = follow_up_prompt(target, base, tip, since, args.record, args.delta)
     else:
-        prompt = first_prompt(
-            target, args.boundary, args.record, args.purpose, args.scope, args.untracked, args.ignore, config,
-        )
+        prompt = first_prompt(target, base, tip, args.boundary, args.record, args.purpose, args.scope, config)
     with args.log.open('w', encoding='utf-8') as log:
         status = subprocess.run(
             codex_command(prompt, args.resume, config), cwd=target, stdin=subprocess.DEVNULL, stdout=log,
