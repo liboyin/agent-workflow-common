@@ -11,7 +11,7 @@ This file describes the shared tools, the shared scripts and their configuration
 - This file and the tools under `.agents/tools/`.
 - `check-coverage.sh` and `update-dependencies.sh`.
 
-A project keeps its own rules in files that a sync never touches: AGENTS.md, `.agents/review-profile.md`, `tests/README.md`, DESIGN.md, the tasks, and its own objects in `agent-workflow.json`.
+A project keeps its own rules in files that a sync never touches: AGENTS.md, `.agents/review-profile.md`, `tests/README.md`, DESIGN.md, the tasks, `run-gates.sh`, and its own objects in `agent-workflow.json`.
 
 ## Python versions
 
@@ -128,7 +128,25 @@ Run `.agents/tools/snapshot.py [UNTRACKED...] > before.json` from a repository, 
 The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Each one's `--help` text describes its arguments.
 
 - [mutate.py](skills/adversarial-review/references/mutate.py) runs tests and mutants in an isolated scratch copy, and checks that the modules came from the copy.
-- [worktree_gates.py](skills/adversarial-review/references/worktree_gates.py) freezes a candidate in its own Git worktree and runs the gates there: `./check-coverage.sh`, `mypy <package>`, `ruff check .` and `.agents/tools/sync.py --check`.
+- [worktree_gates.py](skills/adversarial-review/references/worktree_gates.py) freezes a candidate in its own Git worktree. It runs the commands of the [default gate script](#run-gatessh) there, not the project's `run-gates.sh`.
+
+## run-gates.sh
+
+`./run-gates.sh` is the project's one gate command, under the rules in [WORKFLOW.md](../WORKFLOW.md#validation-and-review). The project owns it, and a sync never touches it. This is the default script of a Python project:
+
+```sh
+#! /bin/bash
+# The gates: CI, the main agent and the review procedure run this script and nothing else.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+./check-coverage.sh
+mypy <package>
+ruff check .
+.agents/tools/sync.py --check
+```
+
+- Replace `<package>` with the `package` key of `agent-workflow.json`.
+- A project MAY add gates. It MUST keep `sync.py --check`, and AGENTS.md says what the script runs.
 
 ## check-coverage.sh
 

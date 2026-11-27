@@ -161,7 +161,8 @@ The governance files are AGENTS.md, this file, [STYLE.md](STYLE.md), [tasks/READ
 **Gates.**
 
 - The final candidate of every non-trivial change MUST pass every gate in the tree that is validated. README describes how they run.
-- AGENTS.md lists the gates. A Python project's gates are `./check-coverage.sh`, `mypy <package>`, `ruff check .` and `.agents/tools/sync.py --check`, which `worktree_gates.py` runs.
+- `./run-gates.sh` at the project's root is the one gate command. CI, the main agent and the review procedure run it and nothing else. AGENTS.md says what it runs.
+- A project that installs a release MUST run `.agents/tools/sync.py --check` in it. [.agents/README.md](.agents/README.md#run-gatessh) gives the default script of a Python project.
 - A configuration-only change needs the gates too.
 - Resolve new warnings, and explain each accepted tooling warning.
 

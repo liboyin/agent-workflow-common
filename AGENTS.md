@@ -24,7 +24,10 @@ This repository publishes the shared agent workflow that its projects install at
 - A test of such a file skips below that minimum, and the skip states the reason.
 - Confirm with the user any change to a minimum version.
 
-**Gates.** The gate is `./run-gates.sh`, which matches CI. It replaces the Python project's gates that WORKFLOW.md names. This repository is the source of a release, so `sync.py --check` and `worktree_gates.py` do not apply to it.
+**Gates.** `./run-gates.sh` runs pytest with the coverage gate on Python 3.9 and on the newest stable Python, mypy on 3.9 and ruff on the newest. [README.md](README.md#development) describes it.
+
+- It runs no `sync.py --check`, because this repository is the source of a release. `worktree_gates.py` does not apply to it either.
+- CI keeps its own jobs and does not run `run-gates.sh`, because it also tests every Python version between 3.9 and the newest ([D10](DESIGN.md#d10)). Change the two files together.
 
 **Coverage.** `pyproject.toml` requires 100% statement coverage and branch coverage. Confirm a change of that threshold with the user.
 

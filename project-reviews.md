@@ -50,7 +50,7 @@ Coverage derives the import name from the distribution name and expects its dire
 
 Decide which layouts the framework supports. For the original project layout, state the prerequisites together in the installation guide. For broader support, declare source roots once and verify a consumer whose distribution and import names differ under `src/`.
 
-**Disposition:** the root-package layout is the only one supported ([D13](DESIGN.md#d13)). [T5](tasks/open/T5.md) states its prerequisites. [T3](tasks/open/T3.md) and [T4](tasks/open/T4.md) remove the hard-coded gates and the publisher's exception.
+**Disposition:** the root-package layout is the only one supported ([D13](DESIGN.md#d13)). [T5](tasks/open/T5.md) states its prerequisites. [T3](tasks/closed/T3.md) and [T4](tasks/open/T4.md) remove the hard-coded gates and the publisher's exception.
 
 ### 6. Low priority — The dependency updater promises a direct PyPI connection
 
@@ -68,7 +68,7 @@ Decide who owns index selection. If direct PyPI access is required, enforce the 
 
 Dispositions of the design choices:
 
-1. Accepted as [D10](DESIGN.md#d10), with `run-gates.sh` as the command in every project. [T3](tasks/open/T3.md) implements it.
+1. Accepted as [D10](DESIGN.md#d10), with `run-gates.sh` as the command in every project. [T3](tasks/closed/T3.md) implements it.
 2. Accepted as [D11](DESIGN.md#d11), without the freeze for uncommitted work. [T4](tasks/open/T4.md) implements it.
 3. Deferred until a few projects have used the framework. [T7](tasks/open/T7.md) holds it.
 

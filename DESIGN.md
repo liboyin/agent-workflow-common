@@ -75,7 +75,7 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 - In a project that installs a release, the script MUST run `.agents/tools/sync.py --check`.
 - This repository's CI keeps its own jobs, because it also tests the Python versions between 3.9 and the newest. Its `run-gates.sh` runs the two ends locally.
 - For the original projects, the default runs `./check-coverage.sh`, `mypy <package>`, `ruff check .` and `sync.py --check`.
-- This replaces the list of four gates that WORKFLOW.md, the tool reference and `worktree_gates.py` repeat. [T3](tasks/open/T3.md) implements it.
+- This replaces the list of four gates that WORKFLOW.md, the tool reference and `worktree_gates.py` repeat. [T3](tasks/closed/T3.md) implements it.
 
 <a id="d11"></a>**D11: the reviewer assesses committed candidates only.** The main agent commits the candidate on a work branch, and the review assesses the range from a base commit to a tip commit.
 
@@ -104,7 +104,7 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 
 <a id="d15"></a>**D15: the implementation choices of T3 to T5.** The user settled them on 27 November 2026. Each task's decision points hold the options and the trade-offs.
 
-- [T3](tasks/open/T3.md#decision-points): this repository's CI keeps its own jobs.
+- [T3](tasks/closed/T3.md#decision-points): this repository's CI keeps its own jobs.
 - [T4](tasks/open/T4.md#decision-points): the tip is the source checkout's `HEAD`, and the base defaults to its merge base with `main`. The candidate includes task closure with the verdict pending. A tool checks that the tree for `main` equals the reviewed tip, except for verdicts and evidence appended to the named completion records. A fix is a new commit. The next release is `v2.0.0`.
 - T4: the landing operation fast-forwards the destination branch to the exact checked commit. If the branch diverges, integrate its new tip into the candidate, rerun the gates and obtain a follow-up review before landing.
 - T4: the preparation refuses uncommitted changes in the source checkout, except in the paths that `worktree_gates.local_only` declares. A project moves local-only content into ignored files where it can.
