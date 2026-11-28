@@ -11,6 +11,7 @@
 # pattern or --cov-reset can still drop one. A module is a .py file under the package directory whose
 # name, and each directory name between, is a Python identifier. The gate refuses a symlinked
 # directory in the package, a symlink whose target it cannot inspect, and a directory that it cannot list.
+# It also refuses a report without branch data, which needs branch = true under [tool.coverage.run].
 #
 # Usage: ./check-coverage.sh [pytest options...]
 # Extra arguments are forwarded to pytest. Selecting a subset of tests makes the per-file gate
@@ -77,7 +78,7 @@ PY
 # package directory that is a symlink resolves to its target on both sides, so the check also requires
 # the resolved package to lie inside the working directory. When agent-workflow.json has a package key,
 # which mutate.py reads, it must name the same package, because the two tools would otherwise test
-# different code.
+# different code. A symlinked agent-workflow.json is refused, because the gate reads only the project's own.
 package="$(python3 -P - <<'PY'
 """Print the project's package, or exit with a message unless it resolves to the working directory's."""
 import importlib.util
