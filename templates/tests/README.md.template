@@ -1,0 +1,12 @@
+# Writing tests
+
+This file owns the conventions for the tests of this project. [WORKFLOW.md](../WORKFLOW.md#tests) and [AGENTS.md](../AGENTS.md) own the rules that they apply.
+
+## Layout
+
+- <Where the tests live, and how each test file is named.>
+
+## Owned state
+
+- Each test keeps every file that it reads or writes under its own `tmp_path`.
+- <How a test replaces each external service, such as with a fake or a stub.>

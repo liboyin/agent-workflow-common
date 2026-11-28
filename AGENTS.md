@@ -15,6 +15,7 @@ This repository publishes the shared agent workflow that its projects install at
 - [DESIGN.md](DESIGN.md) owns the release model, the layout that a project installs, and the user's accepted decisions.
 - [release.json](release.json) lists the published files. Each one lives here at the path that a project installs it at.
 - [.agents/README.md](.agents/README.md) is published too. It describes the tools to the projects.
+- [templates/](templates/) holds a minimal version of each local file of a project. It is not published. [tests/test_templates.py](tests/test_templates.py) builds a project from it, and [README.md](README.md#adopt-the-workflow) says how to use it.
 
 **Python versions.**
 

@@ -1,0 +1,8 @@
+{
+  "package": "my_app",
+  "dispatch": {
+    "model": "gpt-6.2-sol",
+    "effort": "high",
+    "safety": "Never read .env."
+  }
+}

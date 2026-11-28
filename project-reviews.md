@@ -32,7 +32,7 @@ The shared workflow promises harness independence. The review skill specifies a 
 
 Decide whether every project needs a Codex reviewer. If so, document the prerequisite and host-access decision at installation. If projects may choose another reviewer, define the required inputs, independence and verdict. Check that a non-Codex adopter can identify its approved review path before starting work.
 
-**Disposition:** Codex stays the reviewer of every project ([D12](DESIGN.md#d12)). [T5](tasks/open/T5.md) documents the prerequisite and the host-access decision.
+**Disposition:** Codex stays the reviewer of every project ([D12](DESIGN.md#d12)). [T5](tasks/closed/T5.md) documents the prerequisite and the host-access decision.
 
 ### 4. Medium priority — First installation leaves prerequisites undisclosed
 
@@ -42,7 +42,7 @@ Projects own those files by design. The installation guide ends with running pro
 
 Move the reusable onboarding steps into the guide. Identify what a new consumer creates and what a migrating consumer preserves. Follow the guide in a minimal temporary consumer through the documentation check, gates and review-prompt preparation.
 
-**Disposition:** validated by the same probe. [T5](tasks/open/T5.md) writes the guide.
+**Disposition:** validated by the same probe. [T5](tasks/closed/T5.md) writes the guide.
 
 ### 5. Medium priority — The tools assume one package at the repository root
 
@@ -50,7 +50,7 @@ Coverage derives the import name from the distribution name and expects its dire
 
 Decide which layouts the framework supports. For the original project layout, state the prerequisites together in the installation guide. For broader support, declare source roots once and verify a consumer whose distribution and import names differ under `src/`.
 
-**Disposition:** the root-package layout is the only one supported ([D13](DESIGN.md#d13)). [T5](tasks/open/T5.md) states its prerequisites. [T3](tasks/closed/T3.md) and [T4](tasks/closed/T4.md) remove the hard-coded gates and the publisher's exception.
+**Disposition:** the root-package layout is the only one supported ([D13](DESIGN.md#d13)). [T5](tasks/closed/T5.md) states its prerequisites. [T3](tasks/closed/T3.md) and [T4](tasks/closed/T4.md) remove the hard-coded gates and the publisher's exception.
 
 ### 6. Low priority — The dependency updater promises a direct PyPI connection
 

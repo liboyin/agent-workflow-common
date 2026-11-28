@@ -93,6 +93,15 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 - It prints what it added, replaced and removed. Review the diff, run the gates, and commit the files with `agent-workflow.json`.
 - The exit status is 0 on success, 1 when `--check` finds a difference, and 2 when the command cannot run.
 
+## Update to a release
+
+This file describes the release that the project has installed, not the one that it moves to. Follow the instructions of the destination tag, at `https://github.com/liboyin/agent-workflow-common/blob/<tag>/.agents/README.md`.
+
+1. Read the destination tag's message and its `.agents/README.md`. Note each local file and each key of `agent-workflow.json` that the new release needs.
+2. On a work branch, with a clean working tree in the paths that the release manages, run `.agents/tools/sync.py . --ref <tag>`.
+3. Review the diff, and make the local changes that the new release needs.
+4. Run `.agents/tools/check_docs.py` and `./run-gates.sh`. Commit the update as one change, under the rules of [WORKFLOW.md](../WORKFLOW.md#validation-and-review).
+
 ## check_docs.py
 
 Run `.agents/tools/check_docs.py` from a repository.

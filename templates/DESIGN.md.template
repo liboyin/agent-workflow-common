@@ -1,0 +1,15 @@
+# Design
+
+This file owns the product requirements, the architecture, the product contracts, the design rationale and the user's accepted decisions.
+
+## 1. Requirements
+
+<What the product must do, and for whom.>
+
+## 2. Architecture
+
+<The modules, the data flow and the deployment.>
+
+## 3. Decisions
+
+<a id="d1"></a>**D1: <the decision>.** <Its rationale, the date that the user accepted it, and the tasks that it affects.>

@@ -1,0 +1,34 @@
+This file owns the working principles of this project and the standards that every change must meet.
+
+- All agents MUST read [WORKFLOW.md](WORKFLOW.md), and follow it, this file and the user's explicit instructions.
+- Platform instructions with a higher priority prevail.
+- The capitalized requirement words, such as MUST and MAY, have the meanings that BCP 14 (RFC 2119 and RFC 8174) defines.
+
+# This Project
+
+Replace each placeholder in angle brackets. The sections below add what is specific to this project.
+
+**Environment.** <Where development happens, such as a dev container, and what an agent does outside it.>
+
+**Documents.** [DESIGN.md](DESIGN.md) owns the product requirements, the architecture and the user's accepted decisions. <Further documents and their subjects.>
+
+**Public interfaces.** <Each interface whose signature or meaning a change could affect, such as an HTTP contract, a CLI, a setting or an on-disk layout.>
+
+**Gates.** `./run-gates.sh` runs `./check-coverage.sh`, `mypy my_app`, `ruff check .` and `.agents/tools/sync.py --check`.
+
+**Tests.**
+
+- No test reaches <each external service, such as a live API>.
+- <The project's high-impact invariants, which need mutation evidence.>
+
+**Review.** The user chose <the main harness> as the main harness. Every formal review uses Codex.
+
+- <Under Codex:> the main agent starts the reviewer as a Codex subagent.
+- <Under any other harness:> `dispatch.py` runs the Codex CLI without its sandbox, on the host. The user accepted that on <the date>.
+- Ask the user before the first dispatch of each change.
+
+**Safety.**
+
+- <The project's host data, which no development run or test run reads or writes.>
+- <The actions that need the user's explicit authorization.>
+- Never read a `.env` file.

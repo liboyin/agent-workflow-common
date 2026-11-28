@@ -48,6 +48,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 - `.agents/review-profile.md` holds the project's review focus areas and its scratch-copy safety rules. The review skill tells the reviewer to read it.
 - `tests/README.md`, DESIGN.md, the tasks and the project's own objects in `agent-workflow.json` stay local.
 - A synced file links only to files that every project has: AGENTS.md, DESIGN.md, `tests/README.md` and the review profile. It links to no anchor in a local file.
+- This repository's unpublished [templates/](templates/) holds a minimal version of each local file, and a test builds a project from it ([T5](tasks/closed/T5.md)).
 
 <a id="d6"></a>**D6: this repository uses what it publishes.** It holds the synced files at their project paths, follows the shared rules, and adds its own sections in AGENTS.md. Their tests live here, and the projects no longer copy them.
 
@@ -90,12 +91,12 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 
 - A main agent under Codex starts the reviewer as a Codex subagent, and needs nothing more.
 - A main agent under any other harness uses `dispatch.py`. That path needs the Codex CLI with a login, and the project accepts that the CLI runs without its sandbox on the host.
-- The installation guide states this before the first review, and the project records the host-access decision in AGENTS.md. [T5](tasks/open/T5.md) implements it.
+- The installation guide states this before the first review, and the project records the host-access decision in AGENTS.md. [T5](tasks/closed/T5.md) implemented it.
 
 <a id="d13"></a>**D13: the supported layout is one package at the repository root.** Its import name is the `pyproject.toml` project name with dashes replaced by underscores, and the `package` key of `agent-workflow.json` names the same package.
 
 - All four original projects use this layout. A `src/` layout and an import name that differs from the project name are not supported.
-- The installation guide states these prerequisites together. [T5](tasks/open/T5.md) implements it.
+- The installation guide states these prerequisites together, and `check-coverage.sh` refuses a `package` key that differs. [T5](tasks/closed/T5.md) implemented it.
 
 <a id="d14"></a>**D14: `update-dependencies.sh` inherits the project's uv index settings.** The script selects no index. uv's own configuration, such as `UV_DEFAULT_INDEX`, `uv.toml` and `[tool.uv]`, decides where the lock resolves.
 
@@ -125,7 +126,7 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 - [T4](tasks/closed/T4.md#decision-points): the tip is the source checkout's `HEAD`, and the base defaults to its merge base with `main`. The candidate includes task closure with the verdict pending. A tool checks that the tree for `main` equals the reviewed tip, except for verdicts and evidence appended to the named completion records. A fix is a new commit. The next release is `v2.0.0`.
 - T4: the landing operation fast-forwards the destination branch to the exact checked commit. If the branch diverges, integrate its new tip into the candidate, rerun the gates and obtain a full assessment against the new base before landing.
 - T4: the preparation refuses uncommitted changes in the source checkout, except in the paths that `worktree_gates.local_only` declares. A project moves local-only content into ignored files where it can.
-- [T5](tasks/open/T5.md#decision-points): README holds the first adoption, and `.agents/README.md` the update steps. Unsynced templates come with a test. `dispatch.py` gains a prompt-only mode, and AGENTS.md records the host-access decision. `check-coverage.sh` checks the `package` key, and the switch-over notes keep each project's specifics.
+- [T5](tasks/closed/T5.md#decision-points): README holds the first adoption, and `.agents/README.md` the update steps. Unsynced templates come with a test. `dispatch.py` gains a prompt-only mode, and AGENTS.md records the host-access decision. `check-coverage.sh` checks the `package` key, and the switch-over notes keep each project's specifics.
 
 <a id="d18"></a>**D18: keep the final reviewed tip in the destination history.** This supersedes the post-review squash in D11 and the landing procedure in D15. The completion record can cite the commit the reviewer assessed.
 

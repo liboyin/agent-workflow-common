@@ -1,0 +1,12 @@
+# Review Profile
+
+This file names the review focus areas and the scratch-copy safety rules of this project. The [review skill](skills/adversarial-review/SKILL.md) tells the reviewer to read it. It is local to this project, and a sync never touches it.
+
+## Focus areas
+
+- <Each area where a defect costs most, such as data loss, a transaction or a retry.>
+
+## Scratch-copy safety
+
+- A scratch copy does not isolate settings, services or host data. The safety rules of [AGENTS.md](../AGENTS.md) apply to every scratch run.
+- <How a probe or a mutant keeps away from each external service and from the host data.>

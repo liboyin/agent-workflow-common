@@ -37,10 +37,12 @@ These rules settle conflicts between documents:
 
 - If the harness is more restrictive than that environment assumes, follow its enforced policy and report the mismatch.
 
-**Harnesses.** The workflow works with any agent harness, such as Claude Code, Codex or Gemini CLI.
+**Harnesses.** The user chooses the main harness, such as Claude Code, Codex or Gemini CLI. Every formal review uses Codex as the reviewer.
 
+- The [review skill](.agents/skills/adversarial-review/SKILL.md#reviewer-session) says how each main harness starts the reviewer.
+- Under a harness other than Codex, the dispatch needs the Codex CLI with a login, and it runs the CLI on the host without its sandbox. AGENTS.md records that the project accepts this.
 - AGENTS.md is the one instruction file. If a harness reads another file by default, such as CLAUDE.md or GEMINI.md, configure it to read AGENTS.md, or make that file only point to AGENTS.md.
-- A rule never depends on one harness's features, such as its memory, its skills directory or its subagents. A skill is a Markdown file that any agent reads by its path.
+- Apart from the reviewer, a rule never depends on one harness's features, such as its memory, its skills directory or its subagents. A skill is a Markdown file that any agent reads by its path.
 
 **Before a change.**
 
