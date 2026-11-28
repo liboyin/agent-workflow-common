@@ -35,7 +35,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 |---|---|
 | `.agents/skills/adversarial-review/` | The review skill, its references, `mutate.py` and `worktree_gates.py` |
 | `.agents/skills/grouped-task-execution/SKILL.md` | The grouped task skill |
-| `.agents/tools/` | `check_docs.py`, `snapshot.py`, `dispatch.py` and `sync.py` |
+| `.agents/tools/` | `check_docs.py`, `dispatch.py` and `sync.py` |
 | `.agents/README.md` | The reference for the shared tools, the scripts and `agent-workflow.json` |
 | `WORKFLOW.md` | The shared workflow rules |
 | `STYLE.md` | The writing rules and the glossary |
@@ -54,7 +54,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 
 ## 3. Configuration
 
-<a id="d7"></a>**D7: the package name comes from `agent-workflow.json`.** `mutate.py` reads its top-level `package` key. `check-coverage.sh` derives the package from the `pyproject.toml` project name, with dashes replaced by underscores, so that it stays byte-identical in every project.
+<a id="d7"></a>**D7: the package name comes from `agent-workflow.json`.** `mutate.py` reads its top-level `package` key. `check-coverage.sh` derives the package from the `pyproject.toml` project name, with dashes replaced by underscores, so that it stays byte-identical in every project, and refuses a `package` key that differs ([D13](#d13)).
 
 <a id="d8"></a>**D8: the reviewer's model and effort come only from `agent-workflow.json`.** `dispatch.py` requires `dispatch.model` and `dispatch.effort`, and no skill names a model.
 
@@ -62,30 +62,30 @@ This file owns the release model of the shared workflow, the layout that a proje
 
 <a id="d9"></a>**D9: each file states its minimum Python.**
 
-- The tools, `sync.py` and `worktree_gates.py` run on Python 3.9 and use only the standard library. Python 3.9 is supported only because macOS 27 Golden Gate provides it. Revisit the minimum after the next macOS release.
-- `check-coverage.sh` and `mutate.py` run on the project's Python. Their minimum is 3.11, because the script uses `python3 -P` and the projects range from 3.11 to 3.14.
+- The tools, `sync.py` and `worktree_gates.py` run on Python 3.9 and use only the standard library. Python 3.9 stays supported because macOS 27 Golden Gate provides it. A Swift project on macOS 27 has a Python testing framework that may require this repository ([D24](#d24)). Revisit the minimum after the next macOS release.
+- `check-coverage.sh` and `mutate.py` run on the project's Python. Their minimum is 3.11, because the script uses `python3 -P` and the projects range from 3.11 to 3.15.
 - CI runs the tests on every minor version from 3.9 to the newest stable release.
 
-## 5. Decisions for the next release
+## 5. Decisions for v2.0.0
 
-The user accepted these decisions on 27 November 2026, after the [framework review](project-reviews.md). They describe the next release. The current release still behaves as the sections above describe, until the named task closes.
+<a id="5-decisions-for-the-next-release"></a>The user accepted D10 to D20 on 27 November 2026 after the [v1.0.0 review](project-reviews.md#findings-and-acceptance-checks), and D21 to D24 on 28 November 2026 after the [pre-v2.0.0 review](project-reviews.md#project-review-before-v200).
 
 <a id="d10"></a>**D10: each project owns one gate command, `run-gates.sh`.** CI, the main agent and the review procedure run `./run-gates.sh` and nothing else. AGENTS.md says what it runs.
 
 - The script is local, and a sync never touches it, so each project chooses its own gates.
 - In a project that installs a release, the script MUST run `.agents/tools/sync.py --check`.
 - This repository's CI keeps its own jobs, because it also tests the Python versions between 3.9 and the newest. Its `run-gates.sh` runs the two ends locally.
-- For the original projects, the default runs `./check-coverage.sh`, `mypy <package>`, `ruff check .` and `sync.py --check`.
-- This replaces the list of four gates that WORKFLOW.md, the tool reference and `worktree_gates.py` repeat. [T3](tasks/closed/T3.md) implements it.
+- For the original projects, the default runs `./check-coverage.sh`, `mypy <package>`, `ruff check .`, `.agents/tools/check_docs.py` ([D23](#d23)) and `sync.py --check`.
+- This replaced the list of four gates that WORKFLOW.md, the tool reference and `worktree_gates.py` repeated. [T3](tasks/closed/T3.md) implemented it.
 
 <a id="d11"></a>**D11: the reviewer assesses committed candidates only.** The main agent commits the candidate on a work branch, and the review assesses the range from a base commit to a tip commit.
 
 - A commit identifies the content exactly, gives a base-to-tip diff, and is available on another machine once it is pushed.
 - Review fixes are new commits on the branch. The main agent squashed them before the merge, until [D18](#d18) kept every reviewed commit.
 - The freeze of uncommitted work is removed, with the parallel-candidates procedure. Parallel work happens on another branch or in another Git worktree.
-- A simplified `worktree_gates.py` stays. It runs `./run-gates.sh` in a fresh worktree at the tip. After the gates and identity check pass, it creates a separate reviewer worktree at the same commit. It disables hooks and checks the tip's containment before the gates. Logic, documentation and workflows that only the freeze needed go.
+- A simplified `worktree_gates.py` stays. It runs `./run-gates.sh` in a fresh worktree at the tip. After the gates and identity check pass, it creates a separate reviewer worktree at the same commit. It disables hooks and checks the tip's containment before the gates. Logic, documentation and workflows that only the freeze needed went.
 - The user first chose to remove `worktree_gates.py`. The review of T4's plan showed that a commit still needs those tested safeguards, so the user chose to keep the simplified tool.
-- Branches and squashes are now open and encouraged, so the freeze no longer pays for its complexity. [T4](tasks/closed/T4.md) implements it.
+- Branches and squashes are now open and encouraged, so the freeze no longer pays for its complexity. [T4](tasks/closed/T4.md) implemented it.
 
 <a id="d12"></a>**D12: the user chooses the main harness, and every formal review uses Codex.** The installed WORKFLOW.md states both rules and links to the review skill for the dispatch procedure.
 
@@ -102,6 +102,14 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 
 - The project owns that choice. A lock resolved through a mirror records the mirror's URLs, and the documentation says so.
 - [T6](tasks/closed/T6.md) corrected the documentation, which promised a direct connection to PyPI.
+
+<a id="d15"></a>**D15: the implementation choices of T3 to T5.** The user settled them on 27 November 2026. Each task's decision points hold the options and the trade-offs.
+
+- [T3](tasks/closed/T3.md#decision-points): this repository's CI keeps its own jobs.
+- [T4](tasks/closed/T4.md#decision-points): the tip is the source checkout's `HEAD`, and the base defaults to its merge base with `main`. The candidate includes task closure with the verdict pending. A tool checks that the tree for `main` equals the reviewed tip, except for verdicts and evidence appended to the named completion records. A fix is a new commit. The next release is `v2.0.0`.
+- T4: the landing operation fast-forwards the destination branch to the exact checked commit. If the branch diverges, integrate its new tip into the candidate, rerun the gates and obtain a full assessment against the new base before landing.
+- T4: the preparation refuses uncommitted changes in the source checkout, except in the paths that `worktree_gates.local_only` declares. A project moves local-only content into ignored files where it can.
+- [T5](tasks/closed/T5.md#decision-points): README holds the first adoption, and `.agents/README.md` the update steps. Unsynced templates come with a test. `dispatch.py` gains a prompt-only mode, and AGENTS.md records the host-access decision. `check-coverage.sh` checks the `package` key, and the switch-over notes keep each project's specifics.
 
 <a id="d16"></a>**D16: agentic operations are sequential.** The user decided it on 27 November 2026. [WORKFLOW.md](WORKFLOW.md#scope-and-decisions) states the obligation, and this decision holds the reason why the tools rely on it.
 
@@ -120,27 +128,42 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 - Nor do they guard against a path name that ends in a space or holds a carriage return, or a symlink chain that leaves the tree and returns. An edit that Git's filters hide from `git status` is out of scope too.
 - [T4](tasks/closed/T4.md)'s review rounds added such guards, and the simplification after its review removed them.
 
-<a id="d15"></a>**D15: the implementation choices of T3 to T5.** The user settled them on 27 November 2026. Each task's decision points hold the options and the trade-offs.
-
-- [T3](tasks/closed/T3.md#decision-points): this repository's CI keeps its own jobs.
-- [T4](tasks/closed/T4.md#decision-points): the tip is the source checkout's `HEAD`, and the base defaults to its merge base with `main`. The candidate includes task closure with the verdict pending. A tool checks that the tree for `main` equals the reviewed tip, except for verdicts and evidence appended to the named completion records. A fix is a new commit. The next release is `v2.0.0`.
-- T4: the landing operation fast-forwards the destination branch to the exact checked commit. If the branch diverges, integrate its new tip into the candidate, rerun the gates and obtain a full assessment against the new base before landing.
-- T4: the preparation refuses uncommitted changes in the source checkout, except in the paths that `worktree_gates.local_only` declares. A project moves local-only content into ignored files where it can.
-- [T5](tasks/closed/T5.md#decision-points): README holds the first adoption, and `.agents/README.md` the update steps. Unsynced templates come with a test. `dispatch.py` gains a prompt-only mode, and AGENTS.md records the host-access decision. `check-coverage.sh` checks the `package` key, and the switch-over notes keep each project's specifics.
-
 <a id="d18"></a>**D18: keep the final reviewed tip in the destination history.** This supersedes the post-review squash in D11 and the landing procedure in D15. The completion record can cite the commit the reviewer assessed.
 
 - The main agent may squash before review. Review fixes are new commits. If the agent later rewrites the candidate, the rewritten tip needs a review.
 - One evidence commit has the final reviewed tip as its sole parent. Its only changes are appends to the named completion records.
-- The destination must be at the prepared base. An already landed evidence commit permits an idempotent retry. One fast-forward brings the reviewed tip and its evidence to the destination together. [T8](tasks/closed/T8.md) implements the landing.
+- The destination must be at the prepared base. An already landed evidence commit permits an idempotent retry. One fast-forward brings the reviewed tip and its evidence to the destination together. [T8](tasks/closed/T8.md) implemented the landing.
 
 <a id="d19"></a>**D19: use the prepared candidate to identify each review.** A follow-up compares the tip of the previous assessment with the new tip. A changed base needs a full assessment because a tip-to-tip diff can hide a discarded destination change. A finished reviewer worktree cannot start another assessment. [T9](tasks/closed/T9.md) covers follow-ups.
 
 - Keep the separate gate and reviewer worktrees of D11. Ignored gate output can affect what a reviewer sees in a reused checkout.
 - Verify the same reviewer root, base and tip before dispatch and before accepting the verdict. A clean starting state under D17 makes before-and-after snapshot files redundant.
-- [T10](tasks/closed/T10.md) retires snapshots from this procedure. Removal of the published snapshot command would require a separate compatibility decision.
+- [T10](tasks/closed/T10.md) retired snapshots from this procedure, and [D21](#d21) removes `snapshot.py` before `v2.0.0`.
 
 <a id="d20"></a>**D20: distinguish a safe failure from a false success.** This refines D17. A visible failure that an operator can safely retry needs little extra handling. Git can also succeed on the wrong range or checkout.
 
 - The review tools must detect a wrong input when accepting it could certify the wrong work, land unreviewed changes or destroy unique data.
-- [T11](tasks/closed/T11.md) aligns the guidance with this distinction. WORKFLOW owns the single-writer obligation, and D16 owns its rationale.
+- [T11](tasks/closed/T11.md) aligned the guidance with this distinction. WORKFLOW owns the single-writer obligation, and D16 owns its rationale.
+
+<a id="d21"></a>**D21: remove `snapshot.py` before `v2.0.0`.** No workflow step uses snapshots after D19, and no consumer has migrated to `v2.0.0`.
+
+- Removing `.agents/tools/snapshot.py` now avoids carrying an unused tool until `v3.0.0`.
+- [T13](tasks/open/T13.md) deletes the script, its tests, its `release.json` entry and its active references.
+
+<a id="d22"></a>**D22: harden `mutate.py` and `dispatch.py` for default `uv` projects and committed candidates.** The user decided this on 28 November 2026.
+
+- `mutate.py` ignores files inside the active virtual environment (`sys.prefix != sys.base_prefix`) in its repository-escape check, so a default in-repo `.venv` works. Application modules must still load from the scratch copy, and non-venv modules from the original repository still fail provenance.
+- `mutate.py` drops its obsolete `--untracked` option, which belonged to v1.0.0 uncommitted candidates.
+- `pytest-randomly` is a mandatory prerequisite for projects using `mutate.py`.
+- `dispatch.py` refuses a finished reviewer worktree during `--dry-run` too, and refuses conflicting mode flags. `worktree_gates.py finish` keeps `--root`, `--base` and `--tip` required to preserve D19. [T14](tasks/open/T14.md) and [T16](tasks/open/T16.md) implement this.
+
+<a id="d23"></a>**D23: run `check_docs.py` in `run-gates.sh` and CI, and add `--base`.** The user decided this on 28 November 2026.
+
+- The mechanical prose style rules of `STYLE.md` stay.
+- `check_docs.py --base COMMIT` diffs against `COMMIT` instead of `HEAD`, so projects using `changed_lines_only` can validate committed ranges.
+- `run-gates.sh`, `templates/run-gates.sh` and `.github/workflows/CI.yaml` run `.agents/tools/check_docs.py`. [T15](tasks/open/T15.md) implements this.
+
+<a id="d24"></a>**D24: keep Python 3.9 for host tools and defer `check-coverage.sh` and `package` consolidation.** The user decided this on 28 November 2026.
+
+- Python 3.9 stays the host-tool minimum ([D9](#d9)), because a Swift project on macOS 27 still has a Python testing framework that may require this repository.
+- Replacing `check-coverage.sh` with a Python tool and making `agent-workflow.json`'s `package` key optional wait until after `v2.0.0` and a move to Python 3.11 or later ([T17](tasks/open/T17.md)).

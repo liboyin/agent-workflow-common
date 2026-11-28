@@ -77,3 +77,100 @@ Dispositions of the design choices:
 The assessment checked the publisher's documents, tool implementations and release manifest. The publisher's documentation check passed across 17 files before this report. The installation and coverage probes used temporary directories. The assessment did not run the full Python matrix, dispatch a live reviewer or access sibling project checkouts.
 
 The earlier release record documents successful installation and offline integrity checks in clones of all four original projects. It leaves each consumer's gates for its switch-over. [Recorded migration evidence](tasks/closed/T1.md#dry-run).
+
+---
+
+## Project review before v2.0.0
+
+Reviewed on 28 November 2026 at commit `09c0700` on `main`.
+
+Hold tagging `v2.0.0` until the adoption defects and breaking-release choices below are settled. The pin-and-copy model, committed review ranges and project-owned `run-gates.sh` are sound, and `check_docs.py` passes cleanly. The review found two silent adoption blockers in `mutate.py`, three failing tests under a non-`0022` umask, code and documentation drift, and an unused v1.0.0 tool still scheduled for publication.
+
+### Decisions before tagging v2.0.0
+
+Because no consumer project has migrated yet, changes to published paths, `agent-workflow.json` keys, CLI contracts, minimum Python versions and `templates/` are cheapest before `v2.0.0`. The user settled all nine items on 28 November 2026:
+
+1. **Remove `snapshot.py` before `v2.0.0`.** Accepted ([D21](DESIGN.md#d21), [T13](tasks/open/T13.md)).
+2. **Ignore the active virtual environment in [mutate.py](.agents/skills/adversarial-review/references/mutate.py)'s repository escape check.** Accepted ([D22](DESIGN.md#d22), [T14](tasks/open/T14.md)).
+3. **Run [check_docs.py](.agents/tools/check_docs.py) in `run-gates.sh` and CI, keeping mechanical style rules and adding `--base`.** Accepted ([D23](DESIGN.md#d23), [T15](tasks/open/T15.md)).
+4. **Keep Python 3.9 for host tools.** Accepted ([D9](DESIGN.md#d9), [D24](DESIGN.md#d24)). A Swift project on macOS 27 still has a Python testing framework that may require this repository.
+5. **Defer replacing [check-coverage.sh](check-coverage.sh) with a Python tool past `v2.0.0`.** Accepted ([D24](DESIGN.md#d24), [T17](tasks/open/T17.md)).
+6. **Keep `agent-workflow.json`'s `package` key required until Python 3.11 or later.** Accepted ([D24](DESIGN.md#d24), [T17](tasks/open/T17.md)).
+7. **Make `pytest-randomly` a mandatory prerequisite.** Accepted ([D22](DESIGN.md#d22), [T16](tasks/open/T16.md)).
+8. **Update `templates/` with risk appetite and scoped dispatch approval before consumer migration.** Accepted ([T16](tasks/open/T16.md)).
+9. **Apply breaking CLI cleanups while keeping `finish`'s `--root`, `--base` and `--tip` flags.** Accepted ([D22](DESIGN.md#d22), [T14](tasks/open/T14.md)). `mutate.py` drops `--untracked`, and `dispatch.py` refuses finished worktrees during `--dry-run` and conflicting flags.
+
+The user also approved fixing every straightforward pre-`v2.0.0` defect in [T14](tasks/open/T14.md) and [T16](tasks/open/T16.md). Simplifying `sync.py` under [D17](DESIGN.md#d17) is non-breaking for ordinary repositories and stays deferred past `v2.0.0`.
+
+### Internal consistency findings
+
+- **High priority — `mutate.py` fails on a default `uv sync` checkout.** Its provenance check rejects any imported module under the repository root, which includes `pytest` and dependencies in `.venv`. [README](README.md#prerequisites) recommends `uv sync` without stating that `.venv` must live outside the repository.
+- **High priority — `mutate.py` requires `pytest-randomly` and `pytest-cov` without documenting them.** It passes `--randomly-seed=20261108` and `--no-cov` unconditionally to `pytest`. Neither [README](README.md#prerequisites), [.agents/README.md](.agents/README.md#python-versions), nor `mutate.py` lists `pytest-randomly` as a prerequisite, so a new project fails with pytest exit 4.
+- **High priority — Three `sync.py` tests assume `umask` is `0022`.** [sync.py](.agents/tools/sync.py) applies the process umask when writing files, but [tests/test_sync.py](tests/test_sync.py) hard-codes `0o644` and `0o755`. Those three tests fail under `umask 0000` and under the Linux desktop default `umask 0002`.
+- **Medium priority — `worktree_gates.py` still uses `core.hooksPath=/dev/null` for hook isolation.** [T1](tasks/closed/T1.md#first-ci-run) showed that Git 2.56 still runs `hook.<name>.command` hooks under `core.hooksPath=/dev/null`, so `sync.py` isolated Git configuration instead. [worktree_gates.py](.agents/skills/adversarial-review/references/worktree_gates.py) still relies on `NO_HOOKS`, including during `land`, while its docstring promises no repository hook runs.
+- **Medium priority — `check_docs.py` is absent from `run-gates.sh` and CI, and cannot gate `changed_lines_only` commits.** [WORKFLOW.md](WORKFLOW.md#validation-and-review) requires `check_docs.py` before every Markdown commit while naming `./run-gates.sh` the sole gate command. Because `check_docs.py` runs `git diff HEAD`, `changed_lines_only` checks become silent no-ops once a candidate is committed under [D11](DESIGN.md#d11).
+- **Medium priority — `snapshot.py` is retired from the workflow yet still published in `release.json`.** [D19](DESIGN.md#d19) and [.agents/README.md](.agents/README.md) retired snapshots from review, and `snapshot.py` still described the removed frozen working tree. Keeping 193 lines of code and 328 lines of tests in `v2.0.0` defers cleanup to `v3.0.0`.
+- **Medium priority — `worktree_gates.py` lacks type validation for `agent-workflow.json`.** Unlike the other tools, `load_local_only` turns a string `local_only` into single-character paths and lets a non-object document crash with an uncaught traceback.
+- **Low priority — `dispatch.py --dry-run` skips finished-worktree checks and ignores conflicting flags.** A dry run exits 0 on a finished worktree that a real dispatch refuses with exit 2. Combining `--resume` with first-assessment flags, or passing `--delta` without `--resume`, is silently ignored.
+- **Low priority — `run-gates.sh` emits a `VIRTUAL_ENV` mismatch warning when invoked from an activated venv.** Unsetting `VIRTUAL_ENV` in [run-gates.sh](run-gates.sh) removes the warning.
+- **Low priority — Documentation and publisher metadata have drifted from `main`.**
+  - [DESIGN.md](DESIGN.md#5-decisions-for-the-next-release) still frames closed tasks T2 to T11 as pending for the next release and lists D15 after D17.
+  - [AGENTS.md](AGENTS.md) omits the `Public interfaces` and `Review` sections that [tasks/README.md](tasks/README.md#bound-a-task) and [templates/AGENTS.md.template](templates/AGENTS.md.template) expect, and omits [project-reviews.md](project-reviews.md) from its Documents list.
+  - [templates/AGENTS.md.template](templates/AGENTS.md.template) places dispatch approval unconditionally under `Review`, even for Codex projects that do not run `dispatch.py`.
+  - [agent-workflow.json](agent-workflow.json) sets `package` to the test fixture `review_repo`, and `.claude/settings.json` plus the `.claude/skills` symlink are committed without documentation in `AGENTS.md` or `README.md`.
+  - [evidence-reuse.md](.agents/skills/adversarial-review/references/evidence-reuse.md) still mentions in-scope untracked inputs, and [check-coverage.sh](check-coverage.sh) and [update-dependencies.sh](update-dependencies.sh) still mention a dev container in comments and errors.
+  - [.agents/README.md](.agents/README.md#syncpy) and `sync.py` still use `v1.0.0` in examples, [pyproject.toml](pyproject.toml) still sets `version = "0.1.0"`, and `worktree_gates.py land` gives a conflated message when a branch is simply behind `review.base`.
+
+### Duplications in rules and tooling
+
+- **Repeated prose across four documents.** The Python version matrix, the synced-files list and the root-package rule each appear in three or four files. The harness and evidence-retention rules repeat too, conflicting with [STYLE.md](STYLE.md#structure) rule 5.
+- **Dual package configuration.** Consumer projects declare the package name in both `pyproject.toml` and `agent-workflow.json`, requiring extra cross-check code in [check-coverage.sh](check-coverage.sh).
+- **Duplicated low-level helpers across six standalone scripts.** Config parsing (`agent-workflow.json`), Git subprocess wrappers, atomic temp-file writes and symlink-containment walks are each re-implemented five or six times with subtle behavioral drift.
+
+### Overengineering and over-defensiveness
+
+- **Defensive asymmetry across tools.** [D17](DESIGN.md#d17) simplified `worktree_gates.py` for ordinary repositories, while [sync.py](.agents/tools/sync.py) still carries roughly 250 lines of pre-D17 defenses. Those cover exotic states such as `filter.unset` drivers, dual temp-repo conversion simulation and `core.attributesFile` pointing at a synced file. [check-coverage.sh](check-coverage.sh) also keeps symlinked-directory guards that D17 put out of scope.
+- **Bash wrapper around four inline Python programs.** [check-coverage.sh](check-coverage.sh) starts `python3` four times and invokes `pytest` separately, leaving about 180 lines of embedded Python outside `mypy`, `ruff` and `coverage.py`.
+- **High review-lifecycle ceremony.** A normal change uses `prepare`, `start`, `dispatch`, `verify`, `finish`, `land` and `remove`. It also copies `--root`, `--base` and `--tip` into `finish` and leaves intermediate worktrees on disk until landing.
+- **Cost of 100% branch coverage on CLI glue.** Covering every defensive CLI branch across roughly 2,800 lines of tools requires roughly 5,600 lines of tests and slows local gates to several minutes.
+- **Heuristic prose linting in `check_docs.py`.** Link, anchor and task checks give clear signal. Regex checks for word counts, slashes and single-line paragraphs add about 200 lines of Markdown and diff parsing plus writing friction.
+
+### Undocumented assumptions
+
+- `mutate.py` requires `pytest-randomly`, `pytest-cov` and a virtualenv located outside the repository root.
+- [`templates/run-gates.sh`](templates/run-gates.sh) and [check-coverage.sh](check-coverage.sh) assume `python3`, `pytest`, `mypy` and `ruff` sit directly on `PATH` and belong to the same environment.
+- `check-coverage.sh` derives the package by replacing `-` with `_`, so `[project].name` in `pyproject.toml` must be lowercase and use only hyphens.
+- Scripts assume a POSIX shell, `LC_ALL=C.UTF-8` and `/dev/null`, and `tests/test_sync.py` assumes `umask` is `0022`.
+- `mutate.py` strips the child environment to `PATH`, `HOME`, `TMPDIR`, `LC_ALL` and `PYTHONPATH`, so consumer tests cannot depend on ambient variables like `TZ` or `SSL_CERT_FILE`.
+- `dispatch.py` depends on unversioned Codex CLI flags and JSONL event keys (`thread.started` and `agent_message`) with no documented minimum CLI version.
+- `check_docs.py` assumes `HEAD` exists, `worktree_gates.py` defaults to branch `main` and requires at least one `tasks/closed/<ID>.md` record at landing, and `sync.py` hard-codes the author's GitHub URL.
+
+### Simplifications if assumptions change
+
+1. **Drop Python 3.9 and require Python 3.11 or later.** Consumer projects already require Python 3.11 and `uv`. Dropping 3.9 removes the dual venvs in `run-gates.sh`, `COVERAGE_OMIT_BELOW_3_11`, the Python 3.9 mypy split and two CI legs, and makes `tomllib` available to every tool.
+2. **Replace `check-coverage.sh` with a Python tool.** One Python script removes three interpreter startups, guarantees `sys.executable -m pytest` matches the checked Python, and puts the code under `mypy`, `ruff` and coverage measurement.
+3. **Apply D17 to `sync.py` or run syncs in a clean temporary worktree.** Dropping exotic Git-filter and conversion simulation while keeping clean-tree, untracked, symlink and manifest checks removes roughly half of `sync.py` and its tests.
+4. **Remove `snapshot.py` before `v2.0.0`.** Eliminates an unused tool and its tests while zero consumers have migrated.
+5. **Make `agent-workflow.json`'s `package` key an optional override.** Deriving the package from `pyproject.toml` by default removes duplicate configuration and the cross-check in `check-coverage.sh`.
+6. **Introduce one shared internal helper module under `.agents/tools/`.** Centralizing Git execution, config parsing, atomic writes and path checks removes duplicated code and prevents drift across tools.
+7. **Exclude `sys.prefix` and `site-packages` from `mutate.py`'s repo-escape check.** Checking application provenance without rejecting an in-repo `.venv` makes `mutate.py` work with default `uv sync`.
+8. **Scope `check_docs.py` to links and tasks, or add `--base` and run it in `run-gates.sh` and CI.** Either turns documentation validation into a real gate instead of a prose-only rule.
+
+### Accelerating mutation tests and adversarial reviews
+
+The main bottlenecks are serial execution, redundant work across rounds and uncalibrated scope. These changes shorten feedback loops without materially weakening test or review guarantees:
+
+- **Parallelize `mutate.py` with `--jobs`.** Each mutant already uses its own isolated copy, `HOME`, `TMPDIR` and pytest `--basetemp`. Running mutants concurrently in a worker pool cuts wall time linearly while writing evidence in deterministic order.
+- **Stop each mutant on its first kill (`-x`).** Passing `--exitfirst` to pytest avoids running remaining tests after the first behavioral failure. Pytest still runs teardown on the failing test, so teardown errors stay caught.
+- **Avoid full byte copies for every mutant.** Because `replace_text` replaces targets atomically via a new temporary file, hardlink or copy-on-write copies make per-mutant tree setup nearly instant.
+- **Run `mutate.py` against the prepared reviewer worktree.** Running it pre-commit produces a candidate digest that differs from the committed tip, prompting the reviewer to rerun mutants. Running `--repo` on the reviewer worktree produces hash-matched provenance that the reviewer can accept under [the review skill](.agents/skills/adversarial-review/SKILL.md#evidence-retention).
+- **Tighten mutant scope to high-impact invariants and exact node IDs.** Reserve mutants for data loss, unreviewed landing, containment escape and premature acknowledgement. On follow-ups, rerun only mutants whose mutated file or killing tests changed.
+- **Parallelize `run-gates.sh` and pytest.** Add `pytest-xdist` (`-n auto`) for subprocess-heavy suites, and run the Python 3.9 and 3.15 legs concurrently in [run-gates.sh](run-gates.sh). Reuse cached virtualenvs keyed by `uv.lock` instead of rebuilding two fresh virtualenvs on every `prepare`.
+- **Add `dispatch.follow_up_effort` (for example `medium`).** Keep `high` effort for first assessments, and use `medium` for focused follow-up diffs to reduce latency and Codex quota burn.
+- **Add `Risk appetite` to the review-profile template and cap ping-pong.** Move the risk-appetite rules from [this repository's profile](.agents/review-profile.md#risk-appetite) into [the template](templates/.agents/review-profile.md.template). Sync with the user if round 2 still leaves Blocking findings.
+- **Reinforce no redundant reruns in `dispatch.py`.** Tell the reviewer not to rerun passing gates or hash-matched mutation evidence unless investigating a specific failure hypothesis.
+- **Batch tightly coupled tasks and trim worktree bookkeeping.** Review cohesive multi-task slices together, allow `worktree_gates.py land --remove` to clean up the final worktree, and reduce repeated `--root`, `--base` and `--tip` handoffs.
+
+### Verification and limits (v2.0.0 review)
+
+The review inspected all governance files, `DESIGN.md`, `README.md`, `.agents/README.md`, skills, templates, `release.json`, `pyproject.toml`, CI, shell scripts, all six Python tools and recent completion records (`T1`, `T5`, `T10`, `T11`, `T12`). `.agents/tools/check_docs.py` passed across 28 files with 0 problems. `./run-gates.sh` exited 1 in the Python 3.9 pytest leg with 415 passed, 72 skipped and 3 failed in `tests/test_sync.py`. Those failures came from host `umask 0000` (100.00% coverage reached), so mypy, Python 3.15 pytest and ruff did not run. The review did not run the full Python 3.10 to 3.15 matrix, dispatch a live reviewer or access sibling project checkouts.
