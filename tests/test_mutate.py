@@ -463,11 +463,6 @@ def mandatory():
         pytest.skip('the dependency is unavailable')
 
 
-def test_add():
-    """Check the result."""
-    assert add(1, 2) == 3
-
-
 def test_with_the_fixture(mandatory):
     """Need the fixture."""
 ''', encoding='utf-8')
@@ -885,8 +880,8 @@ def test_mutate_refuses_an_unloadable_mutants_file(tmp_path):
 
 @pytest.mark.parametrize(('content', 'message'), [
     (None, 'is missing'),
-    ('{', 'is not valid JSON'),
-    ('[]', 'must name the package'),
+    ('{', 'agent-workflow.json:'),
+    ('[]', 'is not a JSON object'),
     ('{}', 'must name the package'),
     ('{"package": 1}', 'must name the package'),
     ('{"package": "sample-app"}', 'must name the package'),
@@ -911,3 +906,87 @@ def test_mutate_runs_as_a_program(monkeypatch, capsys):
         runpy.run_path(str(REFERENCES / 'mutate.py'), run_name='__main__')
     assert raised.value.code == 0
     assert 'usage' in capsys.readouterr().out
+
+
+def test_mutate_runs_mutants_in_parallel_and_keeps_mutant_order(tmp_path, repo):
+    """Concurrent workers still write evidence in deterministic mutant order."""
+    status, evidence = run_batch(
+        tmp_path, repo,
+        ('M1', 'adds', CALC, 'a + b', 'a - b', TESTS),
+        ('M2', 'equivalent', CALC, 'a + b', 'b + a', TESTS),
+        ('M3', 'zero', CALC, 'return a + b', 'return 0', TESTS),
+        extra=('--jobs', '2'),
+    )
+    text = evidence.read_text(encoding='utf-8')
+    assert status == 1
+    positions = [text.index('M1 [KILLED]'), text.index('M2 [SURVIVED]'), text.index('M3 [KILLED]')]
+    assert positions == sorted(positions)
+
+
+def test_mutate_rejects_non_positive_jobs(tmp_path, repo, capsys):
+    """--jobs must be at least 1, both on the CLI and in run_mutants."""
+    with pytest.raises(SystemExit) as raised:
+        mutate.main(['mutants.py', '--evidence', str(tmp_path / 'e.txt'), '--jobs', '0'])
+    assert raised.value.code == 2
+    assert '--jobs must be at least 1' in capsys.readouterr().err
+    with pytest.raises(ValueError, match='--jobs must be at least 1'):
+        mutate.run_mutants([], repo, [], tmp_path / 'e.txt', 10.0, jobs=0)
+
+
+def test_mutate_stops_on_first_failure_in_mutant_runs_but_not_focused_runs(tmp_path, repo):
+    """Mutant runs pass -x so pytest stops at the first failure; focused runs report all failures."""
+    markers = tmp_path / 'markers'
+    markers.mkdir()
+    probe = tmp_path / 'test_stop.py'
+    probe.write_text(f'''from pathlib import Path
+
+from sample_app.calc import add
+
+MARKERS = Path({str(markers)!r})
+
+
+def test_first():
+    \"\"\"Record execution and assert add.\"\"\"
+    if add(1, 2) != 3:
+        (MARKERS / 'first').touch()
+    assert add(1, 2) == 3
+
+
+def test_second():
+    \"\"\"Record execution and assert add.\"\"\"
+    if add(1, 2) != 3:
+        (MARKERS / 'second').touch()
+    assert add(1, 2) == 3
+''', encoding='utf-8')
+    status, evidence = run_batch(
+        tmp_path, repo, ('M1', 'adds', CALC, 'a + b', 'a - b', ['tests/test_stop.py']),
+        extra=('--add', f'{probe}=tests/test_stop.py', '--jobs', '1'),
+    )
+    assert status == 0, evidence.read_text(encoding='utf-8')
+    assert len(list(markers.iterdir())) == 1
+    for path in markers.iterdir():
+        path.unlink()
+    (repo / CALC).write_text('def add(a, b):\n    return 0\n', encoding='utf-8')
+    focused_status, _ = focused(tmp_path, repo, '--tests', 'tests/test_stop.py', '--add', f'{probe}=tests/test_stop.py')
+    assert focused_status == 1
+    assert sorted(p.name for p in markers.iterdir()) == ['first', 'second']
+
+
+def test_copy_file_isolates_inodes_and_falls_back_when_reflink_is_unsupported(tmp_path):
+    """_copy_file keeps distinct inodes and falls back to shutil.copy2 when FICLONE fails."""
+    src = tmp_path / 'src.txt'
+    src.write_bytes(b'original\n')
+    src.chmod(0o755)
+    dst1 = tmp_path / 'dst1.txt'
+    mutate._copy_file(str(src), str(dst1))
+    assert dst1.read_bytes() == b'original\n'
+    assert dst1.stat().st_ino != src.stat().st_ino
+    dst1.write_bytes(b'mutated\n')
+    assert src.read_bytes() == b'original\n'
+    dst2 = tmp_path / 'dst2.txt'
+    with patch.object(mutate.fcntl, 'ioctl', side_effect=OSError('not supported')):
+        mutate._copy_file(str(src), str(dst2))
+    assert dst2.read_bytes() == b'original\n'
+    assert dst2.stat().st_mode & 0o777 == src.stat().st_mode & 0o777
+    assert dst2.stat().st_ino != src.stat().st_ino
+

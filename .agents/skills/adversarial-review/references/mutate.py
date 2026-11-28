@@ -30,10 +30,11 @@ pytest-cov and pytest-randomly.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import contextlib
+import fcntl
 import hashlib
 import importlib.util
-import json
 import os
 import re
 import shutil
@@ -45,7 +46,15 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-CONFIG_FILE = 'agent-workflow.json'
+_TOOLS_DIR = str(Path(__file__).resolve().parents[3] / 'tools')
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+import common  # noqa: E402
+
+CONFIG_FILE = common.CONFIG_FILE
+DEFAULT_JOBS = min(4, os.cpu_count() or 1)
+# Linux ioctl request code for copy-on-write reflinks (Btrfs, XFS); fails with OSError elsewhere.
+_FICLONE = 0x40049409
 _PLUGIN_NAME = 'review_provenance'
 _PROVENANCE_MARK = 'ACTUAL_IMPORT_PROVENANCE'
 _DETAIL_MARK = 'FAILURE_DETAIL '
@@ -173,16 +182,29 @@ def load_package(repo: Path) -> str:
         ValueError: If the file is missing or is not JSON, or its ``package`` is not a Python identifier.
     """
     path = repo / CONFIG_FILE
-    try:
-        config = json.loads(path.read_text(encoding='utf-8'))
-    except FileNotFoundError:
-        raise ValueError(f'{path} is missing; it names the package as {{"package": "..."}}') from None
-    except json.JSONDecodeError as error:
-        raise ValueError(f'{path} is not valid JSON: {error}') from None
-    package = config.get('package') if isinstance(config, dict) else None
+    config = common.load_json_object(path)
+    package = config.get('package')
     if not isinstance(package, str) or not package.isidentifier():
         raise ValueError(f'{path} must name the package as a Python identifier, such as {{"package": "my_app"}}')
     return package
+
+
+def _copy_file(src: str, dst: str, *, follow_symlinks: bool = True) -> str:
+    """Copy ``src`` to ``dst`` using a copy-on-write reflink when supported, else ``shutil.copy2``.
+
+    Reflinks share storage blocks on CoW filesystems while allocating a distinct inode, so an
+    in-place write to ``dst`` never mutates ``src``.
+    """
+    if not follow_symlinks and os.path.islink(src):
+        return shutil.copy2(src, dst, follow_symlinks=False)
+    try:
+        with open(src, 'rb') as src_handle, open(dst, 'wb') as dst_handle:
+            fcntl.ioctl(dst_handle.fileno(), _FICLONE, src_handle.fileno())
+    except OSError:
+        Path(dst).unlink(missing_ok=True)
+        return shutil.copy2(src, dst, follow_symlinks=follow_symlinks)
+    shutil.copystat(src, dst, follow_symlinks=follow_symlinks)
+    return dst
 
 
 def candidate_files(repo: Path) -> list[str]:
@@ -205,14 +227,14 @@ def copy_candidate(repo: Path, tree: Path, names: list[str]) -> None:
             or the copy; the copy could not contain either.
     """
     for name in names:
-        if any((repo / parent).is_symlink() for parent in PurePosixPath(name).parents):
+        if common.has_symlink_parent(repo, name):
             raise ValueError(f'{name} lies below a symlink')
         source = repo / name
         if source.is_symlink() and (source.readlink().is_absolute() or not source.resolve().is_relative_to(repo)):
             raise ValueError(f'{name} is a symlink out of the repository')
         target = tree / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target, follow_symlinks=False)
+        _copy_file(str(source), str(target), follow_symlinks=False)
     _refuse_links_out_of(tree, names)
 
 
@@ -237,7 +259,7 @@ def mutation_target(tree: Path, name: str) -> Path:
     path = PurePosixPath(name)
     if path.is_absolute() or '..' in path.parts:
         raise ValueError(f'{name} is not a relative path inside the copy')
-    if any((tree / parent).is_symlink() for parent in path.parents) or (tree / name).is_symlink():
+    if common.has_symlink_parent(tree, name) or (tree / name).is_symlink():
         raise ValueError(f'{name} is or lies below a symlink in the copy')
     return tree / name
 
@@ -245,7 +267,8 @@ def mutation_target(tree: Path, name: str) -> Path:
 def _target_state(file: Path) -> tuple[str, int] | None:
     """Return a mutation target's text, with its line endings untranslated, and mode, or None if it is no longer a file.
 
-    ``newline=''`` here and in ``replace_text`` keeps CRLF endings, so a mutant changes only its own text.
+    ``newline=''`` here and raw UTF-8 encoding in ``replace_text`` keep CRLF endings, so a mutant
+    changes only its own text.
     """
     if not file.is_file():
         return None
@@ -264,18 +287,9 @@ def replace_text(tree: Path, name: str, text: str, mode: int) -> None:
         ValueError: If a parent is a symlink, so that the path could lead out of the copy. Each run's copy
             is checked when it is made, so this guards against a change to that check.
     """
-    if any((tree / parent).is_symlink() for parent in PurePosixPath(name).parents):
+    if common.has_symlink_parent(tree, name):
         raise ValueError(f'{name} lies below a symlink in the copy, so the write could leave it')
-    target = tree / name
-    descriptor, temporary = tempfile.mkstemp(dir=target.parent, prefix='.mutate-')
-    try:
-        with os.fdopen(descriptor, 'w', encoding='utf-8', newline='') as handle:
-            handle.write(text)
-        os.chmod(temporary, mode)
-        os.replace(temporary, target)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
+    common.write_atomic(tree / name, text.encode('utf-8'), mode, prefix='.mutate-')
 
 
 def parse_additions(values: list[str]) -> list[tuple[Path, str]]:
@@ -305,7 +319,7 @@ def add_file(tree: Path, source: Path, name: str) -> str:
     Raises:
         ValueError: If the path lies below a symlink, which could lead out of the copy.
     """
-    if any((tree / parent).is_symlink() for parent in PurePosixPath(name).parents):
+    if common.has_symlink_parent(tree, name):
         raise ValueError(f'{name} lies below a symlink')
     target = tree / name
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -346,7 +360,9 @@ def load_mutants(path: Path) -> list[Mutant]:
     return [Mutant(*entry) for entry in module.MUTANTS]
 
 
-def run_tests(scratch: Scratch, tree: Path, owned: Path, tests: list[str], timeout: float) -> Run:
+def run_tests(
+    scratch: Scratch, tree: Path, owned: Path, tests: list[str], timeout: float, *, exitfirst: bool = False,
+) -> Run:
     """Run pytest in a fresh process whose environment is built from scratch rather than inherited."""
     report = owned / 'report.txt'
     report.unlink(missing_ok=True)
@@ -358,8 +374,9 @@ def run_tests(scratch: Scratch, tree: Path, owned: Path, tests: list[str], timeo
     }
     # --no-cov: the repository's coverage threshold applies to the whole suite, not to a selection.
     command = [
-        sys.executable, '-m', 'pytest', *tests, '--no-cov', '-q', '-p', 'no:cacheprovider', '-p', _PLUGIN_NAME,
-        f'--randomly-seed={_RANDOM_SEED}', f'--basetemp={owned / "pytest"}',
+        sys.executable, '-m', 'pytest', *tests, '--no-cov', '-q', *(['-x'] if exitfirst else []),
+        '-p', 'no:cacheprovider', '-p', _PLUGIN_NAME, f'--randomly-seed={_RANDOM_SEED}',
+        f'--basetemp={owned / "pytest"}',
     ]
     try:
         done = subprocess.run(
@@ -448,7 +465,7 @@ def fresh_run(scratch: Scratch) -> tuple[Path, Path]:
     """
     run = Path(tempfile.mkdtemp(prefix='run-', dir=scratch.root))
     tree, owned = run / 'tree', run / 'owned'
-    shutil.copytree(scratch.candidate, tree, symlinks=True)
+    shutil.copytree(scratch.candidate, tree, symlinks=True, copy_function=_copy_file)
     owned.mkdir()
     _refuse_links_out_of(tree, scratch.names)
     return tree, owned
@@ -476,15 +493,19 @@ def run_focused(
 
 def run_mutants(
     mutants: list[Mutant], repo: Path, additions: list[tuple[Path, str]], evidence: Path, timeout: float,
+    jobs: int = DEFAULT_JOBS,
 ) -> int:
     """Run the baseline and every mutant, each in a new copy of the candidate; return how many were not killed.
 
-    Evidence is appended as each mutant finishes, so an interrupted batch keeps what it produced.
+    Up to ``jobs`` mutants execute concurrently in separate scratch copies while evidence is appended
+    in deterministic mutant order.
 
     Raises:
-        ValueError: If a mutant's target is not a regular file or its old text does not occur exactly once,
-            the baseline fails, or a copy cannot be made safely.
+        ValueError: If ``jobs`` is below 1, a mutant's target is not a regular file or its old text
+            does not occur exactly once, the baseline fails, or a copy cannot be made safely.
     """
+    if jobs < 1:
+        raise ValueError(f'--jobs must be at least 1, got {jobs}')
     with scratch_copy(repo, additions) as scratch:
         candidate: dict[str, tuple[str, int]] = {}
         for mutant in mutants:
@@ -497,7 +518,10 @@ def run_mutants(
                 raise ValueError(f'{mutant.name}: the old text occurs {count} times in {mutant.path}')
         selected = sorted({test for mutant in mutants for test in mutant.tests})
         tree, owned = fresh_run(scratch)
-        baseline = run_tests(scratch, tree, owned, selected, timeout)
+        try:
+            baseline = run_tests(scratch, tree, owned, selected, timeout, exitfirst=True)
+        finally:
+            shutil.rmtree(tree.parent, ignore_errors=True)
         if baseline.exit_code != 0 or baseline.provenance is None:
             fails = baseline.exit_code == 1 and baseline.provenance is not None
             remedy = 'a selected test fails with no mutant. Correct the candidate or the selection.' if fails else (
@@ -509,23 +533,36 @@ def run_mutants(
         evidence.write_text(
             f'{scratch.identity}BASELINE {selected}: {baseline.summary}\n  {baseline.provenance}\n', encoding='utf-8',
         )
-        not_killed = 0
-        for mutant in mutants:
+
+        def execute(mutant: Mutant) -> tuple[Mutant, Run]:
             original, mode = candidate[mutant.path]
-            tree, owned = fresh_run(scratch)
-            replace_text(tree, mutant.path, original.replace(mutant.old, mutant.new), mode)
-            run = run_tests(scratch, tree, owned, mutant.tests, timeout)
-            result = verdict(run)
-            not_killed += result != 'KILLED'
-            report = '\n  '.join((
-                f'{mutant.name} [{result}] {mutant.invariant}',
-                f'mutant: {mutant.path}: {mutant.old!r} -> {mutant.new!r}',
-                f'tests: {mutant.tests} exit={run.exit_code} {run.summary}', f'{run.provenance}', *run.failed[:8],
-                *run.details[:8], *([f'advice: {advice(run)}'] if result == 'INVALID' else []),
-            ))
-            with evidence.open('a', encoding='utf-8') as handle:
-                handle.write(report + '\n')
-            print(report, flush=True)
+            run_tree, run_owned = fresh_run(scratch)
+            try:
+                replace_text(run_tree, mutant.path, original.replace(mutant.old, mutant.new), mode)
+                return mutant, run_tests(scratch, run_tree, run_owned, mutant.tests, timeout, exitfirst=True)
+            finally:
+                shutil.rmtree(run_tree.parent, ignore_errors=True)
+
+        workers = min(jobs, len(mutants))
+        not_killed = 0
+        with contextlib.ExitStack() as stack:
+            if workers > 1:
+                pool = stack.enter_context(concurrent.futures.ThreadPoolExecutor(max_workers=workers))
+                outcomes: Iterator[tuple[Mutant, Run]] = pool.map(execute, mutants)
+            else:
+                outcomes = (execute(mutant) for mutant in mutants)
+            for mutant, run in outcomes:
+                result = verdict(run)
+                not_killed += result != 'KILLED'
+                report = '\n  '.join((
+                    f'{mutant.name} [{result}] {mutant.invariant}',
+                    f'mutant: {mutant.path}: {mutant.old!r} -> {mutant.new!r}',
+                    f'tests: {mutant.tests} exit={run.exit_code} {run.summary}', f'{run.provenance}', *run.failed[:8],
+                    *run.details[:8], *([f'advice: {advice(run)}'] if result == 'INVALID' else []),
+                ))
+                with evidence.open('a', encoding='utf-8') as handle:
+                    handle.write(report + '\n')
+                print(report, flush=True)
     return not_killed
 
 
@@ -549,15 +586,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--evidence', type=Path, required=True, help='where to write the evidence')
     parser.add_argument('--repo', type=Path, default=Path.cwd(), help='the repository; default: the working directory')
     parser.add_argument('--timeout', type=float, default=280.0, help='seconds allowed for each pytest process')
+    parser.add_argument(
+        '--jobs', type=int, default=DEFAULT_JOBS,
+        help=f'number of mutants to run concurrently; default: {DEFAULT_JOBS}',
+    )
     args = parser.parse_args(argv)
     if (args.mutants is None) == (not args.tests):
         parser.error('give either a mutants file or --tests')
+    if args.jobs < 1:
+        parser.error('--jobs must be at least 1')
     repo = args.repo.resolve()
     try:
         additions = parse_additions(args.add)
         if args.tests:
             return run_focused(args.tests, repo, additions, args.evidence, args.timeout)
-        not_killed = run_mutants(load_mutants(args.mutants), repo, additions, args.evidence, args.timeout)
+        not_killed = run_mutants(load_mutants(args.mutants), repo, additions, args.evidence, args.timeout, args.jobs)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f'mutate: {error}', file=sys.stderr)
         return 2
