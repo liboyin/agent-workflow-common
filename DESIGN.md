@@ -148,20 +148,20 @@ This file owns the release model of the shared workflow, the layout that a proje
 <a id="d21"></a>**D21: remove `snapshot.py` before `v2.0.0`.** No workflow step uses snapshots after D19, and no consumer has migrated to `v2.0.0`.
 
 - Removing `.agents/tools/snapshot.py` now avoids carrying an unused tool until `v3.0.0`.
-- [T13](tasks/open/T13.md) deletes the script, its tests, its `release.json` entry and its active references.
+- [T13](tasks/closed/T13.md) deleted the script, its tests, its `release.json` entry and its active references.
 
 <a id="d22"></a>**D22: harden `mutate.py` and `dispatch.py` for default `uv` projects and committed candidates.** The user decided this on 28 November 2026.
 
 - `mutate.py` ignores files inside the active virtual environment (`sys.prefix != sys.base_prefix`) in its repository-escape check, so a default in-repo `.venv` works. Application modules must still load from the scratch copy, and non-venv modules from the original repository still fail provenance.
 - `mutate.py` drops its obsolete `--untracked` option, which belonged to v1.0.0 uncommitted candidates.
 - `pytest-randomly` is a mandatory prerequisite for projects using `mutate.py`.
-- `dispatch.py` refuses a finished reviewer worktree during `--dry-run` too, and refuses conflicting mode flags. `worktree_gates.py finish` keeps `--root`, `--base` and `--tip` required to preserve D19. [T14](tasks/open/T14.md) and [T16](tasks/open/T16.md) implement this.
+- `dispatch.py` refuses a finished reviewer worktree during `--dry-run` too, and refuses conflicting mode flags. `worktree_gates.py finish` keeps `--root`, `--base` and `--tip` required to preserve D19. [T14](tasks/closed/T14.md) and [T16](tasks/closed/T16.md) implemented this.
 
 <a id="d23"></a>**D23: run `check_docs.py` in `run-gates.sh` and CI, and add `--base`.** The user decided this on 28 November 2026.
 
 - The mechanical prose style rules of `STYLE.md` stay.
 - `check_docs.py --base COMMIT` diffs against `COMMIT` instead of `HEAD`, so projects using `changed_lines_only` can validate committed ranges.
-- `run-gates.sh`, `templates/run-gates.sh` and `.github/workflows/CI.yaml` run `.agents/tools/check_docs.py`. [T15](tasks/open/T15.md) implements this.
+- `run-gates.sh`, `templates/run-gates.sh` and `.github/workflows/CI.yaml` run `.agents/tools/check_docs.py`. [T15](tasks/closed/T15.md) implemented this.
 
 <a id="d24"></a>**D24: keep Python 3.9 for host tools and defer `check-coverage.sh` and `package` consolidation.** The user decided this on 28 November 2026.
 

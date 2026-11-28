@@ -90,17 +90,17 @@ Hold tagging `v2.0.0` until the adoption defects and breaking-release choices be
 
 Because no consumer project has migrated yet, changes to published paths, `agent-workflow.json` keys, CLI contracts, minimum Python versions and `templates/` are cheapest before `v2.0.0`. The user settled all nine items on 28 November 2026:
 
-1. **Remove `snapshot.py` before `v2.0.0`.** Accepted ([D21](DESIGN.md#d21), [T13](tasks/open/T13.md)).
-2. **Ignore the active virtual environment in [mutate.py](.agents/skills/adversarial-review/references/mutate.py)'s repository escape check.** Accepted ([D22](DESIGN.md#d22), [T14](tasks/open/T14.md)).
-3. **Run [check_docs.py](.agents/tools/check_docs.py) in `run-gates.sh` and CI, keeping mechanical style rules and adding `--base`.** Accepted ([D23](DESIGN.md#d23), [T15](tasks/open/T15.md)).
+1. **Remove `snapshot.py` before `v2.0.0`.** Accepted ([D21](DESIGN.md#d21), [T13](tasks/closed/T13.md)).
+2. **Ignore the active virtual environment in [mutate.py](.agents/skills/adversarial-review/references/mutate.py)'s repository escape check.** Accepted ([D22](DESIGN.md#d22), [T14](tasks/closed/T14.md)).
+3. **Run [check_docs.py](.agents/tools/check_docs.py) in `run-gates.sh` and CI, keeping mechanical style rules and adding `--base`.** Accepted ([D23](DESIGN.md#d23), [T15](tasks/closed/T15.md)).
 4. **Keep Python 3.9 for host tools.** Accepted ([D9](DESIGN.md#d9), [D24](DESIGN.md#d24)). A Swift project on macOS 27 still has a Python testing framework that may require this repository.
 5. **Defer replacing [check-coverage.sh](check-coverage.sh) with a Python tool past `v2.0.0`.** Accepted ([D24](DESIGN.md#d24), [T17](tasks/open/T17.md)).
 6. **Keep `agent-workflow.json`'s `package` key required until Python 3.11 or later.** Accepted ([D24](DESIGN.md#d24), [T17](tasks/open/T17.md)).
-7. **Make `pytest-randomly` a mandatory prerequisite.** Accepted ([D22](DESIGN.md#d22), [T16](tasks/open/T16.md)).
-8. **Update `templates/` with risk appetite and scoped dispatch approval before consumer migration.** Accepted ([T16](tasks/open/T16.md)).
-9. **Apply breaking CLI cleanups while keeping `finish`'s `--root`, `--base` and `--tip` flags.** Accepted ([D22](DESIGN.md#d22), [T14](tasks/open/T14.md)). `mutate.py` drops `--untracked`, and `dispatch.py` refuses finished worktrees during `--dry-run` and conflicting flags.
+7. **Make `pytest-randomly` a mandatory prerequisite.** Accepted ([D22](DESIGN.md#d22), [T16](tasks/closed/T16.md)).
+8. **Update `templates/` with risk appetite and scoped dispatch approval before consumer migration.** Accepted ([T16](tasks/closed/T16.md)).
+9. **Apply breaking CLI cleanups while keeping `finish`'s `--root`, `--base` and `--tip` flags.** Accepted ([D22](DESIGN.md#d22), [T14](tasks/closed/T14.md)). `mutate.py` drops `--untracked`, and `dispatch.py` refuses finished worktrees during `--dry-run` and conflicting flags.
 
-The user also approved fixing every straightforward pre-`v2.0.0` defect in [T14](tasks/open/T14.md) and [T16](tasks/open/T16.md). Simplifying `sync.py` under [D17](DESIGN.md#d17) is non-breaking for ordinary repositories and stays deferred past `v2.0.0`.
+The user also approved fixing every straightforward pre-`v2.0.0` defect in [T14](tasks/closed/T14.md) and [T16](tasks/closed/T16.md). Simplifying `sync.py` under [D17](DESIGN.md#d17) is non-breaking for ordinary repositories and stays deferred past `v2.0.0`.
 
 ### Internal consistency findings
 

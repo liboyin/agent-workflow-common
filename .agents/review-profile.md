@@ -20,7 +20,7 @@ This file names the review focus areas and the scratch-copy safety rules of `age
 - A finding that needs an unusual environment is at most Non-blocking, unless DESIGN names the case. D3's refusal of a `filter` attribute is such a case.
 - Unusual environments include path names that are not UTF-8, and special files. So do Git filters and diff drivers on files that no release manages, and the repository states that D17 lists.
 - A visible failure that a rerun repairs after a fix is at most Non-blocking, unless it breaks the gates on a supported platform. D17 often makes it no finding. An example is a command that stops with status 2 and names its cause.
-- `check_docs.py` and `snapshot.py` are checks for the main agent, and they guard no landing. Their findings are rarely Blocking.
+- `check_docs.py` is a check for the main agent, and it guards no landing. Its findings are rarely Blocking.
 
 ## Scratch-copy safety
 

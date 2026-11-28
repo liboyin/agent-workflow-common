@@ -28,7 +28,7 @@ If you are uncertain whether a change is cosmetic, run the full gates and the re
 Record these items in the working record:
 
 - The revision that was tested originally, the commands, the results and the location of the evidence.
-- A comparison of the relevant inputs: implementation, tests, dependencies on the call path, configuration, file modes, symlink targets and environment. Include the in-scope untracked inputs.
+- A comparison of the relevant inputs: implementation, tests, dependencies on the call path, configuration, file modes, symlink targets and environment.
 - The fingerprints of the tested inputs.
 - The environment evidence that shows equivalence, without secrets. Include tool versions and dependency versions where they are relevant.
 
