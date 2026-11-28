@@ -195,7 +195,7 @@ def test_prepare_refuses_malformed_local_only_configuration(work, capsys, conten
     """A malformed agent-workflow.json stops preparation cleanly with exit 2."""
     (work.repo / 'agent-workflow.json').write_bytes(content)
     assert work.prepare() == 2
-    assert 'agent-workflow.json:' in capsys.readouterr().err
+    assert 'agent-workflow.json' in capsys.readouterr().err
     assert work.gate_runs() == []
 
 
@@ -324,7 +324,7 @@ def test_neither_worktree_runs_a_hook_of_the_repository_or_global_config(work, t
     assert work.run('start', str(work.reviewer)) == 0
     assert finish(work) == 0
     monkeypatch.setenv('GIT_CONFIG_NOSYSTEM', '1')
-    monkeypatch.delenv('GIT_CONFIG_GLOBAL')
+    monkeypatch.setenv('GIT_CONFIG_GLOBAL', str(tmp_path / 'absent-global'))
     with record_path.open('a', encoding='utf-8') as handle:
         handle.write('\n## Verdict\n\nClean.\n')
     git(work.repo, 'add', 'tasks/closed/T1.md')

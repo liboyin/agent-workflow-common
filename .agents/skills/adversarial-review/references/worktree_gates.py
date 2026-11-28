@@ -10,7 +10,7 @@ gives the reviewer a fresh worktree at the same commit:
    and the range must not be empty.
 2. It creates a gate worktree at the tip in a temporary directory. It refuses a gitlink and a symlink that
    resolves outside the worktree, before any gate runs.
-3. It runs ``./run-gates.sh`` there, with ``PYTHONPATH`` set to the worktree, so ``check-coverage.sh``
+3. It runs ``./run-gates.sh`` there, with ``PYTHONPATH`` set to the worktree, so ``check_coverage.py``
    measures that checkout. A gate that moves ``HEAD`` or leaves a change that ``git status`` shows fails
    the preparation, even when it exits 0. The gate worktree is then removed, with every ignored output.
 4. It creates the reviewer worktree at the tip. Its record, in the worktree's own Git directory, holds the
@@ -68,11 +68,15 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-CONFIG_FILE = 'agent-workflow.json'
+_TOOLS_DIR = str(Path(__file__).resolve().parents[3] / 'tools')
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+import common  # noqa: E402
+
+CONFIG_FILE = common.CONFIG_FILE
 RECORD = 'worktree-gates.json'
 NO_HOOKS = ('-c', f'core.hooksPath={os.devnull}')
-# Isolate system and global Git configuration too: Git 2.56 runs hook.<name>.command despite core.hooksPath.
-NO_GLOBAL_CONFIG = {'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
+NO_GLOBAL_CONFIG = common.NO_GLOBAL_CONFIG
 
 
 class Changed(ValueError):
@@ -108,8 +112,7 @@ def _git(root: Path, *arguments: str, no_global: bool = False) -> str:
 
 def _git_bytes(root: Path, *arguments: str, no_global: bool = False) -> bytes:
     """Return the raw output of a git command run in ``root``."""
-    env = {**os.environ, **NO_GLOBAL_CONFIG} if no_global else None
-    return subprocess.run(['git', '-C', str(root), *arguments], check=True, capture_output=True, env=env).stdout
+    return common.run_git(root, *arguments, no_global=no_global).stdout
 
 
 def _is_ancestor(root: Path, ancestor: str, descendant: str) -> bool:
@@ -162,14 +165,8 @@ def load_local_only(repo: Path) -> list[str]:
         ValueError: If the configuration is not valid UTF-8 JSON, or ``worktree_gates`` or ``local_only``
             does not have its expected shape.
     """
-    path = repo / CONFIG_FILE
-    if not path.is_file():
-        return []
-    try:
-        config = json.loads(path.read_text(encoding='utf-8'))
-    except (json.JSONDecodeError, UnicodeDecodeError) as error:
-        raise ValueError(f'{CONFIG_FILE}: {error}') from None
-    section = config.get('worktree_gates', {}) if isinstance(config, dict) else None
+    config = common.load_json_object(repo / CONFIG_FILE, missing_ok=True)
+    section = config.get('worktree_gates', {})
     local_only = section.get('local_only', []) if isinstance(section, dict) else None
     if not isinstance(local_only, list) or not all(isinstance(item, str) for item in local_only):
         raise ValueError(f'{CONFIG_FILE}: worktree_gates.local_only must be a list of strings')

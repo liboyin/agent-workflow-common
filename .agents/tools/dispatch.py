@@ -53,7 +53,12 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-CONFIG_FILE = 'agent-workflow.json'
+_TOOLS_DIR = str(Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+import common  # noqa: E402
+
+CONFIG_FILE = common.CONFIG_FILE
 # The installed copy beside this tool: both are synced to the same place in every project.
 WORKTREE_GATES = Path(__file__).resolve().parents[1] / 'skills/adversarial-review/references/worktree_gates.py'
 _RULES = (
@@ -104,11 +109,8 @@ def load_config(target: Path) -> Config:
     path = target / CONFIG_FILE
     if not path.is_file():
         raise ValueError(f'{CONFIG_FILE} is missing; its dispatch object names the reviewer\'s model and effort')
-    try:
-        document = json.loads(path.read_text(encoding='utf-8'))
-    except (json.JSONDecodeError, UnicodeDecodeError) as error:
-        raise ValueError(f'{CONFIG_FILE}: {error}') from error
-    table = document.get('dispatch', {}) if isinstance(document, dict) else None
+    document = common.load_json_object(path)
+    table = document.get('dispatch', {})
     if not isinstance(table, dict):
         raise ValueError(f'{CONFIG_FILE}: the file or dispatch is not an object')
     known = {field.name for field in dataclasses.fields(Config)}

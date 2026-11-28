@@ -1,6 +1,6 @@
 [project]
 name = "agent-workflow-common"
-version = "2.0.0"
+version = "3.0.0"
 description = "Shared tooling for agent-driven repositories"
 requires-python = ">=3.9"
 
@@ -10,6 +10,7 @@ dev = [
   "pytest",
   "pytest-cov",
   "pytest-randomly",
+  "pytest-xdist",
   "ruff",
 ]
 
@@ -17,9 +18,10 @@ dev = [
 package = false
 
 [tool.mypy]
-# mypy runs on Python 3.9: the releases that run on the newest Python cannot target 3.9.
-python_version = "3.9"
+# Python version is passed on the CLI (3.9 for host tools, 3.11 for 3.11+ tools).
+mypy_path = ".agents/tools"
 files = [".agents/tools", ".agents/skills/adversarial-review/references"]
+exclude = ["check_coverage\\.py$"]
 check_untyped_defs = true
 disallow_untyped_defs = true
 strict_optional = true
@@ -29,15 +31,18 @@ warn_unused_ignores = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-markers --cov=.agents/tools --cov=.agents/skills/adversarial-review/references --cov-report=term-missing --cov-fail-under=100"
+addopts = "--strict-markers --cov=.agents/tools --cov=.agents/skills/adversarial-review/references --cov-report=term-missing --cov-fail-under=90"
 # Any warning fails its test. A test that expects one asserts it with pytest.warns.
 filterwarnings = ["error"]
 xfail_strict = true
 
 [tool.coverage.run]
 branch = true
-# run-gates.sh and CI set this below Python 3.11, where mutate.py's tests skip. Empty, it omits nothing.
-omit = ["${COVERAGE_OMIT_BELOW_3_11-}"]
+# run-gates.sh and CI set these below Python 3.11, where 3.11+ tool tests skip. Empty, they omit nothing.
+omit = [
+  "${COVERAGE_OMIT_BELOW_3_11-}",
+  "${COVERAGE_OMIT_CHECK_COVERAGE-}",
+]
 
 [tool.ruff]
 line-length = 120

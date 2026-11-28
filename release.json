@@ -8,12 +8,13 @@
     ".agents/skills/adversarial-review/references/scratch-testing.md",
     ".agents/skills/adversarial-review/references/worktree_gates.py",
     ".agents/skills/grouped-task-execution/SKILL.md",
+    ".agents/tools/check_coverage.py",
     ".agents/tools/check_docs.py",
+    ".agents/tools/common.py",
     ".agents/tools/dispatch.py",
     ".agents/tools/sync.py",
     "STYLE.md",
     "WORKFLOW.md",
-    "check-coverage.sh",
     "tasks/README.md",
     "update-dependencies.sh"
   ]

@@ -485,7 +485,7 @@ def test_dispatch_stops_when_the_start_fails(tmp_path, repo, monkeypatch, capsys
 @pytest.mark.parametrize(('text', 'message'), [
     ('{"dispatch"', 'agent-workflow.json: '),
     ('{"dispatch": 1}', 'agent-workflow.json: the file or dispatch is not an object'),
-    ('[]', 'agent-workflow.json: the file or dispatch is not an object'),
+    ('[]', 'agent-workflow.json is not a JSON object'),
     ('{"dispatch": {"modle": "x"}}', 'agent-workflow.json: unknown key dispatch.modle'),
     ('{"dispatch": {"effort": 3}}', 'agent-workflow.json: dispatch.effort is not a string'),
     ('{}', 'agent-workflow.json: dispatch.model and dispatch.effort must name the reviewer'),

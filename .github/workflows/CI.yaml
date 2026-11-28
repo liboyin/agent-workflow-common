@@ -17,19 +17,22 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
       - name: pytest with the coverage gate
-        # mutate.py needs Python 3.11, and its tests skip below it, so it is not measured there.
+        # mutate.py and check_coverage.py need Python 3.11, and their tests skip below it.
         env:
           COVERAGE_OMIT_BELOW_3_11: ${{ contains(fromJSON('["3.9", "3.10"]'), matrix.python) && '*/references/mutate.py' || '' }}
-        run: uv run --locked --python ${{ matrix.python }} pytest
+          COVERAGE_OMIT_CHECK_COVERAGE: ${{ contains(fromJSON('["3.9", "3.10"]'), matrix.python) && '*/tools/check_coverage.py' || '' }}
+        run: uv run --locked --python ${{ matrix.python }} pytest -n auto
 
   typecheck:
-    name: mypy on Python 3.9
+    name: mypy on Python 3.9 and 3.11+
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-      # The mypy releases that run on the newest Python cannot target 3.9, so mypy runs on 3.9.
-      - run: uv run --locked --python 3.9 mypy
+      # The mypy releases that run on the newest Python cannot target 3.9, so 3.9 tools check on 3.9
+      # while 3.11+ tools check on the newest Python targeting 3.11.
+      - run: uv run --locked --python 3.9 mypy --python-version 3.9
+      - run: uv run --locked --python 3.15 mypy --python-version 3.11 .agents/tools/check_coverage.py .agents/skills/adversarial-review/references/mutate.py
 
   lint:
     name: ruff on the newest Python

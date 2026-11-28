@@ -14,7 +14,7 @@ Replace each placeholder in angle brackets. The sections below add what is speci
 
 **Public interfaces.** <Each interface whose signature or meaning a change could affect, such as an HTTP contract, a CLI, a setting or an on-disk layout.>
 
-**Gates.** `./run-gates.sh` runs `./check-coverage.sh`, `mypy my_app`, `ruff check .`, `.agents/tools/check_docs.py` and `.agents/tools/sync.py --check`.
+**Gates.** `./run-gates.sh` runs `.agents/tools/check_coverage.py`, `mypy my_app`, `ruff check .`, `.agents/tools/check_docs.py` and `.agents/tools/sync.py --check`.
 
 **Tests.**
 

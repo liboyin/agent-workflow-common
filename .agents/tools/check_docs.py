@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -54,7 +55,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote
 
-CONFIG_FILE = 'agent-workflow.json'
+_TOOLS_DIR = str(Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+import common  # noqa: E402
+
+CONFIG_FILE = common.CONFIG_FILE
 INDEX_FILE = 'tasks/TODO.md'
 ITEM_WORDS, PROSE_WORDS, PARAGRAPH_SENTENCES = 28, 35, 7
 
@@ -110,8 +116,7 @@ class Config:
 
 def git(repo: Path, *arguments: str) -> str:
     """Return the output of a git command run in ``repo``, with paths printed unquoted."""
-    command = ['git', '-c', 'core.quotePath=false', '-C', str(repo), *arguments]
-    return subprocess.run(command, check=True, capture_output=True, text=True).stdout
+    return os.fsdecode(common.run_git(repo, '-c', 'core.quotePath=false', *arguments).stdout)
 
 
 def read(repo: Path, name: str) -> str:
@@ -513,7 +518,9 @@ def main(argv: list[str] | None = None) -> int:
         problems = check_links(repo, files) + check_tasks(repo, files, config)
         problems += check_style(repo, files, added, untracked, config)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
-        detail = error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) else error
+        detail: object = (
+            os.fsdecode(error.stderr).strip() if isinstance(error, subprocess.CalledProcessError) else error
+        )
         print(f'check_docs: cannot check the documentation: {detail}', file=sys.stderr)
         return 2
     for problem in sorted(problems):
