@@ -17,13 +17,13 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 newest=3.15
 
 echo '== pytest on Python 3.9'
-COVERAGE_OMIT_BELOW_3_11='*/references/mutate.py' COVERAGE_OMIT_CHECK_COVERAGE='*/tools/check_coverage.py' uv run --locked --python 3.9 pytest -n auto
+COVERAGE_OMIT_BELOW_3_11='*/references/mutate.py' COVERAGE_OMIT_CHECK_COVERAGE='*/tools/check_coverage.py' uv run --locked --python 3.9 python tests/check_repo_coverage.py
 echo '== mypy on Python 3.9'
 uv run --locked --python 3.9 mypy --python-version 3.9
 echo "== mypy on Python $newest (3.11+ tools)"
 UV_PROJECT_ENVIRONMENT=.venv-newest uv run --locked --python "$newest" mypy --python-version 3.11 .agents/tools/check_coverage.py .agents/skills/adversarial-review/references/mutate.py
 echo "== pytest on Python $newest"
-UV_PROJECT_ENVIRONMENT=.venv-newest uv run --locked --python "$newest" pytest -n auto
+UV_PROJECT_ENVIRONMENT=.venv-newest uv run --locked --python "$newest" python tests/check_repo_coverage.py
 echo "== ruff on Python $newest"
 UV_PROJECT_ENVIRONMENT=.venv-newest uv run --locked --python "$newest" ruff check .
 echo '== check_docs on Python 3.9'

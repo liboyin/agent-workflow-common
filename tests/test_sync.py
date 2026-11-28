@@ -499,6 +499,39 @@ def test_install_refuses_an_unmanaged_file_at_a_managed_path(source, project, ca
     assert not (project / 'WORKFLOW.md').exists()
 
 
+@pytest.mark.parametrize('kind', ['untracked', 'ignored'])
+def test_install_refuses_case_variant_when_ignorecase_is_enabled(source, project, capsys, kind):
+    """With core.ignorecase=true, an untracked or ignored case-variant cannot be overwritten."""
+    git(project, 'config', 'core.ignorecase', 'true')
+    (project / 'tools').mkdir()
+    (project / 'tools/Run.py').write_text('unique local copy\n', encoding='utf-8')
+    if kind == 'ignored':
+        (project / '.gitignore').write_text('tools/\n', encoding='utf-8')
+        commit_all(project, 'ignore tools')
+    assert install(project, source, '--ref', 'v1') == 2
+    assert 'untracked or ignored files stand at paths that the release manages' in capsys.readouterr().err
+    assert (project / 'tools/Run.py').read_text(encoding='utf-8') == 'unique local copy\n'
+    assert not (project / 'WORKFLOW.md').exists()
+
+
+def test_install_refuses_existing_untracked_filesystem_alias_even_without_ignorecase(source, project, capsys):
+    """If the filesystem resolves a managed path to an untracked alias, ls-files still refuses it."""
+    target = project / 'tools/run.py'
+    real_lexists = os.path.lexists
+
+    def fake_lexists(path):
+        if Path(path) == target:
+            return True
+        return real_lexists(path)
+
+    with patch.object(sync.os.path, 'lexists', side_effect=fake_lexists):
+        assert install(project, source, '--ref', 'v1') == 2
+    assert "untracked or ignored files stand at paths that the release manages: ['tools/run.py']" in (
+        capsys.readouterr().err
+    )
+    assert not (project / 'WORKFLOW.md').exists()
+
+
 @pytest.mark.parametrize('kind', ['parent-symlink', 'parent-file', 'path-symlink', 'path-directory'])
 def test_install_refuses_a_path_that_something_could_redirect(source, project, tmp_path, capsys, kind):
     """A symlink, a directory or a file in a managed path's way stops the sync before it writes."""

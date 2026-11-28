@@ -21,7 +21,7 @@ jobs:
         env:
           COVERAGE_OMIT_BELOW_3_11: ${{ contains(fromJSON('["3.9", "3.10"]'), matrix.python) && '*/references/mutate.py' || '' }}
           COVERAGE_OMIT_CHECK_COVERAGE: ${{ contains(fromJSON('["3.9", "3.10"]'), matrix.python) && '*/tools/check_coverage.py' || '' }}
-        run: uv run --locked --python ${{ matrix.python }} pytest -n auto
+        run: uv run --locked --python ${{ matrix.python }} python tests/check_repo_coverage.py
 
   typecheck:
     name: mypy on Python 3.9 and 3.11+

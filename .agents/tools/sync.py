@@ -228,14 +228,25 @@ def _refuse_redirected(project: Path, names: list[str]) -> None:
             raise Refusal(f'{name} is a symlink or not a regular file, so the sync would replace what it does not own')
 
 
+def _ignore_case(project: Path) -> bool:
+    """Return whether Git treats paths in ``project`` case-insensitively."""
+    done = common.run_git(project, 'config', '--bool', '--get', 'core.ignorecase', check=False)
+    return done.returncode == 0 and done.stdout.strip() == b'true'
+
+
 def _refuse_unclean(project: Path, names: list[str]) -> None:
     """Raise Refusal if Git reports any change, untracked file or ignored file at the named paths.
 
     Git holds a copy only of tracked, unchanged content, so only such a file may be replaced or removed.
+    When ``core.ignorecase`` is enabled, pathspecs match case-insensitively so a case-variant on a
+    case-insensitive volume cannot be overwritten. Any existing file on disk at a managed path must
+    also be tracked at that exact spelling.
     """
+    prefix = ':(literal,icase)' if _ignore_case(project) else ':(literal)'
+    specs = [f'{prefix}{name}' for name in names]
     output = _git(
-        project, '--literal-pathspecs', 'status', '--porcelain=v1', '-z', '--untracked-files=all',
-        '--ignored=matching', '--no-renames', '--', *names,
+        project, 'status', '--porcelain=v1', '-z', '--untracked-files=all',
+        '--ignored=matching', '--no-renames', '--', *specs,
     )
     entries = [line.decode(errors='replace') for line in output.split(b'\0') if line]
     unmanaged = sorted(line[3:] for line in entries if line[:2] in ('??', '!!'))
@@ -244,6 +255,13 @@ def _refuse_unclean(project: Path, names: list[str]) -> None:
         raise Refusal(f'untracked or ignored files stand at paths that the release manages: {unmanaged}')
     if changed:
         raise Refusal(f'commit or discard the changes in these paths first: {changed}')
+    existing = [name for name in names if os.path.lexists(project / name)]
+    if existing:
+        listed = _git(project, '--literal-pathspecs', 'ls-files', '-z', '--', *existing)
+        tracked = {os.fsdecode(item) for item in listed.split(b'\0') if item}
+        untracked = sorted(set(existing) - tracked)
+        if untracked:
+            raise Refusal(f'untracked or ignored files stand at paths that the release manages: {untracked}')
 
 
 def _mode(path: Path) -> str:

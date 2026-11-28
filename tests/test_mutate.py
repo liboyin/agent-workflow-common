@@ -4,6 +4,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import threading
 from unittest.mock import patch
 
 import pytest
@@ -908,19 +909,47 @@ def test_mutate_runs_as_a_program(monkeypatch, capsys):
     assert 'usage' in capsys.readouterr().out
 
 
-def test_mutate_runs_mutants_in_parallel_and_keeps_mutant_order(tmp_path, repo):
-    """Concurrent workers still write evidence in deterministic mutant order."""
+def test_mutate_runs_mutants_in_parallel_and_keeps_mutant_order(tmp_path, repo, monkeypatch):
+    """Workers overlap in distinct scratch copies, clean up afterwards, and still write evidence in mutant order."""
+    real_run_tests = mutate.run_tests
+    overlap = threading.Barrier(2)
+    checked = threading.Barrier(2)
+    second_done = threading.Event()
+    run_paths = {}
+    expressions = ('a - b', 'b + a')
+
+    def observe(scratch, tree, owned, tests, timeout, *, exitfirst=False):
+        content = (tree / CALC).read_text(encoding='utf-8')
+        for index, expression in enumerate(expressions):
+            if expression in content:
+                run_paths[index] = (tree, owned)
+                try:
+                    overlap.wait(timeout=8)
+                except threading.BrokenBarrierError:
+                    pytest.fail('two selected mutants did not overlap')
+                other_tree, other_owned = run_paths[1 - index]
+                assert tree != other_tree and owned != other_owned
+                assert expressions[1 - index] in (other_tree / CALC).read_text(encoding='utf-8')
+                checked.wait(timeout=8)
+                if index == 0:
+                    assert second_done.wait(timeout=12)
+                else:
+                    result = real_run_tests(scratch, tree, owned, tests, timeout, exitfirst=exitfirst)
+                    second_done.set()
+                    return result
+        return real_run_tests(scratch, tree, owned, tests, timeout, exitfirst=exitfirst)
+
+    monkeypatch.setattr(mutate, 'run_tests', observe)
     status, evidence = run_batch(
         tmp_path, repo,
         ('M1', 'adds', CALC, 'a + b', 'a - b', TESTS),
         ('M2', 'equivalent', CALC, 'a + b', 'b + a', TESTS),
-        ('M3', 'zero', CALC, 'return a + b', 'return 0', TESTS),
         extra=('--jobs', '2'),
     )
     text = evidence.read_text(encoding='utf-8')
     assert status == 1
-    positions = [text.index('M1 [KILLED]'), text.index('M2 [SURVIVED]'), text.index('M3 [KILLED]')]
-    assert positions == sorted(positions)
+    assert text.index('M1 [KILLED]') < text.index('M2 [SURVIVED]')
+    assert not any(tree.exists() or owned.exists() for tree, owned in run_paths.values())
 
 
 def test_mutate_rejects_non_positive_jobs(tmp_path, repo, capsys):
@@ -989,4 +1018,3 @@ def test_copy_file_isolates_inodes_and_falls_back_when_reflink_is_unsupported(tm
     assert dst2.read_bytes() == b'original\n'
     assert dst2.stat().st_mode & 0o777 == src.stat().st_mode & 0o777
     assert dst2.stat().st_ino != src.stat().st_ino
-
