@@ -5,4 +5,5 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 ./check-coverage.sh
 mypy my_app
 ruff check .
+.agents/tools/check_docs.py
 .agents/tools/sync.py --check

@@ -38,3 +38,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
       - run: uv run --locked --python 3.15 ruff check .
+
+  docs:
+    name: check_docs on Python 3.9
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv run --locked --python 3.9 .agents/tools/check_docs.py

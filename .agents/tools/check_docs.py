@@ -13,7 +13,8 @@ and closed, the name of a task file is a task ID, and its title starts with that
 Style: the rules of STYLE.md that need no judgment. A list item is checked as an instruction (28 words
 for each sentence) and other prose as a description (35 words). Code, tables, headings, block quotes and
 YAML front matter are exempt. In the files that the configuration names as not rewritten as a whole,
-only changed lines are checked: lines that ``git diff HEAD`` adds, and every line of an untracked file.
+only changed lines are checked: lines that ``git diff <base>`` adds (defaulting to ``HEAD``), and every
+line of an untracked file. Pass ``--base COMMIT`` to check committed edits against a base commit.
 A line whose only change is the destination of a link does not count as changed, so that a moved file
 does not bring the old text that links to it back into scope.
 
@@ -182,8 +183,8 @@ def markdown_files(repo: Path) -> list[str]:
     return [name for name in names if (repo / name).is_file() and not (repo / name).is_symlink()]
 
 
-def changed_lines(repo: Path) -> tuple[dict[str, set[int]], set[str]]:
-    """Return the lines that the working tree adds to each file since ``HEAD``, and the untracked files.
+def changed_lines(repo: Path, base: str = 'HEAD') -> tuple[dict[str, set[int]], set[str]]:
+    """Return the lines that the working tree adds to each file since ``base``, and the untracked files.
 
     A file that ``git mv`` moved keeps its unchanged lines out of the result, because the diff detects
     renames. The similarity threshold is low, so that a moved file still pairs with its origin after
@@ -194,7 +195,7 @@ def changed_lines(repo: Path) -> tuple[dict[str, set[int]], set[str]]:
     unchanged context lines despite ``--unified=0``, when Git's ``diff.interHunkContext`` joins nearby
     changes, so context lines advance the line number too.
     """
-    diff = git(repo, 'diff', 'HEAD', '--find-renames=1%', '--unified=0', '--no-color', '--no-ext-diff', '--', '*.md')
+    diff = git(repo, 'diff', base, '--find-renames=1%', '--unified=0', '--no-color', '--no-ext-diff', '--', '*.md')
     added: dict[str, set[int]] = {}
     current: set[int] = set()
     removed: Counter[str] = Counter()
@@ -487,6 +488,9 @@ def main(argv: list[str] | None = None) -> int:
     """
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--repo', type=Path, default=Path.cwd(), help='the repository; default: the working directory')
+    parser.add_argument(
+        '--base', default='HEAD', help='base revision for changed_lines_only diffs; default: HEAD',
+    )
     parser.add_argument('--references', metavar='TARGET', help='run no check; list the lines that link to this '
                         'file, directory or FILE#heading, as a path from the root of the repository')
     args = parser.parse_args(argv)
@@ -501,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f'\n{len(found)} reference{"" if len(found) == 1 else "s"} found.')
             return 0
         config = load_config(repo)
-        added, untracked = changed_lines(repo)
+        added, untracked = changed_lines(repo, args.base)
         problems = check_links(repo, files) + check_tasks(repo, files, config)
         problems += check_style(repo, files, added, untracked, config)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:

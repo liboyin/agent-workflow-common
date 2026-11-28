@@ -10,6 +10,7 @@
 # .venv-newest for the newest. Below 3.11, mutate.py is left out of the coverage measurement,
 # because it needs Python 3.11 and its tests skip below it.
 set -euo pipefail
+unset VIRTUAL_ENV
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
@@ -23,4 +24,6 @@ echo "== pytest on Python $newest"
 UV_PROJECT_ENVIRONMENT=.venv-newest uv run --locked --python "$newest" pytest
 echo "== ruff on Python $newest"
 UV_PROJECT_ENVIRONMENT=.venv-newest uv run --locked --python "$newest" ruff check .
+echo '== check_docs on Python 3.9'
+uv run --locked --python 3.9 .agents/tools/check_docs.py
 echo 'run-gates: every gate passed'

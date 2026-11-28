@@ -460,6 +460,30 @@ def test_an_untracked_file_is_checked_as_a_whole(repo, capsys):
     assert [line.split(': ')[0] for line in lines] == ['tasks/closed/T3.md:3', 'tasks/closed/T3.md:5']
 
 
+def test_base_checks_committed_changes_in_partial_files(repo, capsys):
+    """--base diffs against an earlier commit so committed edits in changed_lines_only files stay in scope."""
+    repo.write('agent-workflow.json', PARTIAL_CONFIG)
+    repo.write('DESIGN.md', '# Design\n\nOld; text.\n')
+    repo.commit()
+    base = repo.git('rev-parse', 'HEAD').strip()
+    repo.write('DESIGN.md', '# Design\n\nOld; text.\n\nCommitted; bad.\n')
+    repo.commit()
+    # Against HEAD the working tree is clean, so only --base brings the committed addition into scope.
+    assert repo.check(capsys) == (0, [])
+    status = testee.main(['--repo', str(repo.root), '--base', base])
+    output = capsys.readouterr().out.splitlines()[:-1]
+    assert status == 1
+    assert output == ['DESIGN.md:5: semicolon: a semicolon chains clauses; write two sentences']
+
+
+def test_invalid_base_stops_with_exit_2(repo, capsys):
+    """An unknown --base revision reports the Git failure and exits 2."""
+    repo.write('README.md', '# Hi\n')
+    repo.commit()
+    assert testee.main(['--repo', str(repo.root), '--base', 'no-such-revision']) == 2
+    assert 'cannot check the documentation' in capsys.readouterr().err
+
+
 def test_ignored_and_deleted_files_are_not_checked(repo, capsys):
     """An ignored file is never read, and a file deleted from the working tree is not a problem."""
     repo.write('.gitignore', 'ignored.md\n')
