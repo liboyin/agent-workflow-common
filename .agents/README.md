@@ -8,21 +8,23 @@ This file describes the shared tools, the shared scripts and their configuration
 
 - `WORKFLOW.md`, `STYLE.md` and `tasks/README.md`.
 - The two skills under `.agents/skills/`, with their references, `mutate.py` and `worktree_gates.py`.
-- This file and the tools under `.agents/tools/`.
-- `check-coverage.sh` and `update-dependencies.sh`.
+- This file and the tools under `.agents/tools/`: `common.py`, `sync.py`, `check_docs.py`, `dispatch.py` and `check_coverage.py`.
+- `update-dependencies.sh`.
 
 A project keeps its own rules in files that a sync never touches: AGENTS.md, `.agents/review-profile.md`, `tests/README.md`, DESIGN.md, the tasks, `run-gates.sh`, and its own objects in `agent-workflow.json`.
 
 ## Python versions
 
+All tools and scripts target POSIX platforms (Linux and macOS). Windows is not supported.
+
 | File | Minimum Python | Runs on |
 |---|---|---|
-| `.agents/tools/*.py` | 3.9, standard library only | Any Python, including the one that macOS 27 Golden Gate provides |
+| `.agents/tools/common.py`, `sync.py`, `check_docs.py`, `dispatch.py` | 3.9, standard library only | Any Python, including the one that macOS 27 Golden Gate provides |
 | `worktree_gates.py` | 3.9, standard library only | Any Python |
+| `.agents/tools/check_coverage.py` | 3.11, with pytest and pytest-cov | The project's Python |
 | `mutate.py` | 3.11, with pytest, pytest-cov and pytest-randomly | The project's Python |
-| `check-coverage.sh` | 3.11, with pytest and pytest-cov | The project's Python |
 
-Python 3.9 stays supported because macOS 27 Golden Gate provides it. Revisit the minimum after the next macOS release.
+Python 3.9 stays supported for host tools because macOS 27 Golden Gate provides it. Revisit the minimum after the next macOS release.
 
 ## Configuration
 
@@ -51,7 +53,7 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 }
 ```
 
-- `package` names the application package. `mutate.py` checks that its modules come from the scratch copy. It equals the `pyproject.toml` project name with dashes replaced by underscores, and `check-coverage.sh` refuses a key that differs.
+- `package` names the application package. `mutate.py` checks that its modules come from the scratch copy. It equals the `pyproject.toml` project name with dashes replaced by underscores, and `check_coverage.py` refuses a key that differs.
 - `check_docs.changed_lines_only` lists path prefixes of the files whose style is checked on changed lines only. The default is none.
 - A line whose only change is a link destination does not count as changed. Repointing the links to a moved file then brings no old text into scope.
 - `check_docs.tasks.id` is a regular expression that matches a whole task ID. The default is `T\d+`.
@@ -63,32 +65,32 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 - `worktree_gates.local_only` lists the paths whose local changes the review's preparation accepts, such as a file that must never be committed. An entry also covers the paths below it. The default is none. Where it can, a project moves such content into an ignored file instead.
 - `sync` is the manifest that `sync.py` writes. Never edit it by hand.
 
+## common.py
+
+`.agents/tools/common.py` is a standard-library helper module shared by the other tools. It provides Git execution with hook isolation, JSON configuration loading, parent-symlink checks, checkout permission calculation and atomic file replacement. It has no CLI.
+
 ## sync.py
 
 `sync.py` installs a release into a project, and checks that a project's synced files match their release.
 
 ```sh
 .agents/tools/sync.py --check                 # the gate: run from the project's root
-.agents/tools/sync.py PROJECT --ref v2.0.0    # install a release from GitHub
+.agents/tools/sync.py PROJECT --ref v3.0.0    # install a release from GitHub
 .agents/tools/sync.py PROJECT --source ../agent-workflow-common             # install that checkout's HEAD
-.agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v2.0.0  # install a tag from that checkout
+.agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v3.0.0  # install a tag from that checkout
 ```
 
 - `--check` reads only the committed manifest. It needs no network and no checkout of `agent-workflow-common`.
 - It fails if a synced file was edited, removed or replaced, if its mode changed, or if the manifest no longer matches its version.
 - A local checkout without `--ref` installs its committed `HEAD`, never its uncommitted changes, and the install says so.
-- An install fetches the release into a temporary repository with no Git template. Git reads none of the caller's system or global configuration there, so no hook of the caller's runs. The fetch takes a proxy or a CA certificate only from the environment, such as `https_proxy` or `GIT_SSL_CAINFO`.
+- An install fetches the release into a temporary bare repository with no Git template. Git reads none of the caller's system or global configuration there, so no hook runs. The fetch takes a proxy or a CA certificate only from the environment, such as `https_proxy` or `GIT_SSL_CAINFO`.
 - An install reads each file from the release's Git objects, so the bytes are exactly the release's. Like a Git checkout, it applies the umask to each file's mode.
 - It removes each file that the previous release synced and the new one dropped. It refuses a previous manifest that no longer matches its digest, because that manifest decides the removals.
 - It never touches a file outside the release and the previous manifest.
-- It replaces or removes only a file that Git can restore exactly. Every check runs before the first write.
-  - It refuses uncommitted changes in those paths, and an untracked or ignored file at a path that the release manages.
-  - It also refuses a path whose state `git status` hides: an entry with `--assume-unchanged` or `--skip-worktree`, which a sparse checkout sets, and a mode change with `core.filemode` off. Each existing file must equal what a checkout of `HEAD` writes.
-  - It refuses a file that Git would convert when it commits or checks it out, because a synced file must have the same bytes in every clone. It checks the attribute files that the commit will hold, as a new clone sees them, and then this clone's `.git/info/attributes`, `core.attributesFile`, `core.autocrlf` and `core.eol` too. When `core.attributesFile` names a file that the sync writes or removes, its content after the sync decides. Attributes that change nothing, such as `text=auto` on files with LF endings, are fine. A `filter` attribute on a synced file or on a tracked `.gitattributes` is refused, because a filter is a program. That check runs before any Git command that could run the filter. So is a filter driver named `unset` or `unspecified`, which `git check-attr` cannot tell from no filter.
-  - It refuses a `.gitattributes` file with an uncommitted change, or one that is untracked or ignored, because it could mask a committed rule. So does one whose state `--assume-unchanged` or `--skip-worktree` hides.
-  - These checks run in a temporary repository, without a Git template and without the variables that route Git to another repository, such as `GIT_OBJECT_DIRECTORY`. A refused install then leaves nothing in the project's object store. A clone that turns on `core.autocrlf` later can still convert files that `text=auto` marks, and `--check` then reports them there.
-  - It refuses a symlink in a path, and a path inside another Git repository, such as a submodule.
-- It replaces a tracked file at a path that the release newly manages, such as a project's old copy at the first sync.
+- Every safety check runs before the first write.
+  - It refuses uncommitted changes in managed paths or `agent-workflow.json`, and an untracked or ignored file at a path that the release manages.
+  - It refuses a symlink or non-regular file at a managed path, a symlink or non-directory parent, and a parent that is another Git repository, such as a submodule.
+- It replaces a tracked, unchanged file at a path that the release newly manages, such as a project's old copy at the first sync.
 - `agent-workflow.json` must be a regular file, not a symlink. An install keeps its permissions.
 - It prints what it added, replaced and removed. Review the diff, run the gates, and commit the files with `agent-workflow.json`.
 - The exit status is 0 on success, 1 when `--check` finds a difference, and 2 when the command cannot run.
@@ -138,7 +140,7 @@ Run `.agents/tools/check_docs.py` from a repository.
 
 The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Each one's `--help` text describes its arguments.
 
-- [mutate.py](skills/adversarial-review/references/mutate.py) runs tests and mutants in an isolated scratch copy, and checks that the modules came from the copy. It ignores third-party dependencies in the active virtual environment so an in-repo `.venv` works.
+- [mutate.py](skills/adversarial-review/references/mutate.py) runs tests and mutants in isolated scratch copies, and checks that application modules came from the copy. It ignores third-party dependencies in the active virtual environment so an in-repo `.venv` works. Mutant batches run up to `--jobs` workers in parallel (default up to 4) and stop pytest on the first failure (`-x`). Each run clones the candidate with copy-on-write reflinks when supported, and evidence stays in mutant order.
 - [worktree_gates.py](skills/adversarial-review/references/worktree_gates.py) prepares a committed candidate for review and lands it.
   - `prepare PATH [--base COMMIT] [--previous EARLIER_PATH]` refuses uncommitted work outside `worktree_gates.local_only`. It runs `./run-gates.sh` on the tip in a temporary worktree, and then creates the reviewer worktree at `PATH`. The base defaults to the merge base with the branch `main`.
   - For a follow-up, `--previous` names the reviewer worktree of the previous assessment. Its review must be finished, and its tip must be a strict ancestor of the new tip. Both preparations must have the same base. A changed base needs a full assessment.
@@ -158,7 +160,7 @@ The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Ea
 # The gates: CI, the main agent and the review procedure run this script and nothing else.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
-./check-coverage.sh
+.agents/tools/check_coverage.py
 mypy <package>
 ruff check .
 .agents/tools/check_docs.py
@@ -168,12 +170,12 @@ ruff check .
 - Replace `<package>` with the `package` key of `agent-workflow.json`.
 - A project MAY add gates. It MUST keep `sync.py --check`, and AGENTS.md says what the script runs.
 
-## check-coverage.sh
+## check_coverage.py
 
-`./check-coverage.sh [pytest options...]` runs the test suite from the project's root and enforces the coverage policy.
+`.agents/tools/check_coverage.py [pytest options...]` runs `sys.executable -m pytest` from the project's root and enforces the coverage policy.
 
 - Statement coverage and branch coverage must each reach the threshold, for every measured file and for the project. `COVERAGE_THRESHOLD` sets it, and the default is 80.
-- It refuses a `python3` that does not match `.python-version`.
+- It refuses a running Python interpreter that does not match `.python-version`.
 - It derives the package from the `pyproject.toml` project name, with dashes replaced by underscores. It refuses a package that resolves outside the working directory.
 - If `agent-workflow.json` has a `package` key, the key must name the same package. The gate refuses a different key, a symlink and a file that is not a JSON object, before pytest runs.
 - It refuses a report without branch data. Set `branch = true` under `[tool.coverage.run]`.

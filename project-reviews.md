@@ -18,7 +18,7 @@ Give both reviewer paths an explicit base and tip for committed work. Keep the b
 
 ### 2. High priority — Coverage can pass without measuring the application
 
-The gate verifies that the application imports from the expected directory. It then checks percentages for the files pytest includes in its report. A consumer can configure pytest to measure a different package and still pass. This matters during migration because consumers change their coverage settings. [Coverage gate](check-coverage.sh) and [switch-over notes](tasks/closed/T1.md#switch-over-notes).
+The gate verifies that the application imports from the expected directory. It then checks percentages for the files pytest includes in its report. A consumer can configure pytest to measure a different package and still pass. This matters during migration because consumers change their coverage settings. Coverage gate (`check-coverage.sh`) and [switch-over notes](tasks/closed/T1.md#switch-over-notes).
 
 The probe used a temporary project named `example`. It contained an untouched function in `example`, one assignment in `other`, and a passing test that imported only `other`. With branch measurement enabled, pytest configured with `--cov=other`, and `COVERAGE_THRESHOLD=100`, the gate reported 100% statement coverage and exited 0.
 
@@ -46,7 +46,7 @@ Move the reusable onboarding steps into the guide. Identify what a new consumer 
 
 ### 5. Medium priority — The tools assume one package at the repository root
 
-Coverage derives the import name from the distribution name and expects its directory at the repository root. The review tools read a separate package setting. Changing that setting cannot make coverage accept a conventional `src/` layout or a different distribution and import name. The worktree runner also hard-codes four gate commands. The publisher already has its own gate exception. [Package decision](DESIGN.md#d7), [coverage gate](check-coverage.sh), [worktree runner](.agents/skills/adversarial-review/references/worktree_gates.py), and [publisher instructions](AGENTS.md).
+Coverage derives the import name from the distribution name and expects its directory at the repository root. The review tools read a separate package setting. Changing that setting cannot make coverage accept a conventional `src/` layout or a different distribution and import name. The worktree runner also hard-codes four gate commands. The publisher already has its own gate exception. [Package decision](DESIGN.md#d7), `check-coverage.sh`, [worktree runner](.agents/skills/adversarial-review/references/worktree_gates.py), and [publisher instructions](AGENTS.md).
 
 Decide which layouts the framework supports. For the original project layout, state the prerequisites together in the installation guide. For broader support, declare source roots once and verify a consumer whose distribution and import names differ under `src/`.
 
@@ -94,8 +94,8 @@ Because no consumer project has migrated yet, changes to published paths, `agent
 2. **Ignore the active virtual environment in [mutate.py](.agents/skills/adversarial-review/references/mutate.py)'s repository escape check.** Accepted ([D22](DESIGN.md#d22), [T14](tasks/closed/T14.md)).
 3. **Run [check_docs.py](.agents/tools/check_docs.py) in `run-gates.sh` and CI, keeping mechanical style rules and adding `--base`.** Accepted ([D23](DESIGN.md#d23), [T15](tasks/closed/T15.md)).
 4. **Keep Python 3.9 for host tools.** Accepted ([D9](DESIGN.md#d9), [D24](DESIGN.md#d24)). A Swift project on macOS 27 still has a Python testing framework that may require this repository.
-5. **Defer replacing [check-coverage.sh](check-coverage.sh) with a Python tool past `v2.0.0`.** Accepted ([D24](DESIGN.md#d24), [T17](tasks/open/T17.md)).
-6. **Keep `agent-workflow.json`'s `package` key required until Python 3.11 or later.** Accepted ([D24](DESIGN.md#d24), [T17](tasks/open/T17.md)).
+5. **Defer replacing `check-coverage.sh` with a Python tool past `v2.0.0`.** Accepted ([D24](DESIGN.md#d24), [T17](tasks/closed/T17.md)).
+6. **Keep `agent-workflow.json`'s `package` key required until Python 3.11 or later.** Accepted ([D24](DESIGN.md#d24), [T23](tasks/open/T23.md)).
 7. **Make `pytest-randomly` a mandatory prerequisite.** Accepted ([D22](DESIGN.md#d22), [T16](tasks/closed/T16.md)).
 8. **Update `templates/` with risk appetite and scoped dispatch approval before consumer migration.** Accepted ([T16](tasks/closed/T16.md)).
 9. **Apply breaking CLI cleanups while keeping `finish`'s `--root`, `--base` and `--tip` flags.** Accepted ([D22](DESIGN.md#d22), [T14](tasks/closed/T14.md)). `mutate.py` drops `--untracked`, and `dispatch.py` refuses finished worktrees during `--dry-run` and conflicting flags.
@@ -118,19 +118,19 @@ The user also approved fixing every straightforward pre-`v2.0.0` defect in [T14]
   - [AGENTS.md](AGENTS.md) omits the `Public interfaces` and `Review` sections that [tasks/README.md](tasks/README.md#bound-a-task) and [templates/AGENTS.md.template](templates/AGENTS.md.template) expect, and omits [project-reviews.md](project-reviews.md) from its Documents list.
   - [templates/AGENTS.md.template](templates/AGENTS.md.template) places dispatch approval unconditionally under `Review`, even for Codex projects that do not run `dispatch.py`.
   - [agent-workflow.json](agent-workflow.json) sets `package` to the test fixture `review_repo`, and `.claude/settings.json` plus the `.claude/skills` symlink are committed without documentation in `AGENTS.md` or `README.md`.
-  - [evidence-reuse.md](.agents/skills/adversarial-review/references/evidence-reuse.md) still mentions in-scope untracked inputs, and [check-coverage.sh](check-coverage.sh) and [update-dependencies.sh](update-dependencies.sh) still mention a dev container in comments and errors.
+  - [evidence-reuse.md](.agents/skills/adversarial-review/references/evidence-reuse.md) still mentions in-scope untracked inputs, and `check-coverage.sh` and [update-dependencies.sh](update-dependencies.sh) still mention a dev container in comments and errors.
   - [.agents/README.md](.agents/README.md#syncpy) and `sync.py` still use `v1.0.0` in examples, [pyproject.toml](pyproject.toml) still sets `version = "0.1.0"`, and `worktree_gates.py land` gives a conflated message when a branch is simply behind `review.base`.
 
 ### Duplications in rules and tooling
 
 - **Repeated prose across four documents.** The Python version matrix, the synced-files list and the root-package rule each appear in three or four files. The harness and evidence-retention rules repeat too, conflicting with [STYLE.md](STYLE.md#structure) rule 5.
-- **Dual package configuration.** Consumer projects declare the package name in both `pyproject.toml` and `agent-workflow.json`, requiring extra cross-check code in [check-coverage.sh](check-coverage.sh).
+- **Dual package configuration.** Consumer projects declare the package name in both `pyproject.toml` and `agent-workflow.json`, requiring extra cross-check code in `check-coverage.sh`.
 - **Duplicated low-level helpers across six standalone scripts.** Config parsing (`agent-workflow.json`), Git subprocess wrappers, atomic temp-file writes and symlink-containment walks are each re-implemented five or six times with subtle behavioral drift.
 
 ### Overengineering and over-defensiveness
 
-- **Defensive asymmetry across tools.** [D17](DESIGN.md#d17) simplified `worktree_gates.py` for ordinary repositories, while [sync.py](.agents/tools/sync.py) still carries roughly 250 lines of pre-D17 defenses. Those cover exotic states such as `filter.unset` drivers, dual temp-repo conversion simulation and `core.attributesFile` pointing at a synced file. [check-coverage.sh](check-coverage.sh) also keeps symlinked-directory guards that D17 put out of scope.
-- **Bash wrapper around four inline Python programs.** [check-coverage.sh](check-coverage.sh) starts `python3` four times and invokes `pytest` separately, leaving about 180 lines of embedded Python outside `mypy`, `ruff` and `coverage.py`.
+- **Defensive asymmetry across tools.** [D17](DESIGN.md#d17) simplified `worktree_gates.py` for ordinary repositories, while [sync.py](.agents/tools/sync.py) still carries roughly 250 lines of pre-D17 defenses. Those cover exotic states such as `filter.unset` drivers, dual temp-repo conversion simulation and `core.attributesFile` pointing at a synced file. `check-coverage.sh` also keeps symlinked-directory guards that D17 put out of scope.
+- **Bash wrapper around four inline Python programs.** `check-coverage.sh` starts `python3` four times and invokes `pytest` separately, leaving about 180 lines of embedded Python outside `mypy`, `ruff` and `coverage.py`.
 - **High review-lifecycle ceremony.** A normal change uses `prepare`, `start`, `dispatch`, `verify`, `finish`, `land` and `remove`. It also copies `--root`, `--base` and `--tip` into `finish` and leaves intermediate worktrees on disk until landing.
 - **Cost of 100% branch coverage on CLI glue.** Covering every defensive CLI branch across roughly 2,800 lines of tools requires roughly 5,600 lines of tests and slows local gates to several minutes.
 - **Heuristic prose linting in `check_docs.py`.** Link, anchor and task checks give clear signal. Regex checks for word counts, slashes and single-line paragraphs add about 200 lines of Markdown and diff parsing plus writing friction.
@@ -138,7 +138,7 @@ The user also approved fixing every straightforward pre-`v2.0.0` defect in [T14]
 ### Undocumented assumptions
 
 - `mutate.py` requires `pytest-randomly`, `pytest-cov` and a virtualenv located outside the repository root.
-- [`templates/run-gates.sh`](templates/run-gates.sh) and [check-coverage.sh](check-coverage.sh) assume `python3`, `pytest`, `mypy` and `ruff` sit directly on `PATH` and belong to the same environment.
+- [`templates/run-gates.sh`](templates/run-gates.sh) and `check-coverage.sh` assume `python3`, `pytest`, `mypy` and `ruff` sit directly on `PATH` and belong to the same environment.
 - `check-coverage.sh` derives the package by replacing `-` with `_`, so `[project].name` in `pyproject.toml` must be lowercase and use only hyphens.
 - Scripts assume a POSIX shell, `LC_ALL=C.UTF-8` and `/dev/null`, and `tests/test_sync.py` assumes `umask` is `0022`.
 - `mutate.py` strips the child environment to `PATH`, `HOME`, `TMPDIR`, `LC_ALL` and `PYTHONPATH`, so consumer tests cannot depend on ambient variables like `TZ` or `SSL_CERT_FILE`.

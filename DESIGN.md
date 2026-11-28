@@ -29,18 +29,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 
 ## 2. Layout
 
-<a id="d4"></a>**D4: the synced files keep the paths that the projects already use.** This repository holds each synced file at its project path, and [release.json](release.json) lists them.
-
-| Path in a project | Content |
-|---|---|
-| `.agents/skills/adversarial-review/` | The review skill, its references, `mutate.py` and `worktree_gates.py` |
-| `.agents/skills/grouped-task-execution/SKILL.md` | The grouped task skill |
-| `.agents/tools/` | `check_docs.py`, `dispatch.py` and `sync.py` |
-| `.agents/README.md` | The reference for the shared tools, the scripts and `agent-workflow.json` |
-| `WORKFLOW.md` | The shared workflow rules |
-| `STYLE.md` | The writing rules and the glossary |
-| `tasks/README.md` | The task rules |
-| `check-coverage.sh`, `update-dependencies.sh` | The coverage gate and the dependency update |
+<a id="d4"></a>**D4: the synced files keep the paths that the projects already use.** This repository holds each synced file at its project path. [release.json](release.json) lists them and [.agents/README.md](.agents/README.md#synced-files) groups them by role.
 
 <a id="d5"></a>**D5: local deviations live only in files that a sync never touches.**
 
@@ -166,4 +155,26 @@ This file owns the release model of the shared workflow, the layout that a proje
 <a id="d24"></a>**D24: keep Python 3.9 for host tools and defer `check-coverage.sh` and `package` consolidation.** The user decided this on 28 November 2026.
 
 - Python 3.9 stays the host-tool minimum ([D9](#d9)), because a Swift project on macOS 27 still has a Python testing framework that may require this repository.
-- Replacing `check-coverage.sh` with a Python tool and making `agent-workflow.json`'s `package` key optional wait until after `v2.0.0` and a move to Python 3.11 or later ([T17](tasks/open/T17.md)).
+- Replacing `check-coverage.sh` with a Python tool waited past `v2.0.0` and was implemented for `v3.0.0` ([D26](#d26), [T17](tasks/closed/T17.md)). Making `agent-workflow.json`'s `package` key optional still waits for Python 3.11 or later on host tools ([T23](tasks/open/T23.md)).
+
+## 6. Decisions for v3.0.0
+
+The user accepted D25 to D28 on 29 November 2026 after tagging `v2.0.0`.
+
+<a id="d25"></a>**D25: POSIX-only support (Linux and macOS).** The shared tools, scripts and tests target POSIX platforms only. Windows is out of scope ([T22](tasks/closed/T22.md)).
+
+<a id="d26"></a>**D26: shared tool module (`common.py`) and Python coverage gate (`check_coverage.py`).** This updates [D4](#d4), [D7](#d7), [D9](#d9), [D10](#d10), [D13](#d13) and [D24](#d24).
+
+- `.agents/tools/common.py` (Python 3.9, standard library only) shares Git execution, JSON config loading, parent-symlink checks, checkout permissions and atomic writes across the workflow tools ([T19](tasks/closed/T19.md)).
+- `.agents/tools/check_coverage.py` (Python 3.11+, using `tomllib` and `sys.executable -m pytest`) replaces `check-coverage.sh` ([T17](tasks/closed/T17.md)). It runs under `mypy`, `ruff` and coverage measurement like the other tools, and keeps the existing coverage-gate contract.
+- Consumers updating to `v3.0.0` replace `./check-coverage.sh` with `.agents/tools/check_coverage.py` in their local `run-gates.sh`.
+
+<a id="d27"></a>**D27: simplify `sync.py` under D17.** This updates [D3](#d3) to align `sync.py` with [D17](#d17) ([T20](tasks/closed/T20.md)).
+
+- `sync.py` drops pre-D17 guards for exotic Git states: `--assume-unchanged`, `--skip-worktree`, sparse checkouts, `core.filemode=false`, `.gitattributes`, `core.autocrlf`, `core.attributesFile`, `filter` drivers and `GIT_OBJECT_DIRECTORY` routing.
+- It keeps core guards for ordinary repositories: uncommitted, untracked and ignored files, symlinks, non-files, nested repositories and submodules. It also keeps manifest digest checks, atomic writes and fetch-repo hook isolation.
+
+<a id="d28"></a>**D28: faster validation and mutation runs, and a 90% coverage threshold.**
+
+- `run-gates.sh` and CI run `pytest -n auto` via `pytest-xdist`, and `pyproject.toml` lowers this repository's coverage gate from 100% to 90% ([T19](tasks/closed/T19.md)).
+- `mutate.py` adds `--jobs` for parallel mutant execution in deterministic evidence order and passes `-x` to pytest on mutant and baseline runs ([T21](tasks/closed/T21.md)). It clones scratch copies with copy-on-write reflinks (`FICLONE`), falling back to `shutil.copy2` for strict inode isolation.

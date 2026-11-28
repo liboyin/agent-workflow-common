@@ -19,23 +19,22 @@ This repository publishes the shared agent workflow that its projects install at
 - [project-reviews.md](project-reviews.md) records whole-repository reviews before releases.
 - `.claude/settings.json` and `.claude/skills` are local convenience files for Claude Code and are never published.
 
-**Public interfaces.** The published files in [release.json](release.json), the CLIs of `.agents/tools/*.py`, `mutate.py` and `worktree_gates.py`, the `agent-workflow.json` schema, and the contracts of `check-coverage.sh` and `update-dependencies.sh`.
+**Public interfaces.** The published files in [release.json](release.json), the CLIs of `.agents/tools/*.py`, `mutate.py` and `worktree_gates.py`, the `agent-workflow.json` schema, and the contract of `update-dependencies.sh`.
 
 **Python versions.**
 
-- The tools under `.agents/tools/`, and every tool that a project runs on the host, MUST run on Python 3.9 and use only the standard library.
-- Python 3.9 stays supported because macOS 27 Golden Gate provides it, and a Swift project on macOS 27 may need this repository ([D24](DESIGN.md#d24)). Revisit the minimum after the next macOS release.
-- A file that runs on a project's own Python MAY require a newer version. README lists the minimum of each file.
-- A test of such a file skips below that minimum, and the skip states the reason.
+- Host tools (`.agents/tools/common.py`, `sync.py`, `check_docs.py`, `dispatch.py` and `worktree_gates.py`) MUST run on Python 3.9 with only the standard library ([D24](DESIGN.md#d24)).
+- Project-Python tools (`check_coverage.py` and `mutate.py`) MAY require a newer version. [.agents/README.md](.agents/README.md#python-versions) lists the minimum of each file and records POSIX-only support ([D25](DESIGN.md#d25)).
+- A test of a 3.11+ file skips below that minimum, and the skip states the reason.
 - Confirm with the user any change to a minimum version.
 
-**Gates.** `./run-gates.sh` runs pytest with the coverage gate on Python 3.9 and on the newest stable Python, mypy on 3.9, ruff on the newest and `check_docs.py` on 3.9. [README.md](README.md#development) describes it.
+**Gates.** `./run-gates.sh` runs `pytest -n auto` with the coverage gate on Python 3.9 and on the newest stable Python, mypy on 3.9 and 3.11+, ruff on the newest and `check_docs.py` on 3.9. [README.md](README.md#development) describes it.
 
 - It runs no `sync.py --check`, because this repository is the source of a release.
 - `worktree_gates.py prepare` runs it in a gate worktree, as for a project.
 - CI keeps its own jobs and does not run `run-gates.sh`, because it also tests every Python version between 3.9 and the newest ([D10](DESIGN.md#d10)). Change the two files together.
 
-**Coverage.** `pyproject.toml` requires 100% statement coverage and branch coverage. Confirm a change of that threshold with the user.
+**Coverage.** `pyproject.toml` requires 90% statement coverage and branch coverage ([D28](DESIGN.md#d28)). Confirm a change of that threshold with the user.
 
 **Tests.**
 

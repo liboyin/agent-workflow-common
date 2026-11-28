@@ -151,7 +151,7 @@ The governance files are AGENTS.md, this file, [STYLE.md](STYLE.md), [tasks/READ
 
 **Coverage.**
 
-- `check-coverage.sh` owns the coverage policy, unless AGENTS.md names another gate.
+- `.agents/tools/check_coverage.py` owns the coverage policy, unless AGENTS.md names another gate.
 - Statement coverage and branch coverage MUST each reach the threshold, for every measured file and for the project.
 - Plan a change to the policy as a task.
 

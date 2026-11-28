@@ -4,39 +4,23 @@ The shared agent workflow of the author's projects: the rules, the review and ta
 
 ## What a release holds
 
-[release.json](release.json) lists the published files. Each one lives here at the path that a project installs it at, so this repository uses its own release.
-
-- [WORKFLOW.md](WORKFLOW.md), [STYLE.md](STYLE.md) and [tasks/README.md](tasks/README.md): the shared rules. A project's AGENTS.md links WORKFLOW.md and adds its own sections.
-- [.agents/skills/](.agents/skills/): the adversarial review and grouped task execution skills, with `mutate.py` and `worktree_gates.py`.
-- [.agents/tools/](.agents/tools/): `sync.py`, `check_docs.py` and `dispatch.py`.
-- [check-coverage.sh](check-coverage.sh) and [update-dependencies.sh](update-dependencies.sh): the coverage gate and the dependency update of a uv project.
-- [.agents/README.md](.agents/README.md): the reference of every published tool and its configuration.
-
-What a project keeps for itself, such as its review profile, its AGENTS.md sections and its own entries in `agent-workflow.json`, is never published. [DESIGN](DESIGN.md) owns the release model and the decisions behind it.
+[release.json](release.json) lists the published files, and each one lives here at its project path. [.agents/README.md](.agents/README.md#synced-files) groups the published files and names what stays local to each project. [DESIGN.md](DESIGN.md) owns the release model and the decisions behind it.
 
 ## Adopt the workflow
 
-A project adopts the workflow once, from a checkout of this repository at the tag that it installs. [Install or update a release](#install-or-update-a-release) covers the later updates.
+A project adopts the workflow once, from a checkout of this repository at the tag that it installs. [Install or update a release](#install-or-update-a-release) covers later updates.
 
 ### Prerequisites
 
-- Git, and Python 3.9 or later for the tools. The [Python versions](#python-versions) list the minimum of each file.
-- The project's own Python, 3.11 or later, with pytest, pytest-cov, pytest-randomly, mypy and ruff for the default gates and mutation runs.
-- [uv](https://docs.astral.sh/uv/) for `update-dependencies.sh`.
-- The default gates run `ruff check .`, which also reads the synced tools. This repository lints them under its own rules, so a project excludes them, with `extend-exclude = [".agents"]` under `[tool.ruff]`.
-- One package at the repository root ([D13](DESIGN.md#d13)). Its import name is the `pyproject.toml` project name with dashes replaced by underscores. A `src/` layout is not supported.
-- The `package` key of `agent-workflow.json` names that package. `check-coverage.sh` refuses a key that differs.
-- `.python-version` at the root pins the project's Python. `check-coverage.sh` refuses a `python3` that does not match it.
-- Branch measurement is on, with `branch = true` under `[tool.coverage.run]` in `pyproject.toml`, because the gate checks branch coverage.
-- The package imports from the working tree that the gates run in, such as through the editable install of `uv sync`. Otherwise `check-coverage.sh` stops, and tells you to set `PYTHONPATH` to the tree's root.
+- A POSIX environment (Linux or macOS), Git, and [uv](https://docs.astral.sh/uv/) for `update-dependencies.sh`. Windows is not supported ([D25](DESIGN.md#d25)).
+- The Python versions and test packages listed in [.agents/README.md](.agents/README.md#python-versions), plus mypy and ruff for the default gates.
+- Exclude `.agents` from the project's ruff run (`extend-exclude = [".agents"]` under `[tool.ruff]`), because this repository lints the synced tools under its own rules.
+- One package at the repository root ([D13](DESIGN.md#d13)), matching `pyproject.toml`'s `[project].name` (dashes as underscores) and `agent-workflow.json`'s `package` key. A `src/` layout is not supported.
+- `.python-version` pinning the project's Python, `branch = true` under `[tool.coverage.run]`, and the package importable from the working tree (such as via `uv sync`).
 
 ### The main harness and the reviewer
 
-The user chooses the main harness, such as Claude Code, Codex or Gemini CLI. Every formal review uses Codex as the reviewer ([D12](DESIGN.md#d12)).
-
-- Under Codex, the main agent starts the reviewer as a Codex subagent. It needs nothing more.
-- Under any other harness, the main agent runs `dispatch.py`. It needs the Codex CLI with a login, and it runs the CLI on the host without its sandbox.
-- If the project uses `dispatch.py`, the user decides before the first review whether to accept that host access. AGENTS.md records the decision.
+[WORKFLOW.md](WORKFLOW.md#scope-and-decisions) sets the harness rule: the user chooses the main harness, and every formal review uses Codex ([D12](DESIGN.md#d12)). Under another harness, `dispatch.py` runs the Codex CLI without its sandbox on the host. The user decides before the first review whether to accept that host access and records the decision in AGENTS.md.
 
 ### Start a new project
 
@@ -104,33 +88,14 @@ From the project's root, with a clean working tree in the paths that the release
 python3 .agents/tools/sync.py . --ref <tag>
 ```
 
-`<tag>` is the release, such as `v2.0.0`. A new project installs the tag whose guide it follows, because an older release lacks tools that the guide uses. The first install needs a copy of `sync.py`: run it from a checkout of this repository, and name the project, as in `python3 ../agent-workflow-common/.agents/tools/sync.py . --ref <tag>`. To update a project to a newer release, follow the [update steps](.agents/README.md#update-to-a-release).
-
-- `sync.py` writes each published file, and removes the files that the previous release published and this one dropped. It records the version, each file's hash and mode, and a digest in the project's `agent-workflow.json`.
-- It replaces or removes only a file that Git can restore exactly, and it refuses before any write otherwise. That covers an uncommitted change, a change that `git status` hides, an untracked or ignored file, a symlink and a submodule.
-- It refuses a file that Git's attributes or settings would convert, and any `filter` attribute, because a synced file must have the same bytes in every clone.
-- Review the diff, run the project's gates and commit the result.
-- `sync.py --check` is a gate. It fails when a synced file no longer matches the recorded release, and it needs no network.
-
-[.agents/README.md](.agents/README.md#syncpy) describes every argument.
-
-## Python versions
-
-| File | Minimum Python | Runs on |
-|---|---|---|
-| `.agents/tools/*.py` | 3.9, standard library only | Any Python, including the one that macOS 27 Golden Gate provides |
-| `worktree_gates.py` | 3.9, standard library only | Any Python |
-| `mutate.py` | 3.11, with pytest, pytest-cov and pytest-randomly | The project's Python |
-| `check-coverage.sh` | 3.11, with pytest and pytest-cov | The project's Python |
-
-Python 3.9 stays supported because macOS 27 Golden Gate provides it as its system Python. A Swift project on macOS 27 also has a Python testing framework that may require this repository. Revisit the minimum after the next macOS release.
+`<tag>` is the release, such as `v3.0.0`. The first install runs `sync.py` from a checkout of this repository, naming the project. For updates, follow the [update steps](.agents/README.md#update-to-a-release), and see [.agents/README.md](.agents/README.md#syncpy) for all arguments, safety guards and `--check` details.
 
 ## Make a release
 
 1. Commit the change on a work branch. Pass the gate and the review that [AGENTS.md](AGENTS.md) requires, as the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) describes.
 2. With the user's approval, push the branch and open a pull request. CI must pass on it.
 3. Land the evidence commit on `main` with `worktree_gates.py land`, which fast-forwards `main` to the reviewed tip and that commit. With the user's approval, push `main`. GitHub then marks the pull request as merged.
-4. With the user's approval, tag the landed commit with an annotated tag, such as `git tag -a v2.0.0`, whose message summarizes the release. Then push the tag. A tag never moves once it is pushed, because the projects install by tag.
+4. With the user's approval, tag the landed commit with an annotated tag, such as `git tag -a v3.0.0`, whose message summarizes the release. Then push the tag. A tag never moves once it is pushed, because the projects install by tag.
 
 ## Development
 
@@ -140,9 +105,8 @@ The project uses [uv](https://docs.astral.sh/uv/). `uv sync --locked` creates th
 ./run-gates.sh
 ```
 
-- It runs pytest on Python 3.9 and on the newest stable Python, mypy on 3.9, ruff on the newest Python, and `check_docs.py` on 3.9. CI runs pytest on every minor version between them.
-- mypy runs on 3.9, because the mypy releases that run on the newest Python cannot target 3.9.
-- pytest requires 100% statement coverage and branch coverage of `.agents/tools/` and the review tools. Below Python 3.11, coverage leaves out `mutate.py`, whose tests skip there.
+- It runs `pytest -n auto` on Python 3.9 and the newest stable Python, plus mypy on 3.9 and 3.11+, ruff on the newest Python, and `check_docs.py` on 3.9. CI runs pytest on every minor version between them.
+- pytest requires 90% statement coverage and branch coverage of `.agents/tools/` and the review tools ([D28](DESIGN.md#d28)). Below Python 3.11, coverage leaves out `mutate.py` and `check_coverage.py`, whose tests skip there.
 - Tests run in random order. Reproduce an ordering failure with the printed `--randomly-seed=<seed>`.
 - Each test owns its Git repositories under a temporary directory. No test reaches the network or the real Codex CLI.
 - `agent-workflow.json` sets `package` to `review_repo`, this repository's shared test fixture, because the standalone scripts here are not an installable package.

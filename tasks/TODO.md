@@ -4,12 +4,12 @@ This file holds the recommended order, the constraints that several tasks share,
 
 ## Recommended order
 
-The [v1.0.0 review](../project-reviews.md#findings-and-acceptance-checks) produced T2 to T12, and the [pre-v2.0.0 review](../project-reviews.md#project-review-before-v200) produced T13 to T17. T13 to T16 are closed: [T13](closed/T13.md), [T14](closed/T14.md), [T15](closed/T15.md) and [T16](closed/T16.md).
+The [v1.0.0 review](../project-reviews.md#findings-and-acceptance-checks) produced T2 to T12, the [pre-v2.0.0 review](../project-reviews.md#project-review-before-v200) produced T13 to T17, and `v2.0.0` shipped on 28 November 2026. For `v3.0.0`, [T17](closed/T17.md) and [T19](closed/T19.md) to [T22](closed/T22.md) are closed pending release.
 
-1. Release `v2.0.0`, as [README](../README.md#make-a-release) describes.
+1. Release `v3.0.0`, as [README](../README.md#make-a-release) describes.
 2. Switch the projects over with the [adoption guide](../README.md#switch-over-a-project-with-its-own-copies). The [switch-over notes of T1](closed/T1.md#switch-over-notes) hold each project's specifics.
 
-[T7](open/T7.md) (upgrades in a clean clone) and [T17](open/T17.md) (Python coverage gate and `package` key) wait for their revisit triggers.
+[T7](open/T7.md) (upgrades in a clean clone) and [T23](open/T23.md) (revisit `package` key after Python 3.9) wait for their revisit triggers.
 
 ## Shared constraints
 
@@ -20,4 +20,4 @@ The [v1.0.0 review](../project-reviews.md#findings-and-acceptance-checks) produc
 ## Open tasks
 
 - [T7](open/T7.md) — Low, deferred. Prepare upgrades in a disposable clean clone.
-- [T17](open/T17.md) — Low, deferred. Replace `check-coverage.sh` with a Python tool and revisit `package` configuration.
+- [T23](open/T23.md) — Low, deferred. Revisit `agent-workflow.json`'s `package` key after dropping Python 3.9.
