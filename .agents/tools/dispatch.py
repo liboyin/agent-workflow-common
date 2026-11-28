@@ -18,6 +18,11 @@ equal those of the prompt. Otherwise the report belongs to no verified candidate
 of the worktree on a ``FINISH`` line. The main agent reads the verdict, and runs that command only after a
 verdict that assesses the candidate.
 
+``--dry-run`` prints the prompt that a dispatch would send, and nothing else. It runs ``worktree_gates.py verify``
+and reads the configuration, but it never runs ``start`` or any command of the Codex CLI, so it marks nothing and
+leaves the login unchecked. A project can check its configuration and the review range with it before it decides
+to let the CLI run on the host.
+
 Configuration: the ``dispatch`` object of ``agent-workflow.json`` at the root of the reviewer worktree. Every
 value is a string.
 
@@ -216,14 +221,15 @@ def main(argv: list[str] | None = None) -> int:
     Returns:
         The CLI's exit status. One if it succeeded without a report, or if the reviewer worktree failed its check
         after the report. Two if the reviewer worktree is invalid, changed or finished, a follow-up's worktree holds no
-        previous tip, the CLI is missing or not logged in, or the configuration is invalid.
+        previous tip, the CLI is missing or not logged in, or the configuration is invalid. Zero after ``--dry-run``
+        has printed the prompt.
     """
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument(
         '--target', type=Path, default=Path.cwd(), help='the reviewer worktree that worktree_gates.py prepare made',
     )
     parser.add_argument('--record', required=True, help='the working record holding the evidence')
-    parser.add_argument('--log', type=Path, required=True, help="where to write the CLI's raw events")
+    parser.add_argument('--log', type=Path, help="where to write the CLI's raw events; required without --dry-run")
     parser.add_argument(
         '--boundary', action='append', default=[],
         help="an accepted boundary; required for a first assessment; repeat it for each task of a group",
@@ -235,12 +241,18 @@ def main(argv: list[str] | None = None) -> int:
         help='continue this recorded reviewer, on a worktree that worktree_gates.py prepare --previous made',
     )
     parser.add_argument('--delta', help='what changed; required with --resume')
+    parser.add_argument(
+        '--dry-run', action='store_true',
+        help='print the prompt and stop; run neither worktree_gates.py start nor the Codex CLI',
+    )
     args = parser.parse_args(argv)
     # The arguments are checked first, so that a wrong command line never reaches the CLI.
     if args.resume and not args.delta:
         parser.error('--resume needs --delta')
     if not args.resume and not (args.boundary and args.purpose):
         parser.error('a first assessment needs --boundary and --purpose')
+    if not args.dry_run and args.log is None:
+        parser.error('a dispatch needs --log')
     target = args.target.resolve()
     try:
         review = worktree_gates('verify', target)
@@ -254,15 +266,19 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as error:
         print(f'dispatch: {error}', file=sys.stderr)
         return 2
-    problem = login_problem()
-    if problem is not None:
-        print(f'dispatch: {problem}. {_BLOCKED}', file=sys.stderr)
-        return 2
     base, tip = review['BASE'], review['TIP']
     if args.resume:
         prompt = follow_up_prompt(root, base, tip, review['PREVIOUS'], args.record, args.delta)
     else:
         prompt = first_prompt(root, base, tip, args.boundary, args.record, args.purpose, args.scope, config)
+    # The dry run stops before anything that runs the CLI or marks the worktree.
+    if args.dry_run:
+        print(prompt)
+        return 0
+    problem = login_problem()
+    if problem is not None:
+        print(f'dispatch: {problem}. {_BLOCKED}', file=sys.stderr)
+        return 2
     try:
         worktree_gates('start', target)
     except ValueError as error:

@@ -131,6 +131,8 @@ Run `.agents/tools/snapshot.py [UNTRACKED...] > before.json` from a repository, 
 - The exit status is the CLI's status. It is 1 for a run without a report, and for a worktree that changed during the review.
 - It is 2 for an invalid, changed or finished reviewer worktree, a follow-up without a previous tip, a missing CLI, a missing login or an invalid configuration.
 - The tool runs the CLI with `--dangerously-bypass-approvals-and-sandbox`. Use it only where the user accepts that.
+- `--dry-run` prints the prompt of a first assessment or a follow-up, and exits 0. It runs `verify` and reads the configuration, but it never runs `start` or any command of the Codex CLI.
+- A dry run marks nothing and needs no `--log`. It leaves the login unchecked, so a real dispatch can still stop at the login check.
 
 ## The review tools
 

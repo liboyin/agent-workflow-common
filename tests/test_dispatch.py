@@ -567,9 +567,78 @@ def test_dispatch_stops_when_the_cli_is_missing(tmp_path, repo, capsys):
     assert 'This blocks the review' in error
 
 
+def dry_run(target, *arguments):
+    """Run ``--dry-run`` on the target, and return its status and the ``codex`` commands that it started.
+
+    The test's ``codex`` stub fails its login check, so a dry run that asked the CLI anything could not succeed.
+    """
+    with patch.object(dispatch.subprocess, 'run', wraps=subprocess.run) as run:
+        status = dispatch.main([*arguments, '--target', str(target), '--dry-run'])
+    return status, [call.args[0] for call in run.call_args_list if call.args[0][0] == 'codex']
+
+
+def sent_prompt(arguments_file):
+    """Return the prompt of the recorded CLI run, which is its last argument and may span several lines."""
+    lines = arguments_file.read_text(encoding='utf-8').splitlines()
+    return '\n'.join(lines[lines.index('--json') + 1:])
+
+
+def test_dry_run_prints_the_first_prompt_without_the_cli_or_a_start(tmp_path, source, monkeypatch, capsys):
+    """The dry run prints the prompt that a dispatch then sends. It runs no CLI command and starts no worktree."""
+    target = source.prepare(tmp_path / 'reviewer')
+    capsys.readouterr()
+    arguments_file = stub_codex(tmp_path, monkeypatch, STARTED, REPORT, login=1)
+    status, codex = dry_run(target, *FIRST)
+    output = capsys.readouterr()
+    assert (status, codex, output.err) == (0, [], '')
+    assert f'Candidate: the commits from base {source.base} to tip {source.head()}' in output.out
+    assert not arguments_file.exists()
+    assert 'started' not in record(target)
+    # Once the login passes, the real dispatch of the same worktree sends exactly the printed prompt.
+    stub = tmp_path / 'bin' / 'codex'
+    stub.write_text(stub.read_text(encoding='utf-8').replace('exit 1; fi', 'exit 0; fi', 1), encoding='utf-8')
+    assert dispatch.main([*FIRST, '--target', str(target), '--log', str(tmp_path / 'log')]) == 0
+    assert sent_prompt(arguments_file) + '\n' == output.out
+    assert record(target)['started'] is True
+
+
+def test_dry_run_prints_the_follow_up_prompt_from_the_previous_tip(tmp_path, source, monkeypatch, capsys):
+    """A follow-up's dry run names the delta from the previous tip that the preparation recorded."""
+    first = source.review(tmp_path / 'first')
+    earlier = source.head()
+    tip = source.commit('fix.txt', 'fix\n')
+    target = source.prepare(tmp_path / 'second', '--previous', str(first))
+    capsys.readouterr()
+    stub_codex(tmp_path, monkeypatch, REPORT, login=1)
+    status, codex = dry_run(target, '--record', 'rec.md', '--resume', 'abc', '--delta', 'A fix.')
+    expected = dispatch.follow_up_prompt(target, source.base, tip, earlier, 'rec.md', 'A fix.')
+    assert (status, codex, capsys.readouterr().out) == (0, [], expected + '\n')
+    assert f'git diff {earlier} {tip}: A fix.' in expected
+    assert 'started' not in record(target)
+
+
+def test_dry_run_stops_on_a_target_that_is_no_reviewer_worktree(tmp_path, source, monkeypatch, capsys):
+    """The dry run checks the worktree as a dispatch does, and prints no prompt for an unprepared checkout."""
+    stub_codex(tmp_path, monkeypatch, STARTED, REPORT, login=1)
+    status, codex = dry_run(source.root, *FIRST)
+    output = capsys.readouterr()
+    assert (status, codex, output.out) == (2, [], '')
+    assert 'is not a reviewer worktree that this tool prepared' in output.err
+
+
+def test_dry_run_stops_on_an_invalid_configuration(tmp_path, repo, monkeypatch, capsys):
+    """A configuration that a dispatch refuses also stops the dry run before any prompt."""
+    (repo / 'agent-workflow.json').write_text('{"dispatch": {"model": "m"}}', encoding='utf-8')
+    status, codex = dry_run(repo, *FIRST)
+    output = capsys.readouterr()
+    assert (status, codex, output.out) == (2, [], '')
+    assert 'dispatch.effort must name the reviewer' in output.err
+
+
 @pytest.mark.parametrize('arguments', [
     ['--record', 'r', '--log', 'l'], ['--record', 'r', '--log', 'l', '--resume', 'abc'],
     ['--record', 'r', '--log', 'l', '--boundary', 'b'], ['--record', 'r', '--log', 'l', '--purpose', 'p'],
+    ['--record', 'r', '--boundary', 'b', '--purpose', 'p'],
 ])
 def test_dispatch_requires_the_right_arguments_for_its_mode(tmp_path, monkeypatch, arguments, capsys):
     """A first assessment needs its boundary and purpose, and a follow-up its delta, before the CLI is asked."""
