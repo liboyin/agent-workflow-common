@@ -195,7 +195,11 @@ def changed_lines(repo: Path, base: str = 'HEAD') -> tuple[dict[str, set[int]], 
     unchanged context lines despite ``--unified=0``, when Git's ``diff.interHunkContext`` joins nearby
     changes, so context lines advance the line number too.
     """
-    diff = git(repo, 'diff', base, '--find-renames=1%', '--unified=0', '--no-color', '--no-ext-diff', '--', '*.md')
+    try:
+        commit = git(repo, 'rev-parse', '--verify', '--quiet', '--end-of-options', f'{base}^{{commit}}').strip()
+    except subprocess.CalledProcessError:
+        raise ValueError(f'{base} names no commit') from None
+    diff = git(repo, 'diff', commit, '--find-renames=1%', '--unified=0', '--no-color', '--no-ext-diff', '--', '*.md')
     added: dict[str, set[int]] = {}
     current: set[int] = set()
     removed: Counter[str] = Counter()

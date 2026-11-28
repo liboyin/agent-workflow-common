@@ -290,7 +290,7 @@ def test_a_failing_gate_fails_the_preparation_and_leaves_no_worktree(work_factor
 
 
 def test_neither_worktree_runs_a_hook_of_the_repository_or_global_config(work, tmp_path, monkeypatch):
-    """Repository hooks and global Git hook configuration never run during prepare or land."""
+    """Repository hooks and system or global Git hook configuration never run during prepare or land."""
     record_path = work.repo / 'tasks/closed/T1.md'
     record_path.parent.mkdir(parents=True, exist_ok=True)
     record_path.write_text('# T1: test\n', encoding='utf-8')
@@ -306,6 +306,7 @@ def test_neither_worktree_runs_a_hook_of_the_repository_or_global_config(work, t
     ref_hook.write_text(f'#!/bin/bash\ntouch {shlex.quote(str(marker))}\n', encoding='utf-8')
     ref_hook.chmod(0o755)
     trace = tmp_path / 'trace.jsonl'
+    system_trace = tmp_path / 'system-trace.jsonl'
     global_config = tmp_path / 'gitconfig'
     global_config.write_text(
         f'[core]\n\thooksPath = {hooks_dir}\n'
@@ -313,22 +314,29 @@ def test_neither_worktree_runs_a_hook_of_the_repository_or_global_config(work, t
         f'[trace2]\n\teventTarget = {trace}\n',
         encoding='utf-8',
     )
+    system_config = tmp_path / 'system-gitconfig'
+    system_config.write_text(f'[trace2]\n\teventTarget = {system_trace}\n', encoding='utf-8')
+    monkeypatch.delenv('GIT_CONFIG_NOSYSTEM', raising=False)
+    monkeypatch.setenv('GIT_CONFIG_SYSTEM', str(system_config))
     monkeypatch.setenv('GIT_CONFIG_GLOBAL', str(global_config))
     assert work.prepare() == 0
     assert not marker.exists()
     assert work.run('start', str(work.reviewer)) == 0
     assert finish(work) == 0
+    monkeypatch.setenv('GIT_CONFIG_NOSYSTEM', '1')
     monkeypatch.delenv('GIT_CONFIG_GLOBAL')
     with record_path.open('a', encoding='utf-8') as handle:
         handle.write('\n## Verdict\n\nClean.\n')
     git(work.repo, 'add', 'tasks/closed/T1.md')
     git(work.repo, 'commit', '-q', '-m', 'evidence')
+    monkeypatch.delenv('GIT_CONFIG_NOSYSTEM')
     monkeypatch.setenv('GIT_CONFIG_GLOBAL', str(global_config))
     assert work.run('land', str(work.reviewer), work.tip, '--record', 'tasks/closed/T1.md') == 0
     assert not marker.exists()
-    traced = trace.read_text(encoding='utf-8') if trace.exists() else ''
-    for command in ('"worktree"', '"read-tree"', '"branch"'):
-        assert f'"name":{command}' not in traced
+    for path in (trace, system_trace):
+        traced = path.read_text(encoding='utf-8') if path.exists() else ''
+        for command in ('"worktree"', '"read-tree"', '"branch"'):
+            assert f'"name":{command}' not in traced
 
 
 @pytest.mark.parametrize(('arguments', 'message'), [

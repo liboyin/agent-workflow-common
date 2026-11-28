@@ -476,12 +476,15 @@ def test_base_checks_committed_changes_in_partial_files(repo, capsys):
     assert output == ['DESIGN.md:5: semicolon: a semicolon chains clauses; write two sentences']
 
 
-def test_invalid_base_stops_with_exit_2(repo, capsys):
-    """An unknown --base revision reports the Git failure and exits 2."""
-    repo.write('README.md', '# Hi\n')
+@pytest.mark.parametrize('base', ['no-such-revision', '--cached', 'HEAD..HEAD', 'HEAD...HEAD'])
+def test_invalid_base_stops_with_exit_2(repo, capsys, base):
+    """A non-commit --base value, including diff options or ranges, stops cleanly with exit 2."""
+    repo.write('agent-workflow.json', PARTIAL_CONFIG)
+    repo.write('DESIGN.md', '# Design\n\nOld; text.\n')
     repo.commit()
-    assert testee.main(['--repo', str(repo.root), '--base', 'no-such-revision']) == 2
-    assert 'cannot check the documentation' in capsys.readouterr().err
+    repo.write('DESIGN.md', '# Design\n\nOld; text.\n\nUnstaged; bad.\n')
+    assert testee.main(['--repo', str(repo.root), f'--base={base}']) == 2
+    assert f'{base} names no commit' in capsys.readouterr().err
 
 
 def test_ignored_and_deleted_files_are_not_checked(repo, capsys):

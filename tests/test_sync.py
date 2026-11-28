@@ -103,12 +103,19 @@ def commit_all(project, message='sync'):
     git(project, 'commit', '-q', '-m', message)
 
 
+def checkout_mode(executable=False):
+    """Return the permission bits a Git checkout applies under the current umask, independent of sync.py."""
+    mask = os.umask(0)
+    os.umask(mask)
+    return (0o777 if executable else 0o666) & ~mask
+
+
 def test_install_writes_each_file_with_its_mode_and_records_the_manifest(source, project, capsys):
     """A release lands with its exact bytes and modes, and the manifest records the tag, each file and a digest."""
     assert install(project, source, '--ref', 'v1') == 0
     for name, (content, mode) in V1.items():
         assert (project / name).read_bytes() == content
-        assert (project / name).stat().st_mode & 0o777 == sync._permissions('755' if mode == 0o755 else '644')
+        assert (project / name).stat().st_mode & 0o777 == checkout_mode(mode == 0o755)
     recorded = config(project)['sync']
     assert recorded['version'] == 'v1'
     assert recorded['files'] == {
@@ -137,7 +144,7 @@ def test_install_creates_the_configuration_of_a_project_that_has_none(source, pr
     git(project, 'commit', '-q', '-m', 'no configuration')
     assert install(project, source, '--ref', 'v1') == 0
     assert list(config(project)) == ['sync']
-    assert (project / 'agent-workflow.json').stat().st_mode & 0o777 == sync._permissions('644')
+    assert (project / 'agent-workflow.json').stat().st_mode & 0o777 == checkout_mode()
 
 
 def test_install_keeps_the_mode_of_an_existing_configuration(source, project):
@@ -170,7 +177,7 @@ def test_install_replaces_a_file_whose_mode_alone_differs(source, project, capsy
     commit_all(project, 'copy without its mode')
     assert install(project, source, '--ref', 'v1') == 0
     assert 'replaced tools/run.py' in capsys.readouterr().out
-    assert (project / 'tools/run.py').stat().st_mode & 0o777 == sync._permissions('755')
+    assert (project / 'tools/run.py').stat().st_mode & 0o777 == checkout_mode(executable=True)
 
 
 def test_an_upgrade_replaces_changed_files_and_removes_dropped_ones(source, project, capsys):

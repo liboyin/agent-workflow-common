@@ -328,11 +328,35 @@ def test_uses_dep():
         extra=('--add', f'{probe}=tests/test_venv.py'),
     )
     assert status == 0, evidence.read_text(encoding='utf-8')
+    # Even while the active venv lives inside the repository, importing a non-venv repo module still fails.
+    (repo / 'outside').mkdir()
+    (repo / 'outside/helper_module.py').write_text('EXTRA = 0\n', encoding='utf-8')
+    helper_probe = tmp_path / 'test_venv_helper.py'
+    helper_probe.write_text(f'''import sys
+sys.prefix = {str(venv)!r}
+sys.base_prefix = {str(tmp_path / "base")!r}
+sys.path.insert(0, {str(site)!r})
+sys.path.insert(0, {str(repo / "outside")!r})
+import helper_module
+import third_party_dep
+from sample_app.calc import add
+
+
+def test_uses_repo_helper():
+    """Loading a non-venv helper from the original checkout still fails provenance."""
+    assert add(third_party_dep.VALUE + helper_module.EXTRA, 2) == 3
+''', encoding='utf-8')
+    evidence.unlink()
+    status, evidence = run_batch(
+        tmp_path, repo, ('M1', 'adds', CALC, 'a + b', 'a - b', ['tests/test_venv_helper.py']),
+        extra=('--add', f'{helper_probe}=tests/test_venv_helper.py'),
+    )
+    assert status == 2
+    assert not evidence.exists()
     # Even inside the active venv, loading the application package from outside the scratch copy still fails.
     (site / 'sample_app').mkdir()
     (site / 'sample_app/__init__.py').touch()
     (site / 'sample_app/calc.py').write_text('def add(a, b):\n    return 3\n', encoding='utf-8')
-    evidence.unlink()
     status, evidence = run_batch(
         tmp_path, repo, ('M1', 'adds', CALC, 'a + b', 'a - b', ['tests/test_venv.py']),
         extra=('--add', f'{probe}=tests/test_venv.py'),
