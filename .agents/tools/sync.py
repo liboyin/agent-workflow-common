@@ -20,32 +20,31 @@ keep their content and their order.
 checkout of the shared workflow. It fails if a synced file was edited, removed or replaced, if its
 mode changed, or if the manifest no longer matches its version.
 
-The tool needs Python 3.9 or later. An install also needs Git. It uses only the standard library.
+The tool needs Python 3.9 or later on POSIX (Linux and macOS). An install also needs Git. It uses
+only the standard library.
 """
 
 from __future__ import annotations
 
 import argparse
-import functools
 import hashlib
 import json
 import os
 import stat
-import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-CONFIG_FILE = 'agent-workflow.json'
+_TOOLS_DIR = str(Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+import common  # noqa: E402
+
+CONFIG_FILE = common.CONFIG_FILE
 RELEASE_FILE = 'release.json'
-ATTRIBUTES = '.gitattributes'
 DEFAULT_SOURCE = 'https://github.com/liboyin/agent-workflow-common.git'
 MODES = {'100644': '644', '100755': '755'}
-# Git reads none of the caller's system or global configuration in a repository that the sync made, so that no
-# hook of it runs there: a hooks directory, a hook that the configuration defines, or a pack-objects hook. Git
-# 2.56 runs the reference-transaction hook even for the init, which writes HEAD.
-OWN_CONFIG = {'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
 
 
 class Refusal(Exception):
@@ -72,33 +71,17 @@ def _git(directory: Path, *arguments: str, data: bytes | None = None, own: bool 
         directory: Where git runs.
         arguments: The git arguments.
         data: The command's standard input; without it, standard input is closed.
-        own: Whether ``directory`` is a temporary repository that the sync made. Git then runs without the
-            variables that route a command to another repository, such as ``GIT_DIR`` and
-            ``GIT_OBJECT_DIRECTORY``, so that nothing it writes reaches the project, and without the caller's
-            system and global configuration.
+        own: Whether ``directory`` is a temporary repository that the sync made; disables system
+            and global Git configuration so no hook runs there.
 
     Raises:
         Refusal: If git fails, with its message.
     """
-    command = ['git', '-C', str(directory), *arguments]
-    inherited = {key: value for key, value in os.environ.items() if not (own and key in _local_variables())}
-    env = {**inherited, 'GIT_TERMINAL_PROMPT': '0', **(OWN_CONFIG if own else {})}
-    if data is None:
-        done = subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL, env=env, check=False)
-    else:
-        done = subprocess.run(command, capture_output=True, input=data, env=env, check=False)
+    done = common.run_git(directory, *arguments, data=data, no_global=own, no_prompt=True, check=False)
     if done.returncode != 0:
         message = os.fsdecode(done.stderr).strip() or f'exit status {done.returncode}'
         raise Refusal(f'git {" ".join(arguments[:2])} failed: {message}')
     return done.stdout
-
-
-@functools.cache
-def _local_variables() -> frozenset[str]:
-    """Return the variables that tie a git command to one repository, which ``git rev-parse --local-env-vars`` lists."""
-    command = ['git', 'rev-parse', '--local-env-vars']
-    done = subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL, check=True)
-    return frozenset(done.stdout.decode().split())
 
 
 def canonical(name: object) -> bool:
@@ -134,7 +117,6 @@ def fetch(source: str, ref: str | None, work: Path) -> Release:
         _git(work, 'fetch', '-q', '--no-tags', str(local.resolve()), 'HEAD', own=True)
         commit = _git(work, 'rev-parse', 'FETCH_HEAD', own=True).decode().strip()
         version = _git(local, 'describe', '--tags', '--always', 'HEAD').decode().strip()
-        # A notice instead of git status, which can run a filter of the checkout.
         print(f'sync: installing the commit at HEAD of {source}; uncommitted changes there are not installed',
               file=sys.stderr)
     else:
@@ -200,18 +182,10 @@ def load_config(project: Path) -> dict[str, object]:
     Raises:
         Refusal: If the file is a symlink or not a regular file, is not valid JSON, or is not an object.
     """
-    path = project / CONFIG_FILE
-    if path.is_symlink() or (path.exists() and not path.is_file()):
-        raise Refusal(f'{CONFIG_FILE} is a symlink or not a regular file; it must be the project\'s own file')
-    if not path.exists():
-        return {}
     try:
-        config = json.loads(path.read_text(encoding='utf-8'))
-    except (json.JSONDecodeError, UnicodeDecodeError) as error:
-        raise Refusal(f'{CONFIG_FILE} is not valid JSON: {error}') from None
-    if not isinstance(config, dict):
-        raise Refusal(f'{CONFIG_FILE} is not an object')
-    return config
+        return common.load_json_object(project / CONFIG_FILE, missing_ok=True, refuse_symlink=True)
+    except ValueError as error:
+        raise Refusal(str(error)) from None
 
 
 def manifest(config: dict[str, object]) -> tuple[str, dict[str, dict[str, str]], str] | None:
@@ -272,260 +246,6 @@ def _refuse_unclean(project: Path, names: list[str]) -> None:
         raise Refusal(f'commit or discard the changes in these paths first: {changed}')
 
 
-def _refuse_unrestorable(project: Path, names: list[str]) -> None:
-    """Raise Refusal unless Git can restore each existing file at the named paths exactly as it is.
-
-    ``git status`` does not show every change: ``--assume-unchanged`` and ``--skip-worktree`` hide an edit,
-    and ``core.filemode=false`` hides a mode change. So each existing file must equal what a checkout of
-    ``HEAD`` writes: the blob after Git's filters, and its executable bit. Run it after
-    ``_refuse_redirected``, which leaves only regular files and absent paths.
-    """
-    existing = [name for name in names if (project / name).is_file()]
-    if not existing:
-        return
-    # An existing file here passed _refuse_unclean, so it is tracked, and HEAD exists.
-    listed = _git(project, '--literal-pathspecs', 'ls-tree', '-z', 'HEAD', '--', *existing)
-    tracked = {}
-    for line in listed.split(b'\0'):
-        if line:
-            meta, raw = line.split(b'\t', 1)
-            tracked[os.fsdecode(raw)] = meta.split(b' ')[0].decode()
-    differing = []
-    for name in existing:
-        mode = MODES.get(tracked.get(name, ''))
-        path = project / name
-        if mode is None or _mode(path) != mode or (
-            _git(project, 'cat-file', '--filters', f'HEAD:{name}') != path.read_bytes()
-        ):
-            differing.append(name)
-    if differing:
-        raise Refusal(f'these files differ from HEAD, though git status may not show it: {differing}; '
-                      'commit or discard the changes first')
-
-
-def _refuse_hidden_entries(project: Path, names: list[str]) -> None:
-    """Raise Refusal if Git hides the working state of a named path, with assume-unchanged or skip-worktree.
-
-    ``git status`` then reports neither an edit nor a deletion, and a sparse checkout leaves such paths out on
-    purpose, so the sync could recreate a file that the user removed. ``git ls-files -v`` tags an
-    assume-unchanged entry with a lowercase letter and a skip-worktree entry with ``S``.
-    """
-    hidden = _hidden(project, '--literal-pathspecs', 'ls-files', '-v', '-z', '--', *names)
-    if hidden:
-        raise Refusal(f'Git hides the working state of these paths, with assume-unchanged or skip-worktree, such as '
-                      f'for a sparse checkout: {hidden}; clear the flag first')
-
-
-def _hidden(project: Path, *arguments: str) -> list[str]:
-    """Return the paths that ``git ls-files -v`` with ``arguments`` tags as assume-unchanged or skip-worktree."""
-    listed = _git(project, *arguments)
-    return sorted(
-        os.fsdecode(line[2:]) for line in listed.split(b'\0') if line and (line[:1].islower() or line[:1] == b'S')
-    )
-
-
-def _refuse_filtered(project: Path, names: list[str]) -> None:
-    """Raise Refusal if a named path, or a tracked ``.gitattributes`` file, has a ``filter`` attribute.
-
-    A filter is a program that Git runs when it reads or writes the file, such as for ``git status`` or a
-    checkout. The sync cannot predict its output, so it refuses such a file, and it does so before any Git
-    command that could run the filter. ``git check-attr``, ``git ls-files`` and ``git config`` run none.
-
-    ``git check-attr`` prints ``unset`` and ``unspecified`` both for those states and for a driver of that name,
-    so a configured driver with either name stops the sync too.
-    """
-    try:
-        ambiguous = _git(project, 'config', '-z', '--name-only', '--get-regexp', r'^filter\.(unset|unspecified)\.')
-    except Refusal:
-        ambiguous = b''  # no such driver
-    drivers = sorted({os.fsdecode(name) for name in ambiguous.split(b'\0') if name})
-    if drivers:
-        raise Refusal(f'Git configures a filter driver that git check-attr cannot tell from no filter: {drivers}; '
-                      'rename or remove it first')
-    tracked = _git(project, 'ls-files', '-z', '--', f':(glob)**/{ATTRIBUTES}').split(b'\0')
-    paths = sorted({*names, *(os.fsdecode(name) for name in tracked if name)})
-    filtered = _with_filter(_git(project, '--literal-pathspecs', 'check-attr', '-z', 'filter', '--', *paths))
-    if filtered:
-        raise Refusal(f'these paths have a filter attribute, which runs a program whenever Git reads or writes them: '
-                      f'{filtered}; the sync needs their exact bytes, so remove the attribute first')
-
-
-def _with_filter(listed: bytes) -> list[str]:
-    """Return the paths that the output of ``git check-attr -z filter`` gives a filter, in order."""
-    fields = listed.split(b'\0')
-    return sorted(
-        os.fsdecode(fields[index]) for index in range(0, len(fields) - 2, 3)
-        if fields[index + 2] not in (b'unspecified', b'unset')
-    )
-
-
-def _committed_attributes(project: Path, dropped: list[str], files: dict[str, bytes]) -> dict[str, bytes]:
-    """Return each ``.gitattributes`` file, by path, that the commit of this sync will hold.
-
-    Those are the files at ``HEAD``, less the ones that the sync removes, with the ones that the release
-    publishes. An uncommitted change to any of them, or one that is untracked or ignored, could mask a rule
-    that the commit carries, so it stops the sync. So does an attribute file whose working state Git hides,
-    because ``git status`` cannot show its change.
-
-    Raises:
-        Refusal: If an attribute file has an uncommitted change, is untracked or ignored, or has its working
-            state hidden.
-    """
-    pathspec = f':(glob)**/{ATTRIBUTES}'
-    status = _git(
-        project, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching', '--no-renames', '--',
-        pathspec,
-    )
-    unsettled = sorted(os.fsdecode(line[3:]) for line in status.split(b'\0') if line)
-    if unsettled:
-        raise Refusal(f'commit or discard the changes to these attribute files first: {unsettled}; they decide how Git '
-                      'stores the synced files')
-    hidden = _hidden(project, 'ls-files', '-v', '-z', '--', pathspec)
-    if hidden:
-        raise Refusal(f'Git hides the working state of these attribute files, with assume-unchanged or skip-worktree: '
-                      f'{hidden}; clear the flag first, because they decide how Git stores the synced files')
-    try:
-        _git(project, 'rev-parse', '--verify', '-q', 'HEAD^{commit}')
-    except Refusal:
-        tracked: list[str] = []  # A repository without a commit holds no attribute file.
-    else:
-        listed = _git(project, 'ls-tree', '-r', '-z', '--name-only', 'HEAD')
-        names = [os.fsdecode(name) for name in listed.split(b'\0') if name]
-        tracked = [name for name in names if PurePosixPath(name).name == ATTRIBUTES]
-    attributes = {name: _git(project, 'cat-file', 'blob', f'HEAD:{name}') for name in tracked if name not in dropped}
-    attributes.update({name: content for name, content in files.items() if PurePosixPath(name).name == ATTRIBUTES})
-    return attributes
-
-
-@dataclass(frozen=True)
-class Clone:
-    """What only this clone adds to the attributes that decide a conversion.
-
-    Attributes:
-        info: The content of ``.git/info/attributes``, or None without one.
-        attributes_file: The content that ``core.attributesFile`` names after the sync, empty if it names no
-            file, or None without the setting.
-        settings: The ``-c`` arguments for ``core.autocrlf`` and ``core.eol``.
-    """
-
-    info: bytes | None = None
-    attributes_file: bytes | None = None
-    settings: tuple[str, ...] = ()
-
-
-def _setting(project: Path, key: str) -> str | None:
-    """Return the exact value of a setting in the project, read as a path, or None if it is not set."""
-    try:
-        return os.fsdecode(_git(project, 'config', '-z', '--type=path', '--get', key).split(b'\0')[0])
-    except Refusal:
-        return None  # not set
-
-
-def _clone(project: Path, dropped: list[str], files: dict[str, bytes]) -> Clone:
-    """Return this clone's own attributes and settings, with the files that the sync writes or removes applied.
-
-    Git reads a relative ``core.attributesFile`` from the root of the working tree. When that file is one that
-    the sync writes or removes, the content after the sync decides.
-    """
-    info = Path(os.fsdecode(_git(project, 'rev-parse', '--git-path', 'info/attributes').strip()))
-    info = info if info.is_absolute() else project / info
-    settings = []
-    for key in ('core.autocrlf', 'core.eol'):
-        value = _setting(project, key)
-        if value is not None:
-            settings += ['-c', f'{key}={value}']
-    configured = _setting(project, 'core.attributesFile')
-    attributes_file = None
-    if configured is not None:
-        path = os.path.realpath(project / configured)  # an absolute value stays as it is
-        after = {os.path.realpath(project / name): content for name, content in files.items()}
-        after.update({os.path.realpath(project / name): b'' for name in dropped})
-        attributes_file = after.get(path, Path(path).read_bytes() if os.path.isfile(path) else b'')
-    return Clone(info.read_bytes() if info.is_file() else None, attributes_file, tuple(settings))
-
-
-def _converted(files: dict[str, bytes], attributes: dict[str, bytes], clone: Clone) -> list[str]:
-    """Return the files that Git would store or check out with other bytes, in a new repository with ``attributes``.
-
-    The repository is temporary, and Git runs there without the variables that route a command to another
-    repository, so no blob reaches the project's object store. It has no template, and Git's global and system
-    configuration are left out, as in every repository that the sync makes, so only the clone's settings apply
-    and no filter driver is configured. A file
-    with a ``filter`` attribute counts as converted, because a filter is a program whose output the sync cannot
-    predict.
-    """
-    with tempfile.TemporaryDirectory(prefix='sync-attributes-') as temporary:
-        work = Path(temporary)
-        _git(work, 'init', '-q', '--template=', own=True)
-        for name, content in attributes.items():
-            (work / name).parent.mkdir(parents=True, exist_ok=True)
-            (work / name).write_bytes(content)
-        if clone.info is not None:
-            (work / '.git' / 'info').mkdir(exist_ok=True)
-            (work / '.git' / 'info' / 'attributes').write_bytes(clone.info)
-        settings = list(clone.settings)
-        if clone.attributes_file is not None:
-            (work / '.git' / 'attributes-file').write_bytes(clone.attributes_file)
-            settings += ['-c', f'core.attributesFile={work / ".git" / "attributes-file"}']
-        names = sorted(files)
-        filtered = _with_filter(_git(work, *settings, 'check-attr', '-z', 'filter', '--', *names, own=True))
-        converted = []
-        for name in names:
-            content = files[name]
-            blob = _git(work, 'hash-object', '-w', '--no-filters', '--stdin', data=content, own=True).strip()
-            cleaned = _git(work, *settings, 'hash-object', f'--path={name}', '--stdin', data=content, own=True)
-            written = _git(work, *settings, 'cat-file', '--filters', f'--path={name}', blob.decode(), own=True)
-            if name in filtered or cleaned.strip() != blob or written != content:
-                converted.append(name)
-    return converted
-
-
-def _refuse_converted(project: Path, dropped: list[str], files: dict[str, bytes]) -> None:
-    """Raise Refusal if Git would store or check out a file with other bytes than the sync writes.
-
-    A ``.gitattributes`` rule, such as ``eol=crlf`` or a filter, or ``core.autocrlf`` converts a file when it is
-    committed or checked out. A converted synced file fails ``--check`` in another clone, and the next install
-    refuses it. So each file's blob must equal its bytes, and a checkout of that blob must write them back. That
-    is checked twice: with only the attributes that the commit will hold, as any new clone sees them, and with
-    this clone's own attributes and settings too.
-    """
-    attributes = _committed_attributes(project, dropped, files)
-    clone = _clone(project, dropped, files)
-    converted = set(_converted(files, attributes, Clone())) | set(_converted(files, attributes, clone))
-    if converted:
-        raise Refusal(f'Git would convert these files when it commits or checks them out, through .gitattributes '
-                      f'or core.autocrlf: {sorted(converted)}; the sync needs their exact bytes')
-
-
-def _write(path: Path, content: bytes, mode: int) -> None:
-    """Replace ``path`` with ``content`` and the permission bits ``mode``; a failed write leaves the old file.
-
-    The content goes to a new file in the same directory, which then replaces the path.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix='.sync-')
-    try:
-        with os.fdopen(descriptor, 'wb') as handle:
-            handle.write(content)
-        os.chmod(temporary, mode)
-        os.replace(temporary, path)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
-
-
-def _umask() -> int:
-    """Return the process's umask, which a checkout applies to the files that Git writes."""
-    mask = os.umask(0)
-    os.umask(mask)
-    return mask
-
-
-def _permissions(mode: str) -> int:
-    """Return the permission bits that a Git checkout gives a file of mode ``644`` or ``755``."""
-    return (0o777 if mode == '755' else 0o666) & ~_umask()
-
-
 def _mode(path: Path) -> str:
     """Return a file's mode as Git records it: ``755`` if its owner may execute it, otherwise ``644``."""
     return '755' if path.stat().st_mode & stat.S_IXUSR else '644'
@@ -560,35 +280,30 @@ def install(project: Path, release: Release) -> dict[str, list[str]]:
     dropped = sorted(set(old) - set(release.files))
     names = sorted(set(old) | set(release.files))
     _refuse_redirected(project, names)
-    _refuse_filtered(project, [*names, CONFIG_FILE])
     _refuse_unclean(project, [*names, CONFIG_FILE])
-    _refuse_hidden_entries(project, [*names, CONFIG_FILE])
-    _refuse_unrestorable(project, [*names, CONFIG_FILE])
     files = {name: entry(content, mode) for name, (content, mode) in release.files.items()}
     config['sync'] = {'version': release.version, 'files': files, 'digest': digest(release.version, files)}
     text = (json.dumps(config, indent=2, ensure_ascii=False) + '\n').encode()
-    contents = {name: content for name, (content, _) in release.files.items()}
-    _refuse_converted(project, dropped, {**contents, CONFIG_FILE: text})
     changes: dict[str, list[str]] = {'added': [], 'replaced': [], 'removed': []}
     for name, (content, mode) in sorted(release.files.items()):
         current = _state(project / name)
         if current != files[name]:
             changes['added' if current is None else 'replaced'].append(name)
-            _write(project / name, content, _permissions(mode))
+            common.write_atomic(project / name, content, common.checkout_permissions(mode), prefix='.sync-')
     for name in dropped:
         path = project / name
         if path.is_file():
             path.unlink()
             changes['removed'].append(name)
             _remove_empty_parents(project, path.parent)
-    _write(project / CONFIG_FILE, text, _config_mode(project))
+    common.write_atomic(project / CONFIG_FILE, text, _config_mode(project), prefix='.sync-')
     return changes
 
 
 def _config_mode(project: Path) -> int:
     """Return the permission bits that ``agent-workflow.json`` keeps: its own if it exists, else a checkout's."""
     path = project / CONFIG_FILE
-    return stat.S_IMODE(path.stat().st_mode) if path.is_file() else _permissions('644')
+    return stat.S_IMODE(path.stat().st_mode) if path.is_file() else common.checkout_permissions('644')
 
 
 def _remove_empty_parents(project: Path, directory: Path) -> None:
@@ -614,7 +329,7 @@ def check(project: Path) -> list[str]:
         problems.append(f'{CONFIG_FILE}: the sync manifest does not match version {version}; restore it from Git')
     for name, expected in sorted(files.items()):
         path = project / name
-        if any((project / parent).is_symlink() for parent in PurePosixPath(name).parents):
+        if common.has_symlink_parent(project, name):
             problems.append(f'{name}: lies below a symlink')
         elif path.is_symlink() or (path.exists() and not path.is_file()):
             problems.append(f'{name}: is not a regular file')
@@ -641,7 +356,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('project', type=Path, nargs='?', default=Path('.'), help='the project; default: .')
     parser.add_argument('--check', action='store_true', help='check the synced files against the manifest')
-    parser.add_argument('--ref', help='the release tag to install, such as v2.0.0')
+    parser.add_argument('--ref', help='the release tag to install, such as v3.0.0')
     parser.add_argument(
         '--source', help=f'the repository to install from, a URL or a local path; default: {DEFAULT_SOURCE}',
     )

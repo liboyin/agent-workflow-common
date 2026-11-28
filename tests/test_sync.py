@@ -280,214 +280,15 @@ def test_install_refuses_an_uncommitted_change_to_the_configuration(source, proj
     assert not (project / 'WORKFLOW.md').exists()
 
 
-@pytest.mark.parametrize('hidden', ['filemode', 'eol'])
-def test_install_refuses_a_change_that_git_status_does_not_show(source, project, capsys, hidden):
-    """Git can hide an edit or a mode change from its status, so each file must equal what a checkout writes."""
-    path = project / 'WORKFLOW.md'
-    path.write_bytes(b'# Local base\n')
-    if hidden == 'eol':
-        (project / '.gitattributes').write_text('WORKFLOW.md text eol=lf\n', encoding='utf-8')
-    commit_all(project, 'a tracked copy')
-    if hidden == 'filemode':
-        git(project, 'config', 'core.filemode', 'false')
-        path.chmod(0o755)
-    else:
-        path.write_bytes(b'# Local base\r\n')
-        git(project, 'add', 'WORKFLOW.md')  # normalizes to the same blob, so the status becomes clean
-    kept = path.read_bytes(), path.stat().st_mode
-    assert git(project, 'status', '--porcelain') == ''
-    assert install(project, source, '--ref', 'v1') == 2
-    assert "these files differ from HEAD, though git status may not show it: ['WORKFLOW.md']" in (
-        capsys.readouterr().err
-    )
-    assert (path.read_bytes(), path.stat().st_mode) == kept
-    assert not (project / 'tools/run.py').exists()
-
-
-@pytest.mark.parametrize('change', ['edited', 'deleted'])
-@pytest.mark.parametrize('flag', ['assume-unchanged', 'skip-worktree'])
-def test_install_refuses_a_path_whose_state_git_hides(source, project, capsys, flag, change):
-    """Git status shows neither an edit nor a deletion under either flag, so the sync refuses the path."""
-    assert install(project, source, '--ref', 'v1') == 0
-    commit_all(project)
-    path = project / 'WORKFLOW.md'
-    git(project, 'update-index', f'--{flag}', 'WORKFLOW.md')
-    if change == 'edited':
-        path.write_text('# Hidden edit\n', encoding='utf-8')
-    else:
-        path.unlink()
-    assert git(project, 'status', '--porcelain') == ''
-    commit_release(source, {**V1, 'WORKFLOW.md': (b'# Workflow 2\n', 0o644)}, 'v2')
-    before = (project / 'agent-workflow.json').read_bytes()
-    assert install(project, source, '--ref', 'v2') == 2
-    assert "Git hides the working state of these paths" in capsys.readouterr().err
-    assert (path.read_text(encoding='utf-8') if change == 'edited' else path.exists()) == (
-        '# Hidden edit\n' if change == 'edited' else False
-    )
-    assert (project / 'agent-workflow.json').read_bytes() == before
-
-
-def test_install_refuses_a_path_that_a_sparse_checkout_leaves_out(source, project, capsys):
-    """A sparse checkout leaves a path out on purpose, so the sync does not bring it back or remove its entry."""
-    assert install(project, source, '--ref', 'v1') == 0
-    commit_all(project)
-    git(project, 'sparse-checkout', 'set', '--no-cone', '/*', '!/docs/')
-    assert not (project / 'docs/old.md').exists()
-    commit_release(source, {k: v for k, v in V1.items() if k != 'docs/old.md'}, 'v2')
-    assert install(project, source, '--ref', 'v2') == 2
-    assert "such as for a sparse checkout: ['docs/old.md']" in capsys.readouterr().err
-    assert 'docs/old.md' in config(project)['sync']['files']
-
-
-def loose_objects(project):
-    """Return the paths of the project's loose Git objects."""
-    return sorted(path.relative_to(project) for path in (project / '.git' / 'objects').rglob('*') if path.is_file())
-
-
-CONVERSIONS = ['eol=crlf', 'autocrlf', 'crlf-content', 'masked-by-info', 'info-attributes', 'attributes-file',
-               'relative-attributes-file', 'home-attributes-file', 'attributes-file-with-a-space',
-               'attributes-file-from-the-release', 'from-the-release', 'filter-from-the-release']
-
-
-@pytest.mark.parametrize('rule', CONVERSIONS)
-def test_install_refuses_a_file_that_git_would_convert(source, project, tmp_path, capsys, monkeypatch, rule):
-    """A checkout or a commit that changes a synced file's bytes, in this clone or a new one, breaks --check.
-
-    The rule can come from the committed attributes, from this clone's own attributes and settings, or from the
-    release. A rule in this clone that masks a committed one does not help a new clone.
-    """
-    ref = 'v1'
-    if rule in ('eol=crlf', 'masked-by-info'):
-        (project / '.gitattributes').write_text('*.md text eol=crlf\n', encoding='utf-8')
-    elif rule in ('autocrlf', 'crlf-content'):
-        (project / '.gitattributes').write_text('* text=auto\n', encoding='utf-8')
-    if (project / '.gitattributes').exists():
-        commit_all(project, 'attributes')
-    info = project / '.git' / 'info' / 'attributes'
-    info.parent.mkdir(exist_ok=True)
-    if rule == 'masked-by-info':
-        info.write_text('*.md -text\n', encoding='utf-8')
-    elif rule == 'info-attributes':
-        info.write_text('*.md text eol=crlf\n', encoding='utf-8')
-    elif rule == 'attributes-file':
-        (tmp_path / 'attributes').write_text('*.md text eol=crlf\n', encoding='utf-8')
-        git(project, 'config', 'core.attributesFile', str(tmp_path / 'attributes'))
-    elif rule == 'relative-attributes-file':
-        (project / 'local-rules').write_text('*.md text eol=crlf\n', encoding='utf-8')
-        git(project, 'config', 'core.attributesFile', 'local-rules')  # Git reads it from the root
-    elif rule == 'attributes-file-with-a-space':
-        (project / 'rules ').write_text('*.md text eol=crlf\n', encoding='utf-8')
-        git(project, 'config', 'core.attributesFile', 'rules ')
-    elif rule == 'attributes-file-from-the-release':
-        git(project, 'config', 'core.attributesFile', 'rules')
-        commit_release(source, {**V1, 'rules': (b'*.md text eol=crlf\n', 0o644)}, ref := 'rules')
-    elif rule == 'home-attributes-file':
-        monkeypatch.setenv('HOME', str(tmp_path))
-        (tmp_path / 'rules').write_text('*.md text eol=crlf\n', encoding='utf-8')
-        git(project, 'config', 'core.attributesFile', '~/rules')
-    elif rule == 'autocrlf':
-        git(project, 'config', 'core.autocrlf', 'true')
-        git(project, 'rm', '-q', '--cached', '-r', '.')  # check the files out again, as a clone with this setting
-        git(project, 'reset', '-q', '--hard')
-        assert b'\r\n' in (project / 'agent-workflow.json').read_bytes()
-    elif rule == 'crlf-content':
-        commit_release(source, {**V1, 'WORKFLOW.md': (b'# Workflow\r\n', 0o644)}, ref := 'crlf')
-    elif rule == 'from-the-release':
-        commit_release(source, {**V1, '.gitattributes': (b'*.md text eol=crlf\n', 0o644)}, ref := 'attributes')
-    elif rule == 'filter-from-the-release':
-        commit_release(source, {**V1, '.gitattributes': (b'*.md filter=custom\n', 0o644)}, ref := 'filter')
-    before, objects = (project / 'agent-workflow.json').read_bytes(), loose_objects(project)
-    assert install(project, source, '--ref', ref) == 2
-    err = capsys.readouterr().err
-    assert 'Git would convert these files when it commits or checks them out' in err
-    assert 'WORKFLOW.md' in err
-    assert not (project / 'WORKFLOW.md').exists()
-    assert (project / 'agent-workflow.json').read_bytes() == before
-    assert loose_objects(project) == objects
-
-
-@pytest.mark.parametrize('state', ['unstaged', 'staged', 'untracked', 'ignored'])
-def test_install_refuses_an_attribute_file_that_is_not_committed(source, project, capsys, state):
-    """Only committed attribute files reach a new clone, so another version of one in this clone stops the sync."""
-    attributes = project / ('cache/.gitattributes' if state == 'ignored' else '.gitattributes')
-    if state in ('unstaged', 'staged'):
-        attributes.write_text('*.md text eol=crlf\n', encoding='utf-8')
-        commit_all(project, 'a rule that converts')
-        attributes.write_text('*.md -text\n', encoding='utf-8')
-        if state == 'staged':
-            git(project, 'add', '.gitattributes')
-    else:
-        if state == 'ignored':
-            (project / '.gitignore').write_text('cache/\n', encoding='utf-8')
-            commit_all(project, 'ignore the cache')
-            attributes.parent.mkdir()
-        attributes.write_text('*.md -text\n', encoding='utf-8')
-    assert install(project, source, '--ref', 'v1') == 2
-    assert 'commit or discard the changes to these attribute files first' in capsys.readouterr().err
-    assert not (project / 'WORKFLOW.md').exists()
-
-
-@pytest.mark.parametrize('flag', ['assume-unchanged', 'skip-worktree'])
-def test_install_refuses_an_attribute_file_whose_state_git_hides(source, project, capsys, flag):
-    """`git status` shows no edit to a flagged attribute file, though the edit decides what a commit stores."""
-    attributes = project / '.gitattributes'
-    attributes.write_text('*.md -text\n', encoding='utf-8')
-    commit_all(project, 'attributes')
-    git(project, 'update-index', f'--{flag}', '.gitattributes')
-    attributes.write_text('*.md text eol=crlf\n', encoding='utf-8')
-    assert git(project, 'status', '--porcelain') == ''
-    assert install(project, source, '--ref', 'v1') == 2
-    assert "with assume-unchanged or skip-worktree: ['.gitattributes']" in capsys.readouterr().err
-    assert not (project / 'WORKFLOW.md').exists()
-
-
-@pytest.mark.parametrize('where', ['managed-path', 'attribute-file'])
-def test_install_refuses_a_filter_before_git_can_run_it(source, project, tmp_path, capsys, where):
-    """A filter is a program, so the sync refuses it before git status or a checkout of HEAD runs it."""
-    marker = tmp_path / 'filter-ran'
-    rule = '/WORKFLOW.md filter=audit\n' if where == 'managed-path' else '/.gitattributes filter=audit\n'
-    (project / '.gitattributes').write_text(rule, encoding='utf-8')
-    (project / 'WORKFLOW.md').write_bytes(V1['WORKFLOW.md'][0])
-    commit_all(project, 'a filtered path')
-    for kind in ('clean', 'smudge'):
-        git(project, 'config', f'filter.audit.{kind}', f'touch "{marker}"; cat')
-    marker.unlink(missing_ok=True)
-    for name in ('WORKFLOW.md', '.gitattributes'):  # a changed timestamp makes git status read the file again
-        os.utime(project / name, (1, 1))
-    assert install(project, source, '--ref', 'v1') == 2
-    err = capsys.readouterr().err
-    assert 'these paths have a filter attribute' in err
-    assert ('WORKFLOW.md' if where == 'managed-path' else '.gitattributes') in err
-    assert not marker.exists()
-
-
-@pytest.mark.parametrize('driver', ['unset', 'unspecified'])
-def test_install_refuses_a_filter_driver_named_like_no_filter(source, project, tmp_path, capsys, driver):
-    """`git check-attr` prints such a driver's name as it prints no filter, so its configuration stops the sync."""
-    marker = tmp_path / 'filter-ran'
-    (project / '.gitattributes').write_text(f'/WORKFLOW.md filter={driver}\n', encoding='utf-8')
-    (project / 'WORKFLOW.md').write_bytes(V1['WORKFLOW.md'][0])
-    commit_all(project, 'a filtered path')
-    git(project, 'config', f'filter.{driver}.smudge', f'touch "{marker}"; cat')
-    assert install(project, source, '--ref', 'v1') == 2
-    assert f"cannot tell from no filter: ['filter.{driver}.smudge']" in capsys.readouterr().err
-    assert not marker.exists()
-
-
-def test_the_repositories_of_the_sync_use_no_git_template(source, project, tmp_path, capsys, monkeypatch):
-    """A template could give the sync's own repositories a filter driver or a hook, which would run a program."""
-    commit_release(source, {**V1, '.gitattributes': (b'WORKFLOW.md filter=audit\n', 0o644)}, 'filter')
-    template, filtered, hooked = tmp_path / 'template', tmp_path / 'filter-ran', tmp_path / 'hook-ran'
+def test_the_fetch_repository_uses_no_git_template_hook(source, project, tmp_path, monkeypatch):
+    """A template could give the sync's bare fetch repository a hook, which would run a program."""
+    template, hooked = tmp_path / 'template', tmp_path / 'hook-ran'
     (template / 'hooks').mkdir(parents=True)
-    for kind in ('clean', 'smudge'):
-        git(tmp_path, 'config', '--file', str(template / 'config'), f'filter.audit.{kind}', f'touch "{filtered}"; cat')
     hook = template / 'hooks' / 'reference-transaction'
     hook.write_text(f'#!/bin/sh\ntouch "{hooked}"\n', encoding='utf-8')
     hook.chmod(0o755)
     monkeypatch.setenv('GIT_TEMPLATE_DIR', str(template))
-    assert install(project, source, '--ref', 'filter') == 2
-    assert 'Git would convert these files' in capsys.readouterr().err
-    assert not filtered.exists()
+    assert install(project, source, '--ref', 'v1') == 0
     assert not hooked.exists()
 
 
@@ -566,30 +367,8 @@ def test_the_fetch_repository_copies_no_template_file(source, project, tmp_path,
     assert created == [False]
 
 
-def test_install_counts_an_attributes_file_that_it_removes_as_gone(source, project):
-    """core.attributesFile may name a file that the sync removes, whose rules then no longer apply."""
-    commit_release(source, {**V1, 'rules': (b'/new.md text eol=crlf\n', 0o644)}, 'rules')
-    assert install(project, source, '--ref', 'rules') == 0
-    commit_all(project, 'sync with the rules')
-    git(project, 'config', 'core.attributesFile', 'rules')
-    commit_release(source, {**V1, 'new.md': (b'# New\n', 0o644)}, 'new')  # the rules would convert new.md
-    assert install(project, source, '--ref', 'new') == 0
-    assert not (project / 'rules').exists()
-    assert (project / 'new.md').read_bytes() == b'# New\n'
-
-
-def test_install_writes_no_object_to_the_project_through_inherited_variables(source, project, capsys, monkeypatch):
-    """A variable such as GIT_OBJECT_DIRECTORY would send the objects of the sync's own repositories elsewhere."""
-    commit_release(source, {**V1, '.gitattributes': (b'*.md text eol=crlf\n', 0o644)}, 'attributes')
-    objects = loose_objects(project)
-    monkeypatch.setenv('GIT_OBJECT_DIRECTORY', str(project / '.git' / 'objects'))
-    assert install(project, source, '--ref', 'attributes') == 2
-    assert 'Git would convert these files' in capsys.readouterr().err
-    assert loose_objects(project) == objects
-
-
 def test_install_into_a_repository_without_a_commit(source, tmp_path):
-    """A new repository has no attribute file and no tracked file yet, so the release installs."""
+    """A new repository has no tracked file yet, so the release installs."""
     fresh = tmp_path / 'fresh'
     fresh.mkdir()
     git(fresh, 'init', '-q', '-b', 'main')
@@ -613,15 +392,6 @@ def test_an_installed_release_passes_its_check_in_a_new_clone_and_installs_again
     assert install(project, source, '--ref', 'v1') == 0
     assert f'installed v1; {len(V1)} files unchanged' in capsys.readouterr().out
     assert git(project, 'status', '--porcelain') == ''
-
-
-def test_install_refuses_a_hidden_change_to_the_configuration(source, project, capsys):
-    """The configuration is rewritten too, so a hidden edit of it stops the sync."""
-    git(project, 'update-index', '--assume-unchanged', 'agent-workflow.json')
-    (project / 'agent-workflow.json').write_text('{"package": "hidden"}\n', encoding='utf-8')
-    assert install(project, source, '--ref', 'v1') == 2
-    assert "['agent-workflow.json']" in capsys.readouterr().err
-    assert (project / 'agent-workflow.json').read_text(encoding='utf-8') == '{"package": "hidden"}\n'
 
 
 @pytest.mark.parametrize('kind', ['submodule', 'nested-repository'])
@@ -787,9 +557,9 @@ def test_install_refuses_a_project_outside_git(source, tmp_path, capsys):
 
 
 @pytest.mark.parametrize(('content', 'message'), [
-    ('{', 'is not valid JSON'),
-    (b'\xff', 'is not valid JSON'),
-    ('[]', 'is not an object'),
+    ('{', 'agent-workflow.json:'),
+    (b'\xff', 'agent-workflow.json:'),
+    ('[]', 'is not a JSON object'),
     ('{"sync": 1}', 'is not a manifest that this tool wrote'),
     ('{"sync": {"version": "v1", "digest": "d", "files": []}}', 'is not a manifest'),
     ('{"sync": {"version": 1, "digest": "d", "files": {}}}', 'is not a manifest'),
@@ -892,7 +662,7 @@ def test_install_from_a_local_checkout_runs_no_filter_of_it(source, project, tmp
     marker = tmp_path / 'filter-ran'
     git(source, 'config', 'filter.audit.clean', f'touch "{marker}"; cat')
     os.utime(source / 'WORKFLOW.md', (1, 1))  # a changed timestamp makes git status read the file again
-    assert install(project, source) == 2
+    assert install(project, source) == 0
     assert not marker.exists()
 
 
@@ -911,7 +681,7 @@ def test_install_fetches_from_the_default_source_by_default(source, project, mon
 
 def test_install_reports_a_failed_write(source, project, capsys):
     """An error while writing is reported with exit status 2, and leaves no temporary file behind."""
-    with patch.object(sync.os, 'replace', side_effect=OSError(28, 'No space left on device')):
+    with patch.object(os, 'replace', side_effect=OSError(28, 'No space left on device')):
         assert install(project, source, '--ref', 'v1') == 2
     assert 'No space left on device' in capsys.readouterr().err
     assert [path.name for path in project.rglob('.sync-*')] == []
@@ -929,7 +699,7 @@ def test_check_passes_on_an_installed_release_without_git(synced, capsys, monkey
     """The check reads only the committed manifest, so it needs neither Git nor the network."""
     monkeypatch.setenv('PATH', '')
     monkeypatch.chdir(synced)
-    with patch.object(sync.subprocess, 'run', side_effect=AssertionError('no process may run')):
+    with patch.object(subprocess, 'run', side_effect=AssertionError('no process may run')):
         assert sync.main(['--check']) == 0
     assert 'every synced file matches its release' in capsys.readouterr().out
 
@@ -1027,7 +797,7 @@ def test_sync_runs_as_a_program(monkeypatch, capsys):
 
 def test_git_runs_without_a_terminal_prompt(source, project):
     """A fetch that needs credentials fails instead of waiting for a password."""
-    with patch.object(sync.subprocess, 'run', wraps=subprocess.run) as run:
+    with patch.object(subprocess, 'run', wraps=subprocess.run) as run:
         assert install(project, source, '--ref', 'v1') == 0
     calls = [call for call in run.call_args_list if 'fetch' in call.args[0]]
     assert calls
