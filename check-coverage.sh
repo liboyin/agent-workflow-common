@@ -75,10 +75,13 @@ PY
 # package, and the gate would pass on the wrong files. -P gives this check that same sys.path:
 # without it, python3 reading its program from stdin would look in the working directory first. A
 # package directory that is a symlink resolves to its target on both sides, so the check also requires
-# the resolved package to lie inside the working directory.
+# the resolved package to lie inside the working directory. When agent-workflow.json has a package key,
+# which mutate.py reads, it must name the same package, because the two tools would otherwise test
+# different code.
 package="$(python3 -P - <<'PY'
 """Print the project's package, or exit with a message unless it resolves to the working directory's."""
 import importlib.util
+import json
 import sys
 import tomllib
 from pathlib import Path
@@ -94,6 +97,21 @@ except (tomllib.TOMLDecodeError, KeyError, TypeError):
 if not isinstance(name, str):
     sys.exit("check-coverage: pyproject.toml names no project; the package comes from [project] name")
 package = name.replace('-', '_')
+try:
+    with open('agent-workflow.json', encoding='utf-8') as handle:
+        configuration = json.load(handle)
+except FileNotFoundError:
+    configuration = {}
+except (OSError, ValueError) as error:
+    sys.exit(f"check-coverage: cannot read agent-workflow.json ({error}); "
+             "the gate checks its package key against pyproject.toml")
+if not isinstance(configuration, dict):
+    sys.exit("check-coverage: agent-workflow.json is not a JSON object; "
+             "the gate checks its package key against pyproject.toml")
+if 'package' in configuration and configuration['package'] != package:
+    sys.exit(f"check-coverage: agent-workflow.json names the package {configuration['package']!r}, but the "
+             f"pyproject.toml project name {name!r} gives {package!r}; the supported layout is one package at the "
+             "root, and both must name it")
 expected = root / package
 spec = importlib.util.find_spec(package)
 origin = None if spec is None else spec.origin

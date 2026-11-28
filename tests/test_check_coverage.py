@@ -238,6 +238,47 @@ def test_the_package_is_the_project_name_with_underscores(run_shell_script):
     assert recorded is None
     assert result.stderr.startswith('check-coverage: other_app resolves to None, not ')
 
+
+def write_configuration(runner, content):
+    """Return a setup step that writes ``agent-workflow.json`` with the given bytes into the working directory."""
+    return lambda: (runner.cwd / 'agent-workflow.json').write_bytes(content)
+
+
+@pytest.mark.parametrize('content', [
+    b'{"package": "sample_app", "dispatch": {"model": "m", "effort": "e"}}',
+    b'{"check_docs": {}}',
+], ids=['same-package', 'no-package-key'])
+def test_a_configuration_that_agrees_with_the_project_name_runs_pytest(run_shell_script, content):
+    """A package key equal to the derived package, or none at all, lets the gate measure the package."""
+    result, recorded = run_gate(
+        run_shell_script, coverage_report=PASSING_REPORT, setup=write_configuration(run_shell_script, content),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert recorded is not None
+    assert '--cov=sample_app' in recorded
+
+
+@pytest.mark.parametrize(('content', 'message'), [
+    (b'{"package": "other_app"}', "agent-workflow.json names the package 'other_app', but the pyproject.toml "
+     "project name 'sample-app' gives 'sample_app'; the supported layout is one package at the root"),
+    (b'{"package": "sample-app"}', "agent-workflow.json names the package 'sample-app', but"),
+    (b'{"package": ["sample_app"]}', "agent-workflow.json names the package ['sample_app'], but"),
+    (b'{"package": "sample_app"', 'cannot read agent-workflow.json ('),
+    (b'\xff', 'cannot read agent-workflow.json ('),
+    (b'["sample_app"]', 'agent-workflow.json is not a JSON object'),
+], ids=['other-package', 'dashed', 'not-a-string', 'invalid-json', 'not-utf-8', 'not-an-object'])
+def test_a_configuration_that_names_another_package_fails_without_running_pytest(run_shell_script, content, message):
+    """mutate.py reads the package key, so a key that names another package, or an unreadable file, stops the gate."""
+    result, recorded = run_gate(
+        run_shell_script, coverage_report=PASSING_REPORT, setup=write_configuration(run_shell_script, content),
+    )
+
+    assert recorded is None
+    assert result.returncode == 1
+    assert result.stderr.startswith(f'check-coverage: {message}')
+
+
 def test_the_working_tree_package_runs_pytest(run_shell_script):
     """A package resolving to the working directory passes the check and reaches pytest."""
     result, recorded = run_gate(run_shell_script, coverage_report=PASSING_REPORT)
