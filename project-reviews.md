@@ -58,7 +58,7 @@ The tool reference says updates contact PyPI directly. The script invokes `uv lo
 
 Decide who owns index selection. If direct PyPI access is required, enforce the choice and test it with a configured mirror and a stubbed command. Otherwise, document how the script inherits the project's uv settings.
 
-**Disposition:** the project's uv settings select the index ([D14](DESIGN.md#d14)). [T6](tasks/open/T6.md) corrects the documentation.
+**Disposition:** the project's uv settings select the index ([D14](DESIGN.md#d14)). [T6](tasks/closed/T6.md) corrected the documentation.
 
 ## Design choices that could simplify the framework
 

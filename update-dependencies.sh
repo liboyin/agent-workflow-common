@@ -11,9 +11,10 @@
 # uv prints each version change. Afterwards review `git diff uv.lock`, run the gates, and commit
 # pyproject.toml and uv.lock together; the image picks up the new lock on its next build.
 #
-# Runs from the repository root wherever it is invoked from, and talks to PyPI directly: a lock
-# resolved through the PYPI_PROXY mirror would record the mirror's URLs (.agents/README.md,
-# "Updating dependencies").
+# Runs from the repository root wherever it is invoked from. It selects no index: uv's own settings,
+# such as UV_DEFAULT_INDEX, uv.toml or [tool.uv] in pyproject.toml, choose where the lock resolves.
+# A lock resolved through a mirror records the mirror's URLs (.agents/README.md, "Updating
+# dependencies").
 #
 # This file is synced from agent-workflow-common. Change it there.
 set -euo pipefail

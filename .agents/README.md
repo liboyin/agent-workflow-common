@@ -187,5 +187,6 @@ ruff check .
 ```
 
 - The script locks, and then applies the new lock to the venv with `uv sync --locked`.
-- It talks to PyPI directly, because a lock resolved through a mirror, such as `PYPI_PROXY`, would record the mirror's URLs.
+- It selects no index. uv's own settings, such as `UV_DEFAULT_INDEX`, `uv.toml` and `[tool.uv]` in `pyproject.toml`, choose where the lock resolves.
+- A lock resolved through a mirror records the mirror's URLs. A project that needs a direct connection to PyPI keeps the mirror out of uv's settings when it runs the script.
 - After an update, review the `uv.lock` diff, run the gates, and commit `pyproject.toml` and `uv.lock` together.

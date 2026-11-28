@@ -100,7 +100,7 @@ The user accepted these decisions on 27 November 2026, after the [framework revi
 <a id="d14"></a>**D14: `update-dependencies.sh` inherits the project's uv index settings.** The script selects no index. uv's own configuration, such as `UV_DEFAULT_INDEX`, `uv.toml` and `[tool.uv]`, decides where the lock resolves.
 
 - The project owns that choice. A lock resolved through a mirror records the mirror's URLs, and the documentation says so.
-- [T6](tasks/open/T6.md) corrects the documentation, which promises a direct connection to PyPI.
+- [T6](tasks/closed/T6.md) corrected the documentation, which promised a direct connection to PyPI.
 
 <a id="d16"></a>**D16: agentic operations are sequential.** The user decided it on 27 November 2026. [WORKFLOW.md](WORKFLOW.md#scope-and-decisions) states the obligation, and this decision holds the reason why the tools rely on it.
 
