@@ -56,9 +56,11 @@ The user chooses the main harness, such as Claude Code, Codex or Gemini CLI. Eve
 2. Copy the templates into the project, from the root of this repository. `PROJECT` is the project's path:
 
    ```sh
-   (cd templates && find . -type f | while read -r file; do
-       mkdir -p "$PROJECT/$(dirname "$file")" && cp -p "$file" "$PROJECT/${file%.template}"
-   done)
+   : "${PROJECT:?set PROJECT to the project path}"
+   find templates -type f | while read -r file; do
+       target="$PROJECT/${file#templates/}"
+       mkdir -p "$(dirname "$target")" && cp -p "$file" "${target%.template}"
+   done
    ```
 
 3. Replace each placeholder in angle brackets. Replace each `my_app`, in `run-gates.sh`, `agent-workflow.json` and AGENTS.md, with the package.
