@@ -12,6 +12,16 @@ This file names the review focus areas and the scratch-copy safety rules of `age
 - Python 3.9 compatibility, and the standard-library rule for the tools that a project runs on the host.
 - Tests that can pass for the wrong reason, such as a stub that never runs or a fixture that hides the real behavior.
 
+## Risk appetite
+
+[D17](../DESIGN.md#d17) and [D20](../DESIGN.md#d20) decide which mistakes the tools guard against. Classify a finding with them:
+
+- A finding is Blocking only if a realistic use can certify the wrong work, land unreviewed changes or destroy unique data. A synced file that differs from its release counts too.
+- A finding that needs an unusual environment is at most Non-blocking, unless DESIGN names the case. D3's refusal of a `filter` attribute is such a case.
+- Unusual environments include path names that are not UTF-8, and special files. So do Git filters and diff drivers on files that no release manages, and the repository states that D17 lists.
+- A visible failure that a rerun repairs after a fix is at most Non-blocking, unless it breaks the gates on a supported platform. D17 often makes it no finding. An example is a command that stops with status 2 and names its cause.
+- `check_docs.py` and `snapshot.py` are checks for the main agent, and they guard no landing. Their findings are rarely Blocking.
+
 ## Scratch-copy safety
 
 - A scratch run MUST NOT read or write a project checkout, such as a sibling in `~/Code`. Every repository that a test uses lives under its own temporary directory.

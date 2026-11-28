@@ -107,6 +107,12 @@ Classify each finding by its impact, its likelihood, the requirements and the ri
 - **Non-blocking:** a genuine issue that the main agent may reasonably defer.
 - **Nit:** a low-impact issue of style or readability with an obvious local remedy.
 
+Judge the likelihood against the project's ordinary use:
+
+- A Blocking finding names a realistic scenario in which the defect occurs, and the harm that follows.
+- A finding that needs an environment that AGENTS.md, DESIGN or the review profile rules out is at most Non-blocking.
+- In a follow-up, classify a new case in a fix's own code by the same rules. A narrower variant of a resolved finding is not Blocking for that reason alone.
+
 Verify safely and within bounds:
 
 - Rely on the supplied passing gates for the tip. Do not repeat the full suite without a specific concern.
