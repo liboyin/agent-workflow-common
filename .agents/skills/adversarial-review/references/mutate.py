@@ -11,7 +11,7 @@ text match the file's bytes literally, line endings included, so a multiline sni
 spells each line ending as ``\r\n``. Each mutant's
 pytest arguments are the narrowest tests that observe its invariant, run in a fresh process with
 every path, the home directory and the temporary directory inside the copy. The copy holds the
-tracked files and only the untracked files named with ``--untracked``. The baseline and each mutant
+tracked files. The baseline and each mutant
 run in their own new copy of the candidate, with new home and temporary directories, so nothing that
 one run leaves behind reaches another. A plugin outside the copy
 checks that application modules came from the copy and none from the original repository, records
@@ -23,7 +23,8 @@ says why and what to change.
 
 Configuration: the top-level ``package`` key of ``agent-workflow.json`` at the root of the repository
 names the application package whose modules must come from the copy, for example
-``{"package": "media_transcriber"}``. The tool needs the project's Python, 3.11 or later, with pytest.
+``{"package": "media_transcriber"}``. The tool needs the project's Python, 3.11 or later, with pytest,
+pytest-cov and pytest-randomly.
 """
 
 from __future__ import annotations
@@ -99,11 +100,15 @@ def pytest_sessionfinish(session, exitstatus):
     """
     root = Path(os.environ['MUTATE_SCRATCH']).resolve()
     repo = Path(os.environ['MUTATE_REPO']).resolve()
+    venv = Path(sys.prefix).resolve() if sys.prefix != sys.base_prefix else None
     modules = list(sys.modules.items())
     files = {name: Path(module.__file__).resolve() for name, module in modules if getattr(module, '__file__', None)}
     package = os.environ['MUTATE_PACKAGE']
     application = {name: file for name, file in files.items() if name.split('.')[0] == package}
-    escaped = [str(file) for file in files.values() if file.is_relative_to(repo)]
+    escaped = [
+        str(file) for file in files.values()
+        if file.is_relative_to(repo) and (venv is None or not file.is_relative_to(venv))
+    ]
     escaped += [str(file) for file in application.values() if not file.is_relative_to(root)]
     if escaped:
         raise pytest.UsageError(f'Import escaped scratch: {escaped}')
@@ -180,23 +185,11 @@ def load_package(repo: Path) -> str:
     return package
 
 
-def _listed(repo: Path, *options: str) -> set[str]:
-    """Return the paths ``git ls-files`` lists with the given options."""
-    output = subprocess.run(['git', 'ls-files', '-z', *options], cwd=repo, check=True, capture_output=True).stdout
-    return {raw.decode() for raw in output.split(b'\0') if raw}
-
-
-def candidate_files(repo: Path, untracked: frozenset[str]) -> list[str]:
-    """Return the tracked paths that exist, plus the explicitly named untracked ones.
-
-    Raises:
-        ValueError: If a named path is ignored or absent, which must never be copied.
-    """
-    tracked = _listed(repo, '--cached')
-    unknown = untracked - tracked - _listed(repo, '--others', '--exclude-standard')
-    if unknown:
-        raise ValueError(f'Not untracked, non-ignored files: {sorted(unknown)}')
-    return [name for name in sorted(tracked | untracked) if (repo / name).is_symlink() or (repo / name).is_file()]
+def candidate_files(repo: Path) -> list[str]:
+    """Return the tracked paths that exist in ``repo``."""
+    output = subprocess.run(['git', 'ls-files', '-z', '--cached'], cwd=repo, check=True, capture_output=True).stdout
+    tracked = sorted({raw.decode() for raw in output.split(b'\0') if raw})
+    return [name for name in tracked if (repo / name).is_symlink() or (repo / name).is_file()]
 
 
 def copy_candidate(repo: Path, tree: Path, names: list[str]) -> None:
@@ -423,7 +416,7 @@ def advice(run: Run) -> str:
 
 
 @contextlib.contextmanager
-def scratch_copy(repo: Path, untracked: frozenset[str], additions: list[tuple[Path, str]]) -> Iterator[Scratch]:
+def scratch_copy(repo: Path, additions: list[tuple[Path, str]]) -> Iterator[Scratch]:
     """Yield an owned copy of the candidate with the additions applied; delete it on exit.
 
     Raises:
@@ -436,7 +429,7 @@ def scratch_copy(repo: Path, untracked: frozenset[str], additions: list[tuple[Pa
         for directory in (candidate, plugin):
             directory.mkdir()
         (plugin / f'{_PLUGIN_NAME}.py').write_text(_PLUGIN, encoding='utf-8')
-        names = candidate_files(repo, untracked)
+        names = candidate_files(repo)
         copy_candidate(repo, candidate, names)
         digest = candidate_digest(candidate, names)
         lines = [f'CANDIDATE sha256={digest} files={len(names)} randomly-seed={_RANDOM_SEED}']
@@ -462,15 +455,14 @@ def fresh_run(scratch: Scratch) -> tuple[Path, Path]:
 
 
 def run_focused(
-    tests: list[str], repo: Path, untracked: frozenset[str], additions: list[tuple[Path, str]], evidence: Path,
-    timeout: float,
+    tests: list[str], repo: Path, additions: list[tuple[Path, str]], evidence: Path, timeout: float,
 ) -> int:
     """Run tests against the unmutated copy and write the evidence.
 
     Returns:
         Zero when the tests passed, one when a test failed, two when the run is not evidence.
     """
-    with scratch_copy(repo, untracked, additions) as scratch:
+    with scratch_copy(repo, additions) as scratch:
         tree, owned = fresh_run(scratch)
         run = run_tests(scratch, tree, owned, tests, timeout)
         valid = run.provenance is not None and run.exit_code in (0, 1)
@@ -483,8 +475,7 @@ def run_focused(
 
 
 def run_mutants(
-    mutants: list[Mutant], repo: Path, untracked: frozenset[str], additions: list[tuple[Path, str]], evidence: Path,
-    timeout: float,
+    mutants: list[Mutant], repo: Path, additions: list[tuple[Path, str]], evidence: Path, timeout: float,
 ) -> int:
     """Run the baseline and every mutant, each in a new copy of the candidate; return how many were not killed.
 
@@ -494,7 +485,7 @@ def run_mutants(
         ValueError: If a mutant's target is not a regular file or its old text does not occur exactly once,
             the baseline fails, or a copy cannot be made safely.
     """
-    with scratch_copy(repo, untracked, additions) as scratch:
+    with scratch_copy(repo, additions) as scratch:
         candidate: dict[str, tuple[str, int]] = {}
         for mutant in mutants:
             state = _target_state(mutation_target(scratch.candidate, mutant.path))
@@ -557,17 +548,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument('--evidence', type=Path, required=True, help='where to write the evidence')
     parser.add_argument('--repo', type=Path, default=Path.cwd(), help='the repository; default: the working directory')
-    parser.add_argument('--untracked', action='append', default=[], help='an in-scope untracked path; repeatable')
     parser.add_argument('--timeout', type=float, default=280.0, help='seconds allowed for each pytest process')
     args = parser.parse_args(argv)
     if (args.mutants is None) == (not args.tests):
         parser.error('give either a mutants file or --tests')
-    repo, untracked = args.repo.resolve(), frozenset(args.untracked)
+    repo = args.repo.resolve()
     try:
         additions = parse_additions(args.add)
         if args.tests:
-            return run_focused(args.tests, repo, untracked, additions, args.evidence, args.timeout)
-        not_killed = run_mutants(load_mutants(args.mutants), repo, untracked, additions, args.evidence, args.timeout)
+            return run_focused(args.tests, repo, additions, args.evidence, args.timeout)
+        not_killed = run_mutants(load_mutants(args.mutants), repo, additions, args.evidence, args.timeout)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f'mutate: {error}', file=sys.stderr)
         return 2

@@ -183,6 +183,22 @@ def test_prepare_needs_no_configuration(work):
     assert work.prepare() == 0
 
 
+@pytest.mark.parametrize('content', [
+    b'{',
+    b'\xff',
+    b'[]',
+    b'{"worktree_gates": null}',
+    b'{"worktree_gates": {"local_only": "local.txt"}}',
+    b'{"worktree_gates": {"local_only": [1]}}',
+], ids=['invalid-json', 'not-utf-8', 'not-object', 'section-null', 'string-not-list', 'non-string-item'])
+def test_prepare_refuses_malformed_local_only_configuration(work, capsys, content):
+    """A malformed agent-workflow.json stops preparation cleanly with exit 2."""
+    (work.repo / 'agent-workflow.json').write_bytes(content)
+    assert work.prepare() == 2
+    assert 'agent-workflow.json:' in capsys.readouterr().err
+    assert work.gate_runs() == []
+
+
 def test_an_ignored_file_in_the_source_checkout_never_reaches_the_gates(work):
     """An ignored conftest.py that would fail the suite stays in the source checkout."""
     (work.repo / 'tests/conftest.py').write_text('raise SystemExit(1)\n', encoding='utf-8')
@@ -273,14 +289,46 @@ def test_a_failing_gate_fails_the_preparation_and_leaves_no_worktree(work_factor
     assert not work.reviewer.exists()
 
 
-def test_neither_worktree_runs_a_hook_of_the_repository(work):
-    """A post-checkout hook in the repository never runs, in the gate worktree or the reviewer worktree."""
+def test_neither_worktree_runs_a_hook_of_the_repository_or_global_config(work, tmp_path, monkeypatch):
+    """Repository hooks and global Git hook configuration never run during prepare or land."""
+    record_path = work.repo / 'tasks/closed/T1.md'
+    record_path.parent.mkdir(parents=True, exist_ok=True)
+    record_path.write_text('# T1: test\n', encoding='utf-8')
+    git(work.repo, 'add', 'tasks/closed/T1.md')
+    git(work.repo, 'commit', '-q', '-m', 'add record')
     hook = work.repo / '.git/hooks/post-checkout'
     marker = work.repo.parent / 'hook-ran'
     hook.write_text(f'#!/bin/bash\ntouch {shlex.quote(str(marker))}\n', encoding='utf-8')
     hook.chmod(0o755)
+    hooks_dir = tmp_path / 'global-hooks'
+    hooks_dir.mkdir()
+    ref_hook = hooks_dir / 'reference-transaction'
+    ref_hook.write_text(f'#!/bin/bash\ntouch {shlex.quote(str(marker))}\n', encoding='utf-8')
+    ref_hook.chmod(0o755)
+    trace = tmp_path / 'trace.jsonl'
+    global_config = tmp_path / 'gitconfig'
+    global_config.write_text(
+        f'[core]\n\thooksPath = {hooks_dir}\n'
+        f'[hook "ref"]\n\tevent = reference-transaction\n\tcommand = touch {shlex.quote(str(marker))}\n'
+        f'[trace2]\n\teventTarget = {trace}\n',
+        encoding='utf-8',
+    )
+    monkeypatch.setenv('GIT_CONFIG_GLOBAL', str(global_config))
     assert work.prepare() == 0
     assert not marker.exists()
+    assert work.run('start', str(work.reviewer)) == 0
+    assert finish(work) == 0
+    monkeypatch.delenv('GIT_CONFIG_GLOBAL')
+    with record_path.open('a', encoding='utf-8') as handle:
+        handle.write('\n## Verdict\n\nClean.\n')
+    git(work.repo, 'add', 'tasks/closed/T1.md')
+    git(work.repo, 'commit', '-q', '-m', 'evidence')
+    monkeypatch.setenv('GIT_CONFIG_GLOBAL', str(global_config))
+    assert work.run('land', str(work.reviewer), work.tip, '--record', 'tasks/closed/T1.md') == 0
+    assert not marker.exists()
+    traced = trace.read_text(encoding='utf-8') if trace.exists() else ''
+    for command in ('"worktree"', '"read-tree"', '"branch"'):
+        assert f'"name":{command}' not in traced
 
 
 @pytest.mark.parametrize(('arguments', 'message'), [
@@ -438,6 +486,9 @@ def test_start_and_finish_print_the_identity_and_mark_the_review(work, capsys):
     assert capsys.readouterr().out == expected
     original = record(work.reviewer)
     assert original['reviewed'] is True
+    assert work.run('verify', str(work.reviewer)) == 0
+    assert work.run('verify', '--unfinished', str(work.reviewer)) == 1
+    assert 'already holds a finished review' in capsys.readouterr().err
     assert work.run('start', str(work.reviewer)) == 1
     assert record(work.reviewer) == original
 
@@ -736,9 +787,10 @@ def test_land_refuses_an_upper_task_until_main_contains_its_base(work, capsys):
     upper.review('--base', lower)
     commit = upper.evidence(*Group.RECORDS)
     assert upper.land(commit, *Group.RECORDS) == 1
-    assert f'main is at {work.base}, not the reviewed base {lower}' in (
-        capsys.readouterr().err
-    )
+    err = capsys.readouterr().err
+    assert f'main is at {work.base}, not the reviewed base {lower}' in err
+    assert 'land the prerequisite change below it first' in err
+    assert 'integrate the destination' not in err
     assert upper.main() == work.base
     # Once the lower change is on main, the upper one lands by a fast-forward.
     git(work.repo, 'branch', '--force', 'main', lower)

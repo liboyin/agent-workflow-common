@@ -18,10 +18,11 @@ equal those of the prompt. Otherwise the report belongs to no verified candidate
 of the worktree on a ``FINISH`` line. The main agent reads the verdict, and runs that command only after a
 verdict that assesses the candidate.
 
-``--dry-run`` prints the prompt that a dispatch would send, and nothing else. It runs ``worktree_gates.py verify``
-and reads the configuration, but it never runs ``start`` or any command of the Codex CLI, so it marks nothing and
-leaves the login unchecked. A project can check its configuration and the review range with it before it decides
-to let the CLI run on the host.
+``--dry-run`` prints the prompt that a dispatch would send, and nothing else. It runs
+``worktree_gates.py verify --unfinished`` and reads the configuration, so it also refuses a finished worktree,
+but it never runs ``start`` or any command of the Codex CLI, so it marks nothing and leaves the login unchecked.
+A project can check its configuration and the review range with it before it decides to let the CLI run on the
+host.
 
 Configuration: the ``dispatch`` object of ``agent-workflow.json`` at the root of the reviewer worktree. Every
 value is a string.
@@ -235,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
         help="an accepted boundary; required for a first assessment; repeat it for each task of a group",
     )
     parser.add_argument('--purpose', help='the purpose in a few sentences; required for a first assessment')
-    parser.add_argument('--scope', default='every path that the range changes', help='the in-scope paths')
+    parser.add_argument('--scope', help='the in-scope paths; default: every path that the range changes')
     parser.add_argument(
         '--resume', metavar='SESSION',
         help='continue this recorded reviewer, on a worktree that worktree_gates.py prepare --previous made',
@@ -247,15 +248,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     # The arguments are checked first, so that a wrong command line never reaches the CLI.
-    if args.resume and not args.delta:
-        parser.error('--resume needs --delta')
-    if not args.resume and not (args.boundary and args.purpose):
-        parser.error('a first assessment needs --boundary and --purpose')
+    if args.resume:
+        if not args.delta:
+            parser.error('--resume needs --delta')
+        if args.boundary or args.purpose or args.scope is not None:
+            parser.error('--resume takes no --boundary, --purpose or --scope')
+    else:
+        if args.delta:
+            parser.error('--delta needs --resume')
+        if not (args.boundary and args.purpose):
+            parser.error('a first assessment needs --boundary and --purpose')
     if not args.dry_run and args.log is None:
         parser.error('a dispatch needs --log')
     target = args.target.resolve()
     try:
-        review = worktree_gates('verify', target)
+        review = worktree_gates('verify', target, '--unfinished')
         if args.resume and 'PREVIOUS' not in review:
             raise ValueError(
                 f'{review["ROOT"]} holds no previous tip; prepare the follow-up with worktree_gates.py prepare '
@@ -270,7 +277,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.resume:
         prompt = follow_up_prompt(root, base, tip, review['PREVIOUS'], args.record, args.delta)
     else:
-        prompt = first_prompt(root, base, tip, args.boundary, args.record, args.purpose, args.scope, config)
+        scope = 'every path that the range changes' if args.scope is None else args.scope
+        prompt = first_prompt(root, base, tip, args.boundary, args.record, args.purpose, scope, config)
     # The dry run stops before anything that runs the CLI or marks the worktree.
     if args.dry_run:
         print(prompt)
@@ -297,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
         print('dispatch: the reviewer returned no report', file=sys.stderr)
         return 1
     try:
-        after = worktree_gates('verify', target)
+        after = worktree_gates('verify', target, '--unfinished')
         if after != review:
             raise ValueError(
                 f'the reviewer worktree holds the candidate from {after["BASE"]} to {after["TIP"]} at '

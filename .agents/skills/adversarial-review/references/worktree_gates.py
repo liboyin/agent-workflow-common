@@ -21,9 +21,11 @@ marked as reviewed, and its tip must be a strict ancestor of the new tip. Both p
 A changed base needs a first assessment against the new destination history. The new
 record holds that tip as the previous tip, so the delta of the follow-up starts where the reviewer stopped.
 
-Neither worktree runs a hook: each is created without a checkout and filled by ``git read-tree``.
+Neither worktree runs repository checkout hooks or system and global Git hooks: each is created without a
+checkout and filled by ``git read-tree``.
 
-``verify`` checks that a reviewer worktree is still a clean checkout of its tip at the recorded root. It prints
+``verify`` checks that a reviewer worktree is still a clean checkout of its tip at the recorded root. With
+``--unfinished``, it also refuses a worktree that already holds a finished review. It prints
 the root, the base, the tip and, for a follow-up, the previous tip. A subdirectory resolves to the root, and
 every reviewer path uses the printed root. ``start`` verifies the worktree immediately before the reviewer
 starts and marks it as started. ``finish`` verifies it again before the main agent accepts the verdict. It takes
@@ -68,7 +70,9 @@ from pathlib import Path
 
 CONFIG_FILE = 'agent-workflow.json'
 RECORD = 'worktree-gates.json'
-NO_HOOKS = ('-c', 'core.hooksPath=/dev/null')
+NO_HOOKS = ('-c', f'core.hooksPath={os.devnull}')
+# Isolate system and global Git configuration too: Git 2.56 runs hook.<name>.command despite core.hooksPath.
+NO_GLOBAL_CONFIG = {'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
 
 
 class Changed(ValueError):
@@ -97,14 +101,15 @@ class Review:
         return f'ROOT {self.root}\nBASE {self.base}\nTIP {self.tip}\n{previous}'
 
 
-def _git(root: Path, *arguments: str) -> str:
+def _git(root: Path, *arguments: str, no_global: bool = False) -> str:
     """Return the output of a git command run in ``root``."""
-    return os.fsdecode(_git_bytes(root, *arguments))
+    return os.fsdecode(_git_bytes(root, *arguments, no_global=no_global))
 
 
-def _git_bytes(root: Path, *arguments: str) -> bytes:
+def _git_bytes(root: Path, *arguments: str, no_global: bool = False) -> bytes:
     """Return the raw output of a git command run in ``root``."""
-    return subprocess.run(['git', '-C', str(root), *arguments], check=True, capture_output=True).stdout
+    env = {**os.environ, **NO_GLOBAL_CONFIG} if no_global else None
+    return subprocess.run(['git', '-C', str(root), *arguments], check=True, capture_output=True, env=env).stdout
 
 
 def _is_ancestor(root: Path, ancestor: str, descendant: str) -> bool:
@@ -151,12 +156,24 @@ def changes(worktree: Path, tip: str) -> str:
 
 
 def load_local_only(repo: Path) -> list[str]:
-    """Return the paths that ``worktree_gates.local_only`` declares in the source checkout's configuration."""
+    """Return the paths that ``worktree_gates.local_only`` declares in the source checkout's configuration.
+
+    Raises:
+        ValueError: If the configuration is not valid UTF-8 JSON, or ``worktree_gates`` or ``local_only``
+            does not have its expected shape.
+    """
     path = repo / CONFIG_FILE
     if not path.is_file():
         return []
-    config = json.loads(path.read_text(encoding='utf-8'))
-    return list(config.get('worktree_gates', {}).get('local_only', []))
+    try:
+        config = json.loads(path.read_text(encoding='utf-8'))
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise ValueError(f'{CONFIG_FILE}: {error}') from None
+    section = config.get('worktree_gates', {}) if isinstance(config, dict) else None
+    local_only = section.get('local_only', []) if isinstance(section, dict) else None
+    if not isinstance(local_only, list) or not all(isinstance(item, str) for item in local_only):
+        raise ValueError(f'{CONFIG_FILE}: worktree_gates.local_only must be a list of strings')
+    return list(local_only)
 
 
 def dirty_paths(repo: Path) -> list[str]:
@@ -194,13 +211,14 @@ def resolve_range(repo: Path, base: str | None) -> tuple[str, str]:
 
 
 def _add_worktree(repo: Path, worktree: Path, tip: str) -> None:
-    """Create a detached worktree at ``tip`` without running any hook.
+    """Create a detached worktree at ``tip`` without running checkout or global Git hooks.
 
     ``git worktree add`` runs the post-checkout hook only when it checks files out, and ``git read-tree``
-    runs none, so no hook of the repository, wherever it is configured, runs in either worktree.
+    runs none. Isolating system and global Git configuration also stops Git 2.56 ``hook.<name>.command``
+    hooks configured there.
     """
-    _git(repo, *NO_HOOKS, 'worktree', 'add', '--detach', '--no-checkout', str(worktree), tip)
-    _git(worktree, *NO_HOOKS, 'read-tree', '--reset', '-u', tip)
+    _git(repo, *NO_HOOKS, 'worktree', 'add', '--detach', '--no-checkout', str(worktree), tip, no_global=True)
+    _git(worktree, *NO_HOOKS, 'read-tree', '--reset', '-u', tip, no_global=True)
 
 
 def _record_path(worktree: Path) -> Path:
@@ -258,7 +276,7 @@ def gate(repo: Path, tip: str) -> bool:
             return True
         finally:
             # Nothing that the gates leave is reviewed, so the worktree goes with every ignored file.
-            _git(repo, 'worktree', 'remove', '--force', str(worktree))
+            _git(repo, *NO_HOOKS, 'worktree', 'remove', '--force', str(worktree), no_global=True)
 
 
 def prepare(repo: Path, worktree: Path, base: str | None, previous: Path | None = None) -> Review | None:
@@ -301,14 +319,16 @@ def prepare(repo: Path, worktree: Path, base: str | None, previous: Path | None 
     return review
 
 
-def verify(worktree: Path) -> Review:
+def verify(worktree: Path, *, unfinished: bool = False) -> Review:
     """Return the identity of a reviewer worktree, after checking that it is a clean checkout of its tip.
 
     ``worktree`` may be a subdirectory. The returned root is the worktree's, which every reviewer path uses.
+    With ``unfinished``, a worktree that already holds a finished review is refused.
 
     Raises:
         ValueError: If the path is in no reviewer worktree that this tool prepared.
-        Changed: If the worktree's root moved, its ``HEAD`` moved, or git status shows a change.
+        Changed: If the worktree's root moved, its ``HEAD`` moved, git status shows a change, or
+            ``unfinished`` is set and the worktree already holds a finished review.
     """
     record = _read(worktree)
     previous = record.get('previous')
@@ -321,6 +341,8 @@ def verify(worktree: Path) -> Review:
     changed = changes(Path(root), review.tip)
     if changed:
         raise Changed(f'the reviewer worktree changed after the preparation:\n{changed}')
+    if unfinished and record.get('reviewed'):
+        raise Changed('this worktree already holds a finished review; prepare a fresh worktree for another review')
     return review
 
 
@@ -331,11 +353,8 @@ def start(worktree: Path) -> Review:
         ValueError: If the path is in no reviewer worktree that this tool prepared.
         Changed: If the worktree changed after the preparation or already has a finished review.
     """
-    review = verify(worktree)
-    record = _read(worktree)
-    if record.get('reviewed'):
-        raise Changed('this worktree already holds a finished review; prepare a fresh worktree for another review')
-    _write(worktree, {**record, 'started': True})
+    review = verify(worktree, unfinished=True)
+    _write(worktree, {**_read(worktree), 'started': True})
     return review
 
 
@@ -391,7 +410,7 @@ def remove(repo: Path, worktree: Path) -> None:
     ignored = sorted(entry[3:] for entry in status.split('\0') if entry.startswith('!! '))
     if ignored:
         raise Changed(f'the reviewer worktree holds the ignored files {ignored}, which git would delete')
-    _git(repo, 'worktree', 'remove', str(worktree))
+    _git(repo, *NO_HOOKS, 'worktree', 'remove', str(worktree), no_global=True)
 
 
 def merge_problems(repo: Path, reviewed: str, commit: str, records: list[str]) -> list[str]:
@@ -453,12 +472,17 @@ def land(repo: Path, worktree: Path, commit: str, records: list[str], branch: st
     if not _is_ancestor(repo, old, commit):
         return [f'{branch} moved to {old}, which {commit} does not contain; integrate it and obtain a full assessment']
     if old != review.base:
+        if _is_ancestor(repo, old, review.base):
+            return [
+                f'{branch} is at {old}, not the reviewed base {review.base}; '
+                'land the prerequisite change below it first',
+            ]
         return [
-            f'{branch} is at {old}, not the reviewed base {review.base}; land any prerequisite, integrate the '
-            'destination and obtain a full assessment against its current tip',
+            f'{branch} is at {old}, not the reviewed base {review.base}; '
+            'integrate the destination and obtain a full assessment against its current tip',
         ]
     # git branch refuses a branch that a worktree uses, so no checkout changes. It moves only the ref.
-    _git(repo, *NO_HOOKS, 'branch', '--force', branch, commit)
+    _git(repo, *NO_HOOKS, 'branch', '--force', branch, commit, no_global=True)
     return []
 
 
@@ -484,11 +508,15 @@ def main(argv: list[str] | None = None) -> int:
         '--previous', type=Path, metavar='WORKTREE',
         help='for a follow-up: the reviewer worktree of the previous assessment, which finish marked',
     )
-    for name, text in (
-        ('verify', 'check a reviewer worktree and print its root, base and tip'),
-        ('start', 'verify a reviewer worktree immediately before the reviewer starts, and mark it as started'),
-    ):
-        commands.add_parser(name, help=text).add_argument('worktree', type=Path)
+    verifying = commands.add_parser('verify', help='check a reviewer worktree and print its root, base and tip')
+    verifying.add_argument('worktree', type=Path)
+    verifying.add_argument(
+        '--unfinished', action='store_true', help='refuse a worktree that already holds a finished review',
+    )
+    starting = commands.add_parser(
+        'start', help='verify a reviewer worktree immediately before the reviewer starts, and mark it as started',
+    )
+    starting.add_argument('worktree', type=Path)
     finishing = commands.add_parser(
         'finish', help='verify a started reviewer worktree before the verdict is accepted, and mark it as reviewed',
     )
@@ -514,9 +542,10 @@ def main(argv: list[str] | None = None) -> int:
             if review is None:
                 return 1
             print(f'{review.lines()}REVIEWER WORKTREE {review.root}')
-        elif args.command in ('verify', 'start'):
-            check = verify if args.command == 'verify' else start
-            print(check(args.worktree.resolve()).lines(), end='')
+        elif args.command == 'verify':
+            print(verify(args.worktree.resolve(), unfinished=args.unfinished).lines(), end='')
+        elif args.command == 'start':
+            print(start(args.worktree.resolve()).lines(), end='')
         elif args.command == 'finish':
             print(finish(args.worktree.resolve(), args.root, args.base, args.tip).lines(), end='')
         elif args.command == 'remove':

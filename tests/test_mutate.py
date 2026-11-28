@@ -52,7 +52,8 @@ def test_mutate_reports_a_killed_mutant_with_its_evidence(tmp_path, repo, capsys
 def test_mutate_gives_tests_an_owned_environment(tmp_path, repo, monkeypatch):
     """Inherited settings do not reach the tests, and home and temporary files stay in the owned copy."""
     monkeypatch.setenv('MONITOR_DIR', '/workspaces/handbrake-daemon/assets')
-    (repo / 'tests/test_environment.py').write_text('''import os
+    probe = tmp_path / 'test_environment.py'
+    probe.write_text('''import os
 import tempfile
 from pathlib import Path
 
@@ -66,7 +67,7 @@ def test_environment():
 ''', encoding='utf-8')
     status, evidence = run_batch(tmp_path, repo, (
         'M1', 'adds', CALC, 'a + b', 'a - b', ['tests/test_calc.py', 'tests/test_environment.py'],
-    ), extra=('--untracked', 'tests/test_environment.py'))
+    ), extra=('--add', f'{probe}=tests/test_environment.py'))
     assert status == 0, evidence.read_text(encoding='utf-8') if evidence.exists() else 'no evidence'
 
 
@@ -301,6 +302,43 @@ def test_mutate_counts_any_module_from_the_original_repository_as_invalid(tmp_pa
     ))
     assert status == 1
     assert '[INVALID]' in evidence.read_text(encoding='utf-8')
+
+
+def test_mutate_ignores_dependencies_in_an_in_repo_virtualenv_but_still_checks_application(tmp_path, repo):
+    """A virtualenv inside the repository does not fail provenance, unless it supplies the application."""
+    venv = repo / '.venv'
+    site = venv / 'site-packages'
+    site.mkdir(parents=True)
+    (site / 'third_party_dep.py').write_text('VALUE = 1\n', encoding='utf-8')
+    probe = tmp_path / 'test_venv.py'
+    probe.write_text(f'''import sys
+sys.prefix = {str(venv)!r}
+sys.base_prefix = {str(tmp_path / "base")!r}
+sys.path.insert(0, {str(site)!r})
+import third_party_dep
+from sample_app.calc import add
+
+
+def test_uses_dep():
+    """Third-party modules from the active in-repo venv are allowed."""
+    assert add(third_party_dep.VALUE, 2) == 3
+''', encoding='utf-8')
+    status, evidence = run_batch(
+        tmp_path, repo, ('M1', 'adds', CALC, 'a + b', 'a - b', ['tests/test_venv.py']),
+        extra=('--add', f'{probe}=tests/test_venv.py'),
+    )
+    assert status == 0, evidence.read_text(encoding='utf-8')
+    # Even inside the active venv, loading the application package from outside the scratch copy still fails.
+    (site / 'sample_app').mkdir()
+    (site / 'sample_app/__init__.py').touch()
+    (site / 'sample_app/calc.py').write_text('def add(a, b):\n    return 3\n', encoding='utf-8')
+    evidence.unlink()
+    status, evidence = run_batch(
+        tmp_path, repo, ('M1', 'adds', CALC, 'a + b', 'a - b', ['tests/test_venv.py']),
+        extra=('--add', f'{probe}=tests/test_venv.py'),
+    )
+    assert status == 2
+    assert not evidence.exists()
 
 
 def test_run_tests_ignores_a_report_left_by_an_earlier_run(tmp_path):
@@ -751,23 +789,14 @@ def test_mutate_explains_a_baseline_that_is_not_evidence(tmp_path, repo, capsys,
     assert not evidence.exists()
 
 
-def test_mutate_copies_tracked_files_and_only_the_named_untracked_ones(repo):
-    """Unnamed untracked content stays out, deleted paths are skipped, and dirty content is read as it is."""
-    (repo / 'named.txt').write_text('new', encoding='utf-8')
+def test_mutate_copies_only_existing_tracked_files(repo):
+    """Untracked and deleted paths stay out of the copy, while tracked files stay in."""
     (repo / 'unrelated.txt').write_text('skip', encoding='utf-8')
     (repo / 'tests/test_calc.py').unlink()
-    names = mutate.candidate_files(repo, frozenset({'named.txt'}))
-    assert 'named.txt' in names
+    names = mutate.candidate_files(repo)
     assert CALC in names
     assert 'unrelated.txt' not in names
     assert 'tests/test_calc.py' not in names
-
-
-@pytest.mark.parametrize('name', ['.env', 'missing.txt'])
-def test_mutate_refuses_a_named_path_that_is_ignored_or_absent(repo, name):
-    """Naming an ignored file does not make it copyable."""
-    with pytest.raises(ValueError, match='Not untracked'):
-        mutate.candidate_files(repo, frozenset({name}))
 
 
 def test_mutate_recreates_relative_symlinks(tmp_path, repo):

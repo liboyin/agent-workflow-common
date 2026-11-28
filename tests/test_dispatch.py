@@ -635,19 +635,36 @@ def test_dry_run_stops_on_an_invalid_configuration(tmp_path, repo, monkeypatch, 
     assert 'dispatch.effort must name the reviewer' in output.err
 
 
+def test_dry_run_stops_on_a_finished_reviewer_worktree(tmp_path, source, monkeypatch, capsys):
+    """A finished reviewer worktree is refused by --dry-run just as a real dispatch refuses it."""
+    finished = source.review(tmp_path / 'finished')
+    capsys.readouterr()
+    stub_codex(tmp_path, monkeypatch, STARTED, REPORT, login=1)
+    status, codex = dry_run(finished, *FIRST)
+    output = capsys.readouterr()
+    assert (status, codex, output.out) == (2, [], '')
+    assert 'already holds a finished review' in output.err
+
+
 @pytest.mark.parametrize('arguments', [
-    ['--record', 'r', '--log', 'l'], ['--record', 'r', '--log', 'l', '--resume', 'abc'],
-    ['--record', 'r', '--log', 'l', '--boundary', 'b'], ['--record', 'r', '--log', 'l', '--purpose', 'p'],
+    ['--record', 'r', '--log', 'l'],
+    ['--record', 'r', '--log', 'l', '--resume', 'abc'],
+    ['--record', 'r', '--log', 'l', '--boundary', 'b'],
+    ['--record', 'r', '--log', 'l', '--purpose', 'p'],
     ['--record', 'r', '--boundary', 'b', '--purpose', 'p'],
+    ['--record', 'r', '--log', 'l', '--resume', 'abc', '--delta', 'd', '--boundary', 'b'],
+    ['--record', 'r', '--log', 'l', '--resume', 'abc', '--delta', 'd', '--purpose', 'p'],
+    ['--record', 'r', '--log', 'l', '--resume', 'abc', '--delta', 'd', '--scope', 's'],
+    ['--record', 'r', '--log', 'l', '--boundary', 'b', '--purpose', 'p', '--delta', 'd'],
 ])
 def test_dispatch_requires_the_right_arguments_for_its_mode(tmp_path, monkeypatch, arguments, capsys):
-    """A first assessment needs its boundary and purpose, and a follow-up its delta, before the CLI is asked."""
+    """A first assessment and a follow-up reject missing or conflicting flags before the CLI is asked."""
     record = stub_codex(tmp_path, monkeypatch, STARTED, REPORT, login=1)
     with pytest.raises(SystemExit) as raised:
         dispatch.main(arguments)
     assert raised.value.code == 2
     error = capsys.readouterr().err
-    assert 'needs' in error
+    assert 'needs' in error or 'takes no' in error
     assert 'login state' not in error
     assert not record.exists()
 
