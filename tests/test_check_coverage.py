@@ -279,6 +279,33 @@ def test_a_configuration_that_names_another_package_fails_without_running_pytest
     assert result.stderr.startswith(f'check-coverage: {message}')
 
 
+def test_a_symlinked_configuration_fails_without_reading_its_target(run_shell_script, tmp_path):
+    """The gate reads only the project's own configuration, never a file that a symlink leads to."""
+    outside = tmp_path / 'outside.json'
+    outside.write_text('{"package": "sample_app"}', encoding='utf-8')
+    result, recorded = run_gate(
+        run_shell_script, coverage_report=PASSING_REPORT,
+        setup=lambda: (run_shell_script.cwd / 'agent-workflow.json').symlink_to(outside),
+    )
+
+    assert recorded is None
+    assert result.returncode == 1
+    assert result.stderr.startswith('check-coverage: agent-workflow.json is a symlink; the gate reads only')
+
+
+def test_a_report_without_branch_data_fails_with_the_setting_to_change(run_shell_script):
+    """Without branch measurement the report holds no branches, and the gate names the setting instead of crashing."""
+    without = report({'pkg/a.py': summary(10, 10, 0, 0)})
+    for data in [without['totals'], *(entry['summary'] for entry in without['files'].values())]:
+        del data['num_branches'], data['covered_branches']
+    result, recorded = run_gate(run_shell_script, coverage_report=without)
+
+    assert recorded is not None
+    assert result.returncode == 1
+    assert 'check-coverage: the coverage report holds no branch data; set branch = true under' in result.stderr
+    assert 'Traceback' not in result.stderr
+
+
 def test_the_working_tree_package_runs_pytest(run_shell_script):
     """A package resolving to the working directory passes the check and reaches pytest."""
     result, recorded = run_gate(run_shell_script, coverage_report=PASSING_REPORT)

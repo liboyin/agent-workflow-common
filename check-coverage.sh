@@ -97,6 +97,8 @@ except (tomllib.TOMLDecodeError, KeyError, TypeError):
 if not isinstance(name, str):
     sys.exit("check-coverage: pyproject.toml names no project; the package comes from [project] name")
 package = name.replace('-', '_')
+if Path('agent-workflow.json').is_symlink():
+    sys.exit("check-coverage: agent-workflow.json is a symlink; the gate reads only the project's own file")
 try:
     with open('agent-workflow.json', encoding='utf-8') as handle:
         configuration = json.load(handle)
@@ -147,6 +149,9 @@ report_path, raw_threshold, package = sys.argv[1], sys.argv[2], sys.argv[3]
 threshold = float(raw_threshold)
 with open(report_path, encoding='utf-8') as handle:
     report = json.load(handle)
+if 'num_branches' not in report['totals']:
+    sys.exit("check-coverage: the coverage report holds no branch data; set branch = true under "
+             "[tool.coverage.run], because the gate checks branch coverage")
 
 
 def cannot_list(error):

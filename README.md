@@ -26,6 +26,8 @@ A project adopts the workflow once, from a checkout of this repository at the ta
 - The default gates run `ruff check .`, which also reads the synced tools. This repository lints them under its own rules, so a project excludes them, with `extend-exclude = [".agents"]` under `[tool.ruff]`.
 - One package at the repository root ([D13](DESIGN.md#d13)). Its import name is the `pyproject.toml` project name with dashes replaced by underscores. A `src/` layout is not supported.
 - The `package` key of `agent-workflow.json` names that package. `check-coverage.sh` refuses a key that differs.
+- `.python-version` at the root pins the project's Python. `check-coverage.sh` refuses a `python3` that does not match it.
+- Branch measurement is on, with `branch = true` under `[tool.coverage.run]` in `pyproject.toml`, because the gate checks branch coverage.
 - The package imports from the working tree that the gates run in, such as through the editable install of `uv sync`. Otherwise `check-coverage.sh` stops, and tells you to set `PYTHONPATH` to the tree's root.
 
 ### The main harness and the reviewer
@@ -59,7 +61,7 @@ The user chooses the main harness, such as Claude Code, Codex or Gemini CLI. Eve
    done)
    ```
 
-3. Replace each placeholder in angle brackets. Replace `my_app` in `run-gates.sh` and `agent-workflow.json` with the package.
+3. Replace each placeholder in angle brackets. Replace each `my_app`, in `run-gates.sh`, `agent-workflow.json` and AGENTS.md, with the package.
 4. Choose the reviewer's model and effort in `agent-workflow.json`. Under a harness other than Codex, record the host-access decision in AGENTS.md.
 5. Commit the local files. The install refuses an uncommitted `agent-workflow.json`, because Git holds no copy of it.
 6. Install the release from the project's root, as [Install or update a release](#install-or-update-a-release) describes.
@@ -79,7 +81,7 @@ The user chooses the main harness, such as Claude Code, Codex or Gemini CLI. Eve
 
 A project that already holds copies of the shared files keeps its own rules and records. The [switch-over notes of T1](tasks/closed/T1.md#switch-over-notes) hold the specifics of the four original projects.
 
-1. Commit the project's work. The first install replaces each old copy at a path that the release publishes.
+1. Commit the project's work, and switch to a work branch. The first install replaces each old copy at a path that the release publishes.
 2. Install the release. Move the project's own rules out of the old copies before you commit:
    - AGENTS.md keeps the link to WORKFLOW.md and only the project's own sections. The [template](templates/AGENTS.md.template) shows them.
    - The focus areas and the scratch-copy rules of an old review skill move to `.agents/review-profile.md`. That file also says that a scratch copy does not isolate settings, services or host data.
@@ -89,7 +91,8 @@ A project that already holds copies of the shared files keeps its own rules and 
 6. Delete the tests of the shared tools, which this repository owns now, and the coverage settings that measured those tools.
 7. Change each reference to an old path of a tool into its path under `.agents/tools/` or `.agents/skills/`.
 8. Write `run-gates.sh` from its template, and add the project's own gates to it.
-9. Run `.agents/tools/check_docs.py`, `./run-gates.sh` and the review, and commit the switch-over as one change.
+9. Run `.agents/tools/check_docs.py` and `./run-gates.sh`, and commit the switch-over on the work branch as one change.
+10. Pass the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) on the range of that branch, and land it.
 
 ## Install or update a release
 

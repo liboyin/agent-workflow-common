@@ -183,7 +183,8 @@ ruff check .
 - Statement coverage and branch coverage must each reach the threshold, for every measured file and for the project. `COVERAGE_THRESHOLD` sets it, and the default is 80.
 - It refuses a `python3` that does not match `.python-version`.
 - It derives the package from the `pyproject.toml` project name, with dashes replaced by underscores. It refuses a package that resolves outside the working directory.
-- If `agent-workflow.json` has a `package` key, the key must name the same package. The gate refuses a different key, and a file that is not a JSON object, before pytest runs.
+- If `agent-workflow.json` has a `package` key, the key must name the same package. The gate refuses a different key, a symlink and a file that is not a JSON object, before pytest runs.
+- It refuses a report without branch data. Set `branch = true` under `[tool.coverage.run]`.
 - It always measures the package: it passes `--cov=<package>` to pytest, and the sources that the project's own options name stay measured too.
 - It fails when the report lacks a module of the package. A bare `--cov`, an `omit` pattern or `--cov-reset` can drop one, and so can a directory of the package without `__init__.py`.
 - It refuses a symlinked directory in the package, a symlink whose target it cannot inspect, and a directory of the package that it cannot list. A module there could go unmeasured.
