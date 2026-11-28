@@ -8,7 +8,7 @@ The shared agent workflow of the author's projects: the rules, the review and ta
 
 - [WORKFLOW.md](WORKFLOW.md), [STYLE.md](STYLE.md) and [tasks/README.md](tasks/README.md): the shared rules. A project's AGENTS.md links WORKFLOW.md and adds its own sections.
 - [.agents/skills/](.agents/skills/): the adversarial review and grouped task execution skills, with `mutate.py` and `worktree_gates.py`.
-- [.agents/tools/](.agents/tools/): `sync.py`, `check_docs.py`, `snapshot.py` and `dispatch.py`.
+- [.agents/tools/](.agents/tools/): `sync.py`, `check_docs.py` and `dispatch.py`.
 - [check-coverage.sh](check-coverage.sh) and [update-dependencies.sh](update-dependencies.sh): the coverage gate and the dependency update of a uv project.
 - [.agents/README.md](.agents/README.md): the reference of every published tool and its configuration.
 
@@ -21,7 +21,7 @@ A project adopts the workflow once, from a checkout of this repository at the ta
 ### Prerequisites
 
 - Git, and Python 3.9 or later for the tools. The [Python versions](#python-versions) list the minimum of each file.
-- The project's own Python, 3.11 or later, with pytest, pytest-cov, mypy and ruff for the default gates.
+- The project's own Python, 3.11 or later, with pytest, pytest-cov, pytest-randomly, mypy and ruff for the default gates and mutation runs.
 - [uv](https://docs.astral.sh/uv/) for `update-dependencies.sh`.
 - The default gates run `ruff check .`, which also reads the synced tools. This repository lints them under its own rules, so a project excludes them, with `extend-exclude = [".agents"]` under `[tool.ruff]`.
 - One package at the repository root ([D13](DESIGN.md#d13)). Its import name is the `pyproject.toml` project name with dashes replaced by underscores. A `src/` layout is not supported.
@@ -120,10 +120,10 @@ python3 .agents/tools/sync.py . --ref <tag>
 |---|---|---|
 | `.agents/tools/*.py` | 3.9, standard library only | Any Python, including the one that macOS 27 Golden Gate provides |
 | `worktree_gates.py` | 3.9, standard library only | Any Python |
-| `mutate.py` | 3.11, with pytest | The project's Python |
+| `mutate.py` | 3.11, with pytest, pytest-cov and pytest-randomly | The project's Python |
 | `check-coverage.sh` | 3.11, with pytest and pytest-cov | The project's Python |
 
-Python 3.9 is supported only because macOS 27 Golden Gate provides it as its system Python. It is end-of-life. Revisit the minimum after the next macOS release.
+Python 3.9 stays supported because macOS 27 Golden Gate provides it as its system Python. A Swift project on macOS 27 also has a Python testing framework that may require this repository. Revisit the minimum after the next macOS release.
 
 ## Make a release
 
@@ -140,15 +140,15 @@ The project uses [uv](https://docs.astral.sh/uv/). `uv sync --locked` creates th
 ./run-gates.sh
 ```
 
-- It runs pytest on Python 3.9 and on the newest stable Python, mypy on 3.9, and ruff on the newest Python. CI runs pytest on every minor version between them.
+- It runs pytest on Python 3.9 and on the newest stable Python, mypy on 3.9, ruff on the newest Python, and `check_docs.py` on 3.9. CI runs pytest on every minor version between them.
 - mypy runs on 3.9, because the mypy releases that run on the newest Python cannot target 3.9.
 - pytest requires 100% statement coverage and branch coverage of `.agents/tools/` and the review tools. Below Python 3.11, coverage leaves out `mutate.py`, whose tests skip there.
 - Tests run in random order. Reproduce an ordering failure with the printed `--randomly-seed=<seed>`.
 - Each test owns its Git repositories under a temporary directory. No test reaches the network or the real Codex CLI.
+- `agent-workflow.json` sets `package` to `review_repo`, this repository's shared test fixture, because the standalone scripts here are not an installable package.
 
-**Mutation runs.** `mutate.py` counts every module from inside the repository as an import that escaped its copy, and `.venv` and `.venv-newest` lie inside it. Run it from a venv outside the repository:
+**Mutation runs.** `mutate.py` ignores dependencies in the active virtual environment, so run it directly from `.venv-newest`:
 
 ```sh
-UV_PROJECT_ENVIRONMENT=/tmp/aw-mutate uv sync --locked --python 3.15
-/tmp/aw-mutate/bin/python .agents/skills/adversarial-review/references/mutate.py MUTANTS.py --repo . --evidence /tmp/evidence.md
+.venv-newest/bin/python .agents/skills/adversarial-review/references/mutate.py MUTANTS.py --repo . --evidence /tmp/evidence.md
 ```

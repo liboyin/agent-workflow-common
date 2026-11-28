@@ -46,12 +46,12 @@ if not 0 <= threshold <= 100:
     sys.exit(f"check-coverage: COVERAGE_THRESHOLD must be a number from 0 to 100, got {raw_threshold!r}")
 PY
 
-# Run the suite only on the interpreter the repository pins. A dev container built before a
-# Python upgrade keeps its old venv, and the suite would pass there on the wrong interpreter, so
-# the gate refuses instead. .python-version is read from the working directory, which is the
-# repository root when the gate runs; python3 is the PATH interpreter, which in the dev container
-# is the venv that also provides pytest. A pin such as 3.14 accepts any 3.14.x; a full version
-# such as 3.14.4 must match exactly.
+# Run the suite only on the interpreter the repository pins. An environment built before a Python
+# upgrade can keep an older venv, and the suite would pass there on the wrong interpreter, so the
+# gate refuses instead. .python-version is read from the working directory, which is the repository
+# root when the gate runs; python3 is the PATH interpreter, which should be the project's venv that
+# also provides pytest. A pin such as 3.14 accepts any 3.14.x; a full version such as 3.14.4 must
+# match exactly.
 python3 - <<'PY' || exit 1
 """Exit with a message unless python3 matches the .python-version pin in the working directory."""
 import platform
@@ -68,12 +68,12 @@ if not pins:
 pin, actual = pins[0], platform.python_version()
 if actual != pin and not actual.startswith(f'{pin}.'):
     sys.exit(f"check-coverage: python3 is Python {actual}, but .python-version pins {pin}; "
-             "rebuild the dev container so its venv uses the pinned interpreter")
+             "switch to or rebuild the environment so its venv uses the pinned interpreter")
 PY
 
 # Measure only the package in this tree. pytest does not put the working directory on sys.path, so
-# in a separate git worktree the dev container's editable install would supply the main tree's
-# package, and the gate would pass on the wrong files. -P gives this check that same sys.path:
+# in a separate git worktree an editable install can supply the main tree's package, and the gate
+# would pass on the wrong files. -P gives this check that same sys.path:
 # without it, python3 reading its program from stdin would look in the working directory first. A
 # package directory that is a symlink resolves to its target on both sides, so the check also requires
 # the resolved package to lie inside the working directory. When agent-workflow.json has a package key,

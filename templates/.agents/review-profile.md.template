@@ -6,6 +6,14 @@ This file names the review focus areas and the scratch-copy safety rules of this
 
 - <Each area where a defect costs most, such as data loss, a transaction or a retry.>
 
+## Risk appetite
+
+Classify findings against realistic use of this project:
+
+- A finding is Blocking only if realistic use can corrupt data, break a public contract, weaken security or certify the wrong work.
+- A finding that needs an unusual environment outside this project's documented assumptions is at most Non-blocking.
+- A visible failure that stops clearly and succeeds on a retry after a fix is at most Non-blocking.
+
 ## Scratch-copy safety
 
 - A scratch copy does not isolate settings, services or host data. The safety rules of [AGENTS.md](../AGENTS.md) apply to every scratch run.

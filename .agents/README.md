@@ -19,10 +19,10 @@ A project keeps its own rules in files that a sync never touches: AGENTS.md, `.a
 |---|---|---|
 | `.agents/tools/*.py` | 3.9, standard library only | Any Python, including the one that macOS 27 Golden Gate provides |
 | `worktree_gates.py` | 3.9, standard library only | Any Python |
-| `mutate.py` | 3.11, with pytest | The project's Python |
+| `mutate.py` | 3.11, with pytest, pytest-cov and pytest-randomly | The project's Python |
 | `check-coverage.sh` | 3.11, with pytest and pytest-cov | The project's Python |
 
-Python 3.9 is supported only because macOS 27 Golden Gate provides it. It is end-of-life. Revisit the minimum after the next macOS release.
+Python 3.9 stays supported because macOS 27 Golden Gate provides it. Revisit the minimum after the next macOS release.
 
 ## Configuration
 
@@ -69,9 +69,9 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 
 ```sh
 .agents/tools/sync.py --check                 # the gate: run from the project's root
-.agents/tools/sync.py PROJECT --ref v1.0.0    # install a release from GitHub
+.agents/tools/sync.py PROJECT --ref v2.0.0    # install a release from GitHub
 .agents/tools/sync.py PROJECT --source ../agent-workflow-common             # install that checkout's HEAD
-.agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v1.0.0  # install a tag from that checkout
+.agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v2.0.0  # install a tag from that checkout
 ```
 
 - `--check` reads only the committed manifest. It needs no network and no checkout of `agent-workflow-common`.
@@ -109,21 +109,11 @@ Run `.agents/tools/check_docs.py` from a repository.
 - It checks that each relative link resolves inside the repository. Each anchor must be a heading or an HTML anchor tag, such as `<a id="d54"></a>`, in its target.
 - It checks the task files under `tasks/open/` and `tasks/closed/` against the index in `tasks/TODO.md`.
 - It checks the style rules that need no judgment: sentence length, paragraph length, semicolons, alternatives joined by a slash, and one source line for each paragraph.
+- Pass `--base COMMIT` to diff `changed_lines_only` files against `COMMIT` instead of `HEAD`, so committed edits in a branch stay in scope.
 - It prints each problem as `path:line: rule: message`.
 - The exit status is 0 without problems, 1 with problems, and 2 if the check cannot run.
 
 `check_docs.py --references TARGET` runs no check. It lists each line that links to a file, a directory or a `FILE#heading`.
-
-## snapshot.py
-
-Run `.agents/tools/snapshot.py [UNTRACKED...] > before.json` from a repository, and name each in-scope untracked file. Write the snapshot outside the repository.
-
-- The snapshot holds `HEAD`, the status, the complete index, and the hash and mode of each changed or named file.
-- It records the target of a symlink and never follows it. It never reads ignored content.
-- It fails with status 2 for a submodule, or for a tracked path below a working-tree symlink.
-- Take a second snapshot later and compare the two files, for example with `diff`. Compare only successful runs.
-- The snapshot detects accidents. It does not protect against a concurrent change of the files.
-- The review procedure does not use it. `worktree_gates.py start` and `finish` check the reviewer worktree instead.
 
 ## dispatch.py
 
@@ -140,18 +130,19 @@ Run `.agents/tools/snapshot.py [UNTRACKED...] > before.json` from a repository, 
 - The exit status is the CLI's status. It is 1 for a run without a report, and for a worktree that changed during the review.
 - It is 2 for an invalid, changed or finished reviewer worktree, a follow-up without a previous tip, a missing CLI, a missing login or an invalid configuration.
 - The tool runs the CLI with `--dangerously-bypass-approvals-and-sandbox`. Use it only where the user accepts that.
-- `--dry-run` prints the prompt of a first assessment or a follow-up, and exits 0. It runs `verify` and reads the configuration, but it never runs `start` or any command of the Codex CLI.
+- `--dry-run` prints the prompt of a first assessment or a follow-up, and exits 0. It runs `verify --unfinished` and reads the configuration, so it also refuses a finished worktree, but it never runs `start` or any command of the Codex CLI.
+- Conflicting mode flags, such as `--resume` with `--boundary`, `--purpose` or `--scope`, or `--delta` without `--resume`, stop with exit 2.
 - A dry run marks nothing and needs no `--log`. It leaves the login unchecked, so a real dispatch can still stop at the login check.
 
 ## The review tools
 
 The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Each one's `--help` text describes its arguments.
 
-- [mutate.py](skills/adversarial-review/references/mutate.py) runs tests and mutants in an isolated scratch copy, and checks that the modules came from the copy.
+- [mutate.py](skills/adversarial-review/references/mutate.py) runs tests and mutants in an isolated scratch copy, and checks that the modules came from the copy. It ignores third-party dependencies in the active virtual environment so an in-repo `.venv` works.
 - [worktree_gates.py](skills/adversarial-review/references/worktree_gates.py) prepares a committed candidate for review and lands it.
   - `prepare PATH [--base COMMIT] [--previous EARLIER_PATH]` refuses uncommitted work outside `worktree_gates.local_only`. It runs `./run-gates.sh` on the tip in a temporary worktree, and then creates the reviewer worktree at `PATH`. The base defaults to the merge base with the branch `main`.
   - For a follow-up, `--previous` names the reviewer worktree of the previous assessment. Its review must be finished, and its tip must be a strict ancestor of the new tip. Both preparations must have the same base. A changed base needs a full assessment.
-  - `verify PATH` checks that the reviewer worktree is still a clean checkout of the gated tip at its recorded root. It prints the root, the base, the tip and, for a follow-up, the previous tip.
+  - `verify PATH [--unfinished]` checks that the reviewer worktree is still a clean checkout of the gated tip at its recorded root. With `--unfinished`, it also refuses a finished worktree. It prints the root, the base, the tip and, for a follow-up, the previous tip.
   - `start PATH` refuses a finished reviewer worktree. For a new assessment, prepare a fresh worktree. It verifies the worktree immediately before the reviewer starts, and marks it as started.
   - `finish PATH --root ROOT --base BASE --tip TIP` verifies a started worktree against the values that `start` printed, and marks it as reviewed.
   - `land PATH COMMIT --record RECORD...` takes the base and the tip from the final reviewer worktree, which `finish` marked. The commit's sole parent must be that tip, and it may only append evidence to each record, a `tasks/closed/<ID>.md`.
@@ -170,6 +161,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 ./check-coverage.sh
 mypy <package>
 ruff check .
+.agents/tools/check_docs.py
 .agents/tools/sync.py --check
 ```
 

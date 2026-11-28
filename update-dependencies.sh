@@ -1,6 +1,6 @@
 #! /bin/bash
-# Refresh uv.lock deliberately and apply it to the dev container's venv. This is the only routine
-# way the lock changes: rebuilding the container never rewrites it (.agents/README.md, "Updating
+# Refresh uv.lock deliberately and apply it to the project's venv. This is the only routine way the
+# lock changes: rebuilding an environment never rewrites it (.agents/README.md, "Updating
 # dependencies").
 #
 # Usage: ./update-dependencies.sh [package...]
@@ -9,7 +9,7 @@
 #   requests.
 #
 # uv prints each version change. Afterwards review `git diff uv.lock`, run the gates, and commit
-# pyproject.toml and uv.lock together; the image picks up the new lock on its next build.
+# pyproject.toml and uv.lock together; a containerized image picks up the new lock on its next build.
 #
 # Runs from the repository root wherever it is invoked from. It selects no index: uv's own settings,
 # such as UV_DEFAULT_INDEX, uv.toml or [tool.uv] in pyproject.toml, choose where the lock resolves.
