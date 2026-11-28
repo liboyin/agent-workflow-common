@@ -971,3 +971,56 @@ def test_the_tool_runs_as_a_program(monkeypatch, capsys):
         runpy.run_path(str(REFERENCES / 'worktree_gates.py'), run_name='__main__')
     assert raised.value.code == 0
     assert 'usage' in capsys.readouterr().out
+
+
+def test_land_with_remove_lands_and_removes_the_reviewer_worktree(group, capsys):
+    """--remove fast-forwards main and removes the final reviewer worktree in one step."""
+    commit = group.evidence(*Group.RECORDS)
+    args = ['land', str(group.reviewer), commit, '--remove']
+    for name in Group.RECORDS:
+        args += ['--record', name]
+    assert group.work.run(*args) == 0
+    assert f'LANDED main {commit}' in capsys.readouterr().out
+    assert group.main() == commit
+    assert not group.reviewer.exists()
+
+
+def test_land_with_remove_refuses_an_ignored_file_before_moving_main(group, capsys):
+    """An ignored file in the reviewer worktree stops land --remove before main moves."""
+    commit = group.evidence(*Group.RECORDS)
+    ignored = group.reviewer / 'cache' / 'settings.txt'
+    ignored.parent.mkdir(parents=True, exist_ok=True)
+    ignored.write_text('keep\n', encoding='utf-8')
+    args = ['land', str(group.reviewer), commit, '--remove']
+    for name in Group.RECORDS:
+        args += ['--record', name]
+    assert group.work.run(*args) == 1
+    assert "holds the ignored files ['cache/settings.txt']" in capsys.readouterr().err
+    assert group.main() == group.work.base
+    assert ignored.read_text(encoding='utf-8') == 'keep\n'
+
+
+def test_land_with_remove_keeps_worktree_when_landing_is_refused(group, capsys):
+    """A refused evidence commit neither moves main nor removes the reviewer worktree."""
+    commit = group.evidence(Group.RECORDS[0])
+    args = ['land', str(group.reviewer), commit, '--remove']
+    for name in Group.RECORDS:
+        args += ['--record', name]
+    assert group.work.run(*args) == 1
+    assert 'gains no verdict or evidence' in capsys.readouterr().err
+    assert group.main() == group.work.base
+    assert group.reviewer.exists()
+
+
+def test_land_with_remove_removes_worktree_on_idempotent_retry(group, capsys):
+    """Retrying land --remove after an earlier land without --remove cleans up the worktree."""
+    commit = group.evidence(*Group.RECORDS)
+    assert group.land(commit, *Group.RECORDS) == 0
+    assert group.main() == commit
+    assert group.reviewer.exists()
+    args = ['land', str(group.reviewer), commit, '--remove']
+    for name in Group.RECORDS:
+        args += ['--record', name]
+    assert group.work.run(*args) == 0
+    assert f'LANDED main {commit}' in capsys.readouterr().out
+    assert not group.reviewer.exists()

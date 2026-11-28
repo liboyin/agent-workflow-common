@@ -203,6 +203,7 @@ def test_dispatch_names_the_range_of_the_reviewer_worktree(tmp_path, source, mon
     assert 'model_reasoning_effort="high"' in arguments
     assert f'Read {target}/.agents/skills/adversarial-review/SKILL.md and perform step 3' in arguments
     assert "under the skill's rules.\n" in arguments
+    assert 'Do not rerun passing gates or hash-matched mutation evidence' in arguments
     assert 'Accepted boundary: tasks/open/T1.md\n' in arguments
     output = capsys.readouterr()
     assert output.out.startswith(f'SESSION abc\n{VERDICT}\nFINISH ')
@@ -311,6 +312,7 @@ def test_dispatch_resumes_the_recorded_reviewer_from_the_previously_reviewed_tip
     prompt = '\n'.join(lines)
     assert f'the commits from base {source.base} to tip {tip}, in the reviewer worktree {target}.' in prompt
     assert f'the diff of git diff {earlier} {tip}: Two fixes.' in prompt
+    assert 'Do not rerun passing gates or hash-matched mutation evidence' in prompt
     assert git(target, 'diff', '--name-only', earlier, tip).split() == ['fix-one.txt', 'fix-two.txt']
     finished(capsys.readouterr().out, target)
 

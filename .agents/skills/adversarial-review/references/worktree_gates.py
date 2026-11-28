@@ -395,6 +395,14 @@ def reviewed(worktree: Path) -> Review:
     return review
 
 
+def _refuse_ignored(worktree: Path) -> None:
+    """Raise Changed if ``worktree`` holds any ignored file, which ``git worktree remove`` would delete."""
+    status = _git(worktree, 'status', '--porcelain=v1', '-z', '--ignored', '--untracked-files=all')
+    ignored = sorted(entry[3:] for entry in status.split('\0') if entry.startswith('!! '))
+    if ignored:
+        raise Changed(f'the reviewer worktree holds the ignored files {ignored}, which git would delete')
+
+
 def remove(repo: Path, worktree: Path) -> None:
     """Remove a reviewer worktree that passes ``verify`` and holds no ignored file, which git would delete.
 
@@ -403,10 +411,7 @@ def remove(repo: Path, worktree: Path) -> None:
         Changed: If it changed after the preparation, or holds an ignored file.
     """
     verify(worktree)
-    status = _git(worktree, 'status', '--porcelain=v1', '-z', '--ignored', '--untracked-files=all')
-    ignored = sorted(entry[3:] for entry in status.split('\0') if entry.startswith('!! '))
-    if ignored:
-        raise Changed(f'the reviewer worktree holds the ignored files {ignored}, which git would delete')
+    _refuse_ignored(worktree)
     _git(repo, *NO_HOOKS, 'worktree', 'remove', str(worktree), no_global=True)
 
 
@@ -435,10 +440,14 @@ def merge_problems(repo: Path, reviewed: str, commit: str, records: list[str]) -
     return problems
 
 
-def land(repo: Path, worktree: Path, commit: str, records: list[str], branch: str) -> list[str]:
+def land(
+    repo: Path, worktree: Path, commit: str, records: list[str], branch: str, *, remove_worktree: bool = False,
+) -> list[str]:
     """Fast-forward ``branch`` to ``commit``, the evidence commit on the tip of the final review.
 
-    Every check runs before the ref moves, so a refusal leaves the branch where it was.
+    Every check runs before the ref moves, so a refusal leaves the branch where it was. When
+    ``remove_worktree`` is true, the reviewer worktree is also checked for ignored files before
+    moving the branch and removed after landing.
 
     Returns:
         The problems that stopped the landing; the branch moved only if there are none.
@@ -446,7 +455,8 @@ def land(repo: Path, worktree: Path, commit: str, records: list[str], branch: st
     Raises:
         ValueError: If no record is named, a name is not a completion record, the worktree was not reviewed, or
             a revision names no commit.
-        Changed: If the reviewer worktree changed after the preparation.
+        Changed: If the reviewer worktree changed after the preparation, or ``remove_worktree`` is true
+            and it holds an ignored file.
     """
     if not records:
         raise ValueError('name the completion record of each task with --record; each one gains the verdict')
@@ -464,22 +474,28 @@ def land(repo: Path, worktree: Path, commit: str, records: list[str], branch: st
         return problems
     old = _commit(repo, f'refs/heads/{branch}')
     # An already landed evidence commit is a safe retry. Any new landing must use the exact reviewed base.
-    if old == commit:
-        return []
-    if not _is_ancestor(repo, old, commit):
-        return [f'{branch} moved to {old}, which {commit} does not contain; integrate it and obtain a full assessment']
-    if old != review.base:
-        if _is_ancestor(repo, old, review.base):
+    if old != commit:
+        if not _is_ancestor(repo, old, commit):
+            return [
+                f'{branch} moved to {old}, which {commit} does not contain; integrate it and obtain a full assessment',
+            ]
+        if old != review.base:
+            if _is_ancestor(repo, old, review.base):
+                return [
+                    f'{branch} is at {old}, not the reviewed base {review.base}; '
+                    'land the prerequisite change below it first',
+                ]
             return [
                 f'{branch} is at {old}, not the reviewed base {review.base}; '
-                'land the prerequisite change below it first',
+                'integrate the destination and obtain a full assessment against its current tip',
             ]
-        return [
-            f'{branch} is at {old}, not the reviewed base {review.base}; '
-            'integrate the destination and obtain a full assessment against its current tip',
-        ]
-    # git branch refuses a branch that a worktree uses, so no checkout changes. It moves only the ref.
-    _git(repo, *NO_HOOKS, 'branch', '--force', branch, commit, no_global=True)
+    if remove_worktree:
+        _refuse_ignored(worktree)
+    if old != commit:
+        # git branch refuses a branch that a worktree uses, so no checkout changes. It moves only the ref.
+        _git(repo, *NO_HOOKS, 'branch', '--force', branch, commit, no_global=True)
+    if remove_worktree:
+        _git(repo, *NO_HOOKS, 'worktree', 'remove', str(worktree), no_global=True)
     return []
 
 
@@ -530,6 +546,10 @@ def main(argv: list[str] | None = None) -> int:
         '--record', action='append', required=True, help='a completion record that gains evidence; repeatable',
     )
     landing.add_argument('--branch', default='main', help='the branch to fast-forward; default: main')
+    landing.add_argument(
+        '--remove', action='store_true',
+        help='also remove the reviewer worktree after landing (refused before landing if it holds an ignored file)',
+    )
     args = parser.parse_args(argv)
     repo = args.repo.resolve()
     try:
@@ -549,7 +569,9 @@ def main(argv: list[str] | None = None) -> int:
             remove(repo, args.worktree.resolve())
         else:
             commit = _commit(repo, args.commit)
-            problems = land(repo, args.worktree.resolve(), commit, args.record, args.branch)
+            problems = land(
+                repo, args.worktree.resolve(), commit, args.record, args.branch, remove_worktree=args.remove,
+            )
             for problem in problems:
                 print(f'worktree_gates: {problem}', file=sys.stderr)
             if problems:

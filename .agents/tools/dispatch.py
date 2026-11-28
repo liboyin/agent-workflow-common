@@ -65,6 +65,9 @@ _RULES = (
     'The repository is read-only for you; run anything that needs writable state in a disposable scratch copy '
     "under the skill's rules."
 )
+_NO_RERUN = (
+    'Do not rerun passing gates or hash-matched mutation evidence unless investigating a specific failure hypothesis.'
+)
 
 
 
@@ -174,7 +177,8 @@ def first_prompt(
         f'Repository: the reviewer worktree {target}, a fresh checkout of the tip.\n'
         f'Candidate: the commits from base {base} to tip {tip}, the diff of git diff {base} {tip}.\n'
         f'In-scope paths: {scope}.\nPurpose: {purpose}\n{label}: {accepted}\n'
-        f'Working record with the gate results and mutation evidence: {record}\n\n{identity}'
+        f'Working record with the gate results and mutation evidence: {record}\n'
+        f'{_NO_RERUN}\n\n{identity}'
     )
 
 
@@ -184,7 +188,7 @@ def follow_up_prompt(target: Path, base: str, tip: str, previous: str, record: s
         f'Follow-up on the same rules. The candidate is now the commits from base {base} to tip {tip}, in the '
         f'reviewer worktree {target}. The delta since your last assessment is the diff of git diff {previous} {tip}: '
         f'{delta}\nEvidence: {record}\n'
-        'Assess the delta and your earlier findings, and return an updated report and verdict.'
+        f'Assess the delta and your earlier findings, and return an updated report and verdict. {_NO_RERUN}'
     )
 
 

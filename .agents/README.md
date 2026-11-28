@@ -122,7 +122,7 @@ Run `.agents/tools/check_docs.py` from a repository.
 `.agents/tools/dispatch.py` writes the reviewer's prompt, runs the Codex CLI with closed standard input, and prints the session ID and the report.
 
 - `--target` names the reviewer worktree that `worktree_gates.py prepare` made. The tool runs `worktree_gates.py verify` on it first. The configuration, the prompt and the reviewer's working directory use the root that it prints.
-- The prompt names the base and the tip of the worktree's record.
+- The prompt names the base and the tip of the worktree's record. It also tells the reviewer not to rerun passing gates or hash-matched mutation evidence without a specific failure hypothesis.
 - A first assessment needs `--record`, `--log`, `--boundary` and `--purpose`.
 - A task group passes `--boundary` once for each task, and the prompt names every boundary.
 - A follow-up needs `--record`, `--log`, `--resume SESSION` and `--delta`, and a worktree that `prepare --previous` made. The prompt names the delta as the diff from the previous tip of the record to the new tip.
@@ -147,7 +147,7 @@ The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Ea
   - `verify PATH [--unfinished]` checks that the reviewer worktree is still a clean checkout of the gated tip at its recorded root. With `--unfinished`, it also refuses a finished worktree. It prints the root, the base, the tip and, for a follow-up, the previous tip.
   - `start PATH` refuses a finished reviewer worktree. For a new assessment, prepare a fresh worktree. It verifies the worktree immediately before the reviewer starts, and marks it as started.
   - `finish PATH --root ROOT --base BASE --tip TIP` verifies a started worktree against the values that `start` printed, and marks it as reviewed.
-  - `land PATH COMMIT --record RECORD...` takes the base and the tip from the final reviewer worktree, which `finish` marked. The commit's sole parent must be that tip, and it may only append evidence to each record, a `tasks/closed/<ID>.md`.
+  - `land PATH COMMIT --record RECORD... [--remove]` takes the base and the tip from the final reviewer worktree, which `finish` marked. The commit's sole parent must be that tip, and it may only append evidence to each record, a `tasks/closed/<ID>.md`. With `--remove`, it also removes that worktree after verifying it holds no ignored files.
   - `land` fast-forwards the destination from the exact reviewed base. Git refuses to move a branch that a worktree uses, including during a rebase. A retry at the same evidence commit succeeds because the branch already points there.
   - `remove PATH` removes a reviewer worktree that passes `verify`. It refuses one with an ignored file, which could be someone's only copy.
 

@@ -178,3 +178,8 @@ The user accepted D25 to D28 on 29 November 2026 after tagging `v2.0.0`.
 
 - `run-gates.sh` and CI run `pytest -n auto` via `pytest-xdist`, and `pyproject.toml` lowers this repository's coverage gate from 100% to 90% ([T19](tasks/closed/T19.md)).
 - `mutate.py` adds `--jobs` for parallel mutant execution in deterministic evidence order and passes `-x` to pytest on mutant and baseline runs ([T21](tasks/closed/T21.md)). It clones scratch copies with copy-on-write reflinks (`FICLONE`), falling back to `shutil.copy2` for strict inode isolation.
+
+<a id="d29"></a>**D29: review ergonomics (`dispatch.py` no-rerun guidance and `worktree_gates.py land --remove`).**
+
+- `dispatch.py` explicitly instructs the reviewer in both first-assessment and follow-up prompts not to rerun passing gates or hash-matched mutation evidence without a specific failure hypothesis ([T24](tasks/closed/T24.md)).
+- `worktree_gates.py land --remove` checks the reviewer worktree for ignored files before moving the branch and removes the worktree once landing succeeds ([T24](tasks/closed/T24.md)).
