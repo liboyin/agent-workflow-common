@@ -135,6 +135,7 @@ def test_the_import_of_common_restores_the_bytecode_setting(tmp_path, monkeypatc
     # A copy of the tools keeps any bytecode that this test allows inside tmp_path.
     shutil.copytree(ROOT / '.agents/tools', tmp_path / 'tools', ignore=shutil.ignore_patterns('__pycache__'))
     monkeypatch.setattr(sys, 'dont_write_bytecode', False)
+    monkeypatch.setattr(sys, 'pycache_prefix', None)  # a PYTHONPYCACHEPREFIX would move the bytecode out of tmp_path
     monkeypatch.delitem(sys.modules, 'common', raising=False)
     monkeypatch.setattr(sys, 'path', list(sys.path))
     spec = importlib.util.spec_from_file_location('sync_probe', tmp_path / 'tools/sync.py')
