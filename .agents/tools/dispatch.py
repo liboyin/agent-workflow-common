@@ -21,8 +21,8 @@ verdict that assesses the candidate.
 ``--dry-run`` prints the prompt that a dispatch would send, and nothing else. It runs
 ``worktree_gates.py verify --unfinished`` and reads the configuration, so it also refuses a finished worktree,
 but it never runs ``start`` or any command of the Codex CLI, so it marks nothing and leaves the login unchecked.
-A project can check its configuration and the review range with it before it decides to let the CLI run on the
-host.
+A project can check its configuration and the review range with it before it decides to let the CLI run without
+its sandbox, on the host or in a dev container.
 
 Configuration: the ``dispatch`` object of ``agent-workflow.json`` at the root of the reviewer worktree. Every
 value is a string.

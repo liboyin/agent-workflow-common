@@ -482,14 +482,14 @@ def test_verify_refuses_a_worktree_without_a_record(work, capsys):
 
 
 @pytest.mark.parametrize('content', [
-    '{not json', '[]', '{}', '{"root": "/r", "base": "b"}', '{"root": "/r", "base": "b", "tip": 1}',
-    '{"root": "/r", "base": "b", "tip": "t", "previous": 2}',
-], ids=['garbled', 'list', 'empty', 'no-tip', 'tip-not-text', 'previous-not-text'])
+    b'{not json', b'[]', b'{}', b'{"root": "/r", "base": "b"}', b'{"root": "/r", "base": "b", "tip": 1}',
+    b'{"root": "/r", "base": "b", "tip": "t", "previous": 2}', b'{"root": "\xff"}',
+], ids=['garbled', 'list', 'empty', 'no-tip', 'tip-not-text', 'previous-not-text', 'not-utf-8'])
 def test_a_damaged_record_is_refused_and_the_worktree_kept(work, capsys, content):
     """Both verify and remove name the damaged record and stop cleanly, and the worktree stays for its owner."""
     assert work.prepare() == 0
     record_path = Path(git(work.reviewer, 'rev-parse', '--absolute-git-dir').strip()) / worktree_gates.RECORD
-    record_path.write_text(content, encoding='utf-8')
+    record_path.write_bytes(content)
     capsys.readouterr()
     for command in ('verify', 'remove'):
         assert work.run(command, str(work.reviewer)) == 2

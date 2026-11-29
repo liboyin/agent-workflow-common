@@ -72,7 +72,8 @@ A project that already holds copies of the shared files keeps its own rules and 
    - AGENTS.md keeps the link to WORKFLOW.md and only the project's own sections. The [template](templates/AGENTS.md.template) shows them.
    - The focus areas and the scratch-copy rules of an old review skill move to `.agents/review-profile.md`. That file also says that a scratch copy does not isolate settings, services or host data.
    - Read the diff of every replaced copy with `git diff HEAD`. An old STYLE.md, task rules or scratch recipe can hold project rules too, such as what counts as a host check.
-   - The first install removes no old copy, because no previous manifest names one. Delete each old file under `.agents/` that [release.json](release.json) does not list.
+   - The first install removes no old copy, because no previous manifest names one. An old copy of a shared file that the release dropped stays, such as a reference of an old review skill. Delete each one after you confirm that it copies a file of this repository.
+   - Never delete a project's own file, such as `.agents/review-profile.md`, or an ignored file. [release.json](release.json) does not list them either.
 3. Keep DESIGN.md, `tests/README.md` and the tasks. Create each local file that the project lacks from its template.
 4. Set `check_docs` in `agent-workflow.json` for the older records, as [the configuration](.agents/README.md#configuration) describes. `changed_lines_only` limits the style check to changed lines. `tasks.id` and `tasks.title_separators` accept other task IDs and titles.
 5. Add the `package` and `dispatch` keys, and keep the project's other keys. The install adds the `sync` key.

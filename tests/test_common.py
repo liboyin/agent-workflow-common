@@ -130,11 +130,14 @@ def test_a_tool_writes_no_bytecode_beside_the_tools(tmp_path, tool):
     assert sorted(copy.rglob('__pycache__')) == []
 
 
-def test_the_import_of_common_restores_the_bytecode_setting(monkeypatch):
+def test_the_import_of_common_restores_the_bytecode_setting(tmp_path, monkeypatch):
     """A tool's import of common leaves the interpreter's bytecode setting as it found it."""
+    # A copy of the tools keeps any bytecode that this test allows inside tmp_path.
+    shutil.copytree(ROOT / '.agents/tools', tmp_path / 'tools', ignore=shutil.ignore_patterns('__pycache__'))
     monkeypatch.setattr(sys, 'dont_write_bytecode', False)
     monkeypatch.delitem(sys.modules, 'common', raising=False)
-    spec = importlib.util.spec_from_file_location('sync_probe', ROOT / '.agents/tools/sync.py')
+    monkeypatch.setattr(sys, 'path', list(sys.path))
+    spec = importlib.util.spec_from_file_location('sync_probe', tmp_path / 'tools/sync.py')
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, 'sync_probe', module)

@@ -247,11 +247,12 @@ def _read(worktree: Path) -> dict[str, object]:
     """
     try:
         path = _record_path(worktree)
-        text = path.read_text(encoding='utf-8')
+        data = path.read_bytes()
     except (OSError, subprocess.CalledProcessError):
         raise ValueError(f'{worktree} is not a reviewer worktree that this tool prepared') from None
     try:
-        record = json.loads(text)
+        # UnicodeDecodeError and JSONDecodeError are both ValueErrors, so either damage reaches the message below.
+        record = json.loads(data.decode('utf-8'))
     except ValueError:
         record = None
     names = ('root', 'base', 'tip')
