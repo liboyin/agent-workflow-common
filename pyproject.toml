@@ -21,7 +21,8 @@ package = false
 # Python version is passed on the CLI (3.9 for host tools, 3.11 for 3.11+ tools).
 mypy_path = ".agents/tools"
 files = [".agents/tools", ".agents/skills/adversarial-review/references"]
-exclude = ["check_coverage\\.py$"]
+# The 3.11+ tools check only in the 3.11 run, which names them.
+exclude = ["check_coverage\\.py$", "references/mutate\\.py$"]
 check_untyped_defs = true
 disallow_untyped_defs = true
 strict_optional = true
