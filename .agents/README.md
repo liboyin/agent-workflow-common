@@ -7,7 +7,7 @@ This file describes the shared tools, the shared scripts and their configuration
 `.agents/tools/sync.py` installs these files from a release, and the `sync` object of `agent-workflow.json` records each one:
 
 - `WORKFLOW.md`, `STYLE.md` and `tasks/README.md`.
-- The two skills under `.agents/skills/`, with their references, `mutate.py` and `worktree_gates.py`.
+- The three skills under `.agents/skills/`: `adversarial-review` (with its references, `mutate.py` and `worktree_gates.py`), `grouped-task-execution` and `project-review`.
 - This file and the tools under `.agents/tools/`: `common.py`, `sync.py`, `check_docs.py`, `dispatch.py` and `check_coverage.py`.
 - `update-dependencies.sh`.
 

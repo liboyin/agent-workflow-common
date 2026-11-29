@@ -8,6 +8,7 @@
     ".agents/skills/adversarial-review/references/scratch-testing.md",
     ".agents/skills/adversarial-review/references/worktree_gates.py",
     ".agents/skills/grouped-task-execution/SKILL.md",
+    ".agents/skills/project-review/SKILL.md",
     ".agents/tools/check_coverage.py",
     ".agents/tools/check_docs.py",
     ".agents/tools/common.py",

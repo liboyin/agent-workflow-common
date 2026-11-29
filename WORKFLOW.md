@@ -20,6 +20,7 @@ Each document owns one subject:
 - **[Adversarial review skill](.agents/skills/adversarial-review/SKILL.md):** how a review runs, including mutation evidence and evidence retention.
 - **[Review profile](.agents/review-profile.md):** the project's review focus areas and its scratch-copy safety rules.
 - **[Grouped task execution skill](.agents/skills/grouped-task-execution/SKILL.md):** the recommended workflow for a group of related tasks, unless the user chooses another.
+- **[Project review skill](.agents/skills/project-review/SKILL.md):** how a periodic or pre-release whole-repository review runs.
 - **[.agents/README.md](.agents/README.md):** the shared tools, the shared scripts and their configuration.
 
 AGENTS.md MAY name further documents and their subjects.
