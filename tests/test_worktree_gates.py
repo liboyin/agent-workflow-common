@@ -266,12 +266,13 @@ def test_a_gitlink_stops_the_preparation_before_any_gate(work, capsys):
 @pytest.mark.parametrize('gates', [
     'echo changed > notes.txt',
     'chmod +x notes.txt',
+    'git config core.filemode false && chmod +x notes.txt',
     'rm notes.txt',
     'touch new.txt',
     'git -c core.hooksPath=/dev/null checkout -q --detach HEAD~1',
     # A new commit with the same tree moves HEAD and changes no file.
     'git -c core.hooksPath=/dev/null -c user.name=gate -c user.email=gate@example.com commit -q --allow-empty -m gate',
-], ids=['rewritten', 'mode', 'deleted', 'new-file', 'moved-head', 'new-commit'])
+], ids=['rewritten', 'mode', 'hidden-mode', 'deleted', 'new-file', 'moved-head', 'new-commit'])
 def test_a_gate_that_passes_after_changing_its_worktree_fails_the_preparation(work_factory, capsys, gates):
     """A change to a path that git does not ignore, or to HEAD, makes the gated tree another tree."""
     work = work_factory(f'{gates}\nexit 0')
@@ -434,7 +435,9 @@ def test_verify_refuses_a_reviewer_worktree_that_moved(work, tmp_path, capsys):
     assert f'the reviewer worktree was prepared at {work.reviewer.resolve()}, not at {moved}' in capsys.readouterr().err
 
 
-@pytest.mark.parametrize('change', ['edited', 'mode', 'deleted', 'directory', 'untracked', 'moved-head', 'commit'])
+@pytest.mark.parametrize(
+    'change', ['edited', 'mode', 'hidden-mode', 'deleted', 'directory', 'untracked', 'moved-head', 'commit'],
+)
 def test_verify_refuses_a_reviewer_worktree_that_changed(work, capsys, change):
     """A change to the reviewed commit or its bytes in the reviewer worktree stops the reviewer from starting."""
     assert work.prepare() == 0
@@ -442,6 +445,10 @@ def test_verify_refuses_a_reviewer_worktree_that_changed(work, capsys, change):
     if change == 'edited':
         (reviewer / 'notes.txt').write_text('edited\n', encoding='utf-8')
     elif change == 'mode':
+        (reviewer / 'notes.txt').chmod(0o755)
+    elif change == 'hidden-mode':
+        # git status hides a mode change when core.filemode is off, as on some filesystems.
+        git(work.repo, 'config', 'core.filemode', 'false')
         (reviewer / 'notes.txt').chmod(0o755)
     elif change == 'deleted':
         (reviewer / 'notes.txt').unlink()
@@ -658,16 +665,20 @@ def test_remove_removes_a_reviewer_worktree(work):
 @pytest.mark.parametrize(('change', 'message'), [
     ('untracked', 'the reviewer worktree changed after the preparation'),
     ('staged', 'the reviewer worktree changed after the preparation'),
+    ('hidden-mode', 'the reviewer worktree changed after the preparation'),
     ('ignored', "holds the ignored files ['cache/settings.txt'], which git would delete"),
 ])
 def test_remove_keeps_a_reviewer_worktree_that_holds_work(work, capsys, change, message):
-    """A new or ignored file, or a staged change, could be someone's work."""
+    """A new or ignored file, a staged change or a mode change that git hides could be someone's work."""
     assert work.prepare() == 0
     if change == 'untracked':
         (work.reviewer / 'notes-of-mine.txt').write_text('mine\n', encoding='utf-8')
     elif change == 'ignored':
         (work.reviewer / 'cache').mkdir()
         (work.reviewer / 'cache/settings.txt').write_text('only copy\n', encoding='utf-8')
+    elif change == 'hidden-mode':
+        git(work.repo, 'config', 'core.filemode', 'false')
+        (work.reviewer / 'notes.txt').chmod(0o755)
     elif change == 'staged':
         (work.reviewer / 'notes.txt').write_text('staged\n', encoding='utf-8')
         git(work.reviewer, 'add', 'notes.txt')
