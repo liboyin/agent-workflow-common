@@ -20,7 +20,7 @@ A project adopts the workflow once, from a checkout of this repository at the ta
 
 ### The main harness and the reviewer
 
-[WORKFLOW.md](WORKFLOW.md#scope-and-decisions) sets the harness rule: the user chooses the main harness, and every formal review uses Codex ([D12](DESIGN.md#d12)). Under another harness, `dispatch.py` runs the Codex CLI without its sandbox on the host. The user decides before the first review whether to accept that host access and records the decision in AGENTS.md.
+[WORKFLOW.md](WORKFLOW.md#scope-and-decisions) sets the harness rule: the user chooses the main harness, and every formal review uses Codex ([D12](DESIGN.md#d12)). Under another harness, `dispatch.py` runs the Codex CLI without its sandbox, wherever the main agent runs, such as on the host or in a dev container. The user decides before the first review whether to accept that host access and records the decision in AGENTS.md.
 
 ### Start a new project
 
@@ -108,6 +108,7 @@ The project uses [uv](https://docs.astral.sh/uv/). `uv sync --locked` creates th
 - It runs `pytest -n auto` on Python 3.9 and the newest stable Python, plus mypy on 3.9 and 3.11+, ruff on the newest Python, and `check_docs.py` on 3.9. CI runs pytest on every minor version between them.
 - pytest requires 90% statement coverage and branch coverage of `.agents/tools/` and the review tools ([D28](DESIGN.md#d28)). Below Python 3.11, coverage leaves out `mutate.py` and `check_coverage.py`, whose tests skip there.
 - Tests run in random order. Reproduce an ordering failure with the printed `--randomly-seed=<seed>`.
+- The gate works on the host and in a dev container. It sets its own venvs, `.venv` and `.venv-newest`, whatever `UV_PROJECT_ENVIRONMENT` says. Where uv may not download Python, as with `UV_PYTHON_DOWNLOADS=never`, install Python 3.9 and the newest Python first, or allow the download for the run.
 - Each test owns its Git repositories under a temporary directory. No test reaches the network or the real Codex CLI.
 - `agent-workflow.json` sets `package` to `review_repo`, this repository's shared test fixture, because the standalone scripts here are not an installable package.
 

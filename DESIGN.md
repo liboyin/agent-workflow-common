@@ -78,7 +78,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 <a id="d12"></a>**D12: the user chooses the main harness, and every formal review uses Codex.** The installed WORKFLOW.md states both rules and links to the review skill for the dispatch procedure.
 
 - A main agent under Codex starts the reviewer as a Codex subagent, and needs nothing more.
-- A main agent under any other harness uses `dispatch.py`. That path needs the Codex CLI with a login, and the project accepts that the CLI runs without its sandbox on the host.
+- A main agent under any other harness uses `dispatch.py`. That path needs the Codex CLI with a login, and the project accepts that the CLI runs without its sandbox wherever the main agent runs, on the host or in a dev container.
 - The installation guide states this before the first review, and the project records the host-access decision in AGENTS.md. [T5](tasks/closed/T5.md) implemented it.
 
 <a id="d13"></a>**D13: the supported layout is one package at the repository root.** Its import name is the `pyproject.toml` project name with dashes replaced by underscores, and the `package` key of `agent-workflow.json` names the same package.

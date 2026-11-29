@@ -8,7 +8,7 @@ This repository publishes the shared agent workflow that its projects install at
 
 # This Repository
 
-**Environment.** Development happens on the host, without a devcontainer. [README.md](README.md) describes the setup and the gate. Like the projects, this repository may be developed on several machines and in several harnesses, which share no agent memory, as [WORKFLOW.md](WORKFLOW.md#scope-and-decisions) requires.
+**Environment.** Development usually happens on the host, without a dev container. It MAY happen in a project's dev container too, and the gate works in both. [README.md](README.md#development) describes the setup and the gate. Like the projects, this repository may be developed on several machines and in several harnesses, which share no agent memory, as [WORKFLOW.md](WORKFLOW.md#scope-and-decisions) requires.
 
 **Documents.**
 
@@ -45,7 +45,7 @@ This repository publishes the shared agent workflow that its projects install at
 **Review.** The user chooses the main harness, and every formal review uses Codex ([D12](DESIGN.md#d12)).
 
 - Under Codex, the main agent starts the reviewer as a Codex subagent.
-- Under any other harness, `dispatch.py` runs the Codex CLI without its sandbox on the host. The user accepted this host access in this file.
+- Under any other harness, `dispatch.py` runs the Codex CLI without its sandbox, on the host or in the dev container that the agent runs in. The user accepted this access in this file.
 
 **Safety.**
 

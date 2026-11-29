@@ -10,7 +10,10 @@
 # .venv-newest for the newest. Below 3.11, mutate.py and check_coverage.py are left out of the
 # coverage measurement, because they need Python 3.11 and their tests skip below it.
 set -euo pipefail
+# An active venv or a dev container's UV_PROJECT_ENVIRONMENT would point uv at another project's
+# environment, which uv would then rebuild on Python 3.9. Each step names its own venv instead.
 unset VIRTUAL_ENV
+export UV_PROJECT_ENVIRONMENT=.venv
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
