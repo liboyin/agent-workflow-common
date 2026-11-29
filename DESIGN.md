@@ -17,7 +17,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 - The digest makes a version that was edited by hand, or a manifest that a merge mixed, fail the check.
 - A synced file is read from Git objects, so its bytes and its mode are exactly the release's.
 
-<a id="d3"></a>**D3: what a sync may change.** A sync writes only the paths that the release or the previous manifest names.
+<a id="d3"></a>**D3: what a sync may change.** A sync writes only the paths that the release or the previous manifest names. [D27](#d27) simplified the exotic-Git guards below under [D17](#d17).
 
 - It removes a file that the previous release synced and the new release dropped.
 - It refuses a project whose working tree has changes in those paths.
@@ -43,7 +43,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 
 ## 3. Configuration
 
-<a id="d7"></a>**D7: the package name comes from `agent-workflow.json`.** `mutate.py` reads its top-level `package` key. `check-coverage.sh` derives the package from the `pyproject.toml` project name, with dashes replaced by underscores, so that it stays byte-identical in every project, and refuses a `package` key that differs ([D13](#d13)).
+<a id="d7"></a>**D7: the package name comes from `agent-workflow.json`.** `mutate.py` reads its top-level `package` key. `check-coverage.sh` (replaced by `.agents/tools/check_coverage.py` in [D26](#d26)) derives the package from the `pyproject.toml` project name with dashes replaced by underscores and refuses a `package` key that differs ([D13](#d13)).
 
 <a id="d8"></a>**D8: the reviewer's model and effort come only from `agent-workflow.json`.** `dispatch.py` requires `dispatch.model` and `dispatch.effort`, and no skill names a model.
 
@@ -52,7 +52,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 <a id="d9"></a>**D9: each file states its minimum Python.**
 
 - The tools, `sync.py` and `worktree_gates.py` run on Python 3.9 and use only the standard library. Python 3.9 stays supported because macOS 27 Golden Gate provides it. A Swift project on macOS 27 has a Python testing framework that may require this repository ([D24](#d24)). Revisit the minimum after the next macOS release.
-- `check-coverage.sh` and `mutate.py` run on the project's Python. Their minimum is 3.11, because the script uses `python3 -P` and the projects range from 3.11 to 3.15.
+- `.agents/tools/check_coverage.py` (which replaced `check-coverage.sh` in [D26](#d26)) and `mutate.py` run on the project's Python. Their minimum is 3.11, because `check_coverage.py` uses `tomllib` and the projects range from 3.11 to 3.15.
 - CI runs the tests on every minor version from 3.9 to the newest stable release.
 
 ## 5. Decisions for v2.0.0
@@ -64,7 +64,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 - The script is local, and a sync never touches it, so each project chooses its own gates.
 - In a project that installs a release, the script MUST run `.agents/tools/sync.py --check`.
 - This repository's CI keeps its own jobs, because it also tests the Python versions between 3.9 and the newest. Its `run-gates.sh` runs the two ends locally.
-- For the original projects, the default runs `./check-coverage.sh`, `mypy <package>`, `ruff check .`, `.agents/tools/check_docs.py` ([D23](#d23)) and `sync.py --check`.
+- For the original projects, the default runs `.agents/tools/check_coverage.py` ([D26](#d26), replacing `./check-coverage.sh`), `mypy <package>`, `ruff check .`, `.agents/tools/check_docs.py` ([D23](#d23)) and `sync.py --check`.
 - This replaced the list of four gates that WORKFLOW.md, the tool reference and `worktree_gates.py` repeated. [T3](tasks/closed/T3.md) implemented it.
 
 <a id="d11"></a>**D11: the reviewer assesses committed candidates only.** The main agent commits the candidate on a work branch, and the review assesses the range from a base commit to a tip commit.
@@ -85,7 +85,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 <a id="d13"></a>**D13: the supported layout is one package at the repository root.** Its import name is the `pyproject.toml` project name with dashes replaced by underscores, and the `package` key of `agent-workflow.json` names the same package.
 
 - All four original projects use this layout. A `src/` layout and an import name that differs from the project name are not supported.
-- The installation guide states these prerequisites together, and `check-coverage.sh` refuses a `package` key that differs. [T5](tasks/closed/T5.md) implemented it.
+- The installation guide states these prerequisites together, and `.agents/tools/check_coverage.py` ([D26](#d26), replacing `check-coverage.sh`) refuses a `package` key that differs. [T5](tasks/closed/T5.md) implemented it.
 
 <a id="d14"></a>**D14: `update-dependencies.sh` inherits the project's uv index settings.** The script selects no index. uv's own configuration, such as `UV_DEFAULT_INDEX`, `uv.toml` and `[tool.uv]`, decides where the lock resolves.
 

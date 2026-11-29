@@ -29,7 +29,7 @@ Grouping does not expand authorization, and it does not settle an unresolved mat
 2. Compare the work with the plan from step 1, and record each deviation.
 3. Confirm the commit boundaries. [Review Scope](../adversarial-review/SKILL.md#review-scope) says when tasks may share one review.
 4. Verify the done criteria of each task, and close each one in the candidate under the [task rules](../../../tasks/README.md#close-a-task), with the verdict pending.
-5. Commit the candidate on a work branch, and prepare it for review, which runs the final gates. Isolated evidence work MAY run at the same time.
+5. Commit the candidate on a work branch, prepare it for review, and run hash-matched mutation evidence against the prepared reviewer worktree.
 
 These rules also apply:
 
