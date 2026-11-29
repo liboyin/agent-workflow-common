@@ -51,7 +51,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 
 <a id="d9"></a>**D9: each file states its minimum Python.**
 
-- The tools, `sync.py` and `worktree_gates.py` run on Python 3.9 and use only the standard library. Python 3.9 stays supported because macOS 27 Golden Gate provides it. A Swift project on macOS 27 has a Python testing framework that may require this repository ([D24](#d24)). Revisit the minimum after the next macOS release.
+- The tools, `sync.py` and `worktree_gates.py` run on Python 3.9 and use only the standard library. Python 3.9 stays supported because macOS 27 Golden Gate provides it. A Swift project on macOS 27 has a Python testing framework that may require this repository ([D24](#d24)).
 - `.agents/tools/check_coverage.py` (which replaced `check-coverage.sh` in [D26](#d26)) and `mutate.py` run on the project's Python. Their minimum is 3.11, because `check_coverage.py` uses `tomllib` and the projects range from 3.11 to 3.15.
 - CI runs the tests on every minor version from 3.9 to the newest stable release.
 
@@ -155,7 +155,8 @@ This file owns the release model of the shared workflow, the layout that a proje
 <a id="d24"></a>**D24: keep Python 3.9 for host tools and defer `check-coverage.sh` and `package` consolidation.** The user decided this on 28 November 2026.
 
 - Python 3.9 stays the host-tool minimum ([D9](#d9)), because a Swift project on macOS 27 still has a Python testing framework that may require this repository.
-- Replacing `check-coverage.sh` with a Python tool waited past `v2.0.0` and was implemented for `v3.0.0` ([D26](#d26), [T17](tasks/closed/T17.md)). Making `agent-workflow.json`'s `package` key optional still waits for Python 3.11 or later on host tools ([T23](tasks/open/T23.md)).
+- Replacing `check-coverage.sh` with a Python tool waited past `v2.0.0` and was implemented for `v3.0.0` ([D26](#d26), [T17](tasks/closed/T17.md)).
+- On 29 November 2026, the user kept host Python 3.9 and deferred reconsideration of D24 until deployment on the macOS project. Its actual environment will inform the package-setting decision in [T23](tasks/open/T23.md).
 
 ## 6. Decisions for v3.0.0
 

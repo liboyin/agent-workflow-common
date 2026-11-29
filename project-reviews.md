@@ -174,3 +174,58 @@ The main bottlenecks are serial execution, redundant work across rounds and unca
 ### Verification and limits (v2.0.0 review)
 
 The review inspected all governance files, `DESIGN.md`, `README.md`, `.agents/README.md`, skills, templates, `release.json`, `pyproject.toml`, CI, shell scripts, all six Python tools and recent completion records (`T1`, `T5`, `T10`, `T11`, `T12`). `.agents/tools/check_docs.py` passed across 28 files with 0 problems. `./run-gates.sh` exited 1 in the Python 3.9 pytest leg with 415 passed, 72 skipped and 3 failed in `tests/test_sync.py`. Those failures came from host `umask 0000` (100.00% coverage reached), so mypy, Python 3.15 pytest and ruff did not run. The review did not run the full Python 3.10 to 3.15 matrix, dispatch a live reviewer or access sibling project checkouts.
+
+---
+
+## Project review before v3.0.0
+
+Reviewed on 29 November 2026 at `06a3b7f` on `main`, thirteen commits after `v2.0.0`. The publisher passed its local gates. The user confirmed that deployment starts with v3. Existing installations and backward compatibility are outside the release scope. I recommend fixing the mutation timeout and correcting the installer’s safety contract before tagging.
+
+### Before tagging
+
+1. **A timed-out mutation can leave a test process running.** The runner applies the timeout to pytest. A temporary probe used a simulated pytest module that started a bounded child. The runner reported a timeout at 0.2 seconds, and the child wrote a marker at 0.5 seconds. The runner can meanwhile remove the scratch tree and proceed to other mutants.
+
+   Start pytest in an owned POSIX process group and stop the group on timeout before removing the tree. Exercise that path with a real bounded child. The existing timeout test mocks the exception. [Mutation runner](.agents/skills/adversarial-review/references/mutate.py) and [timeout tests](tests/test_mutate.py).
+2. **The installer promises safeguards that v3 deliberately removed.** D3 still says an edit hidden by `--assume-unchanged` stops an install. In a temporary repository, Git reported a clean managed path and the installer replaced its edited bytes. D27 permits that outcome.
+
+   Rewrite D3 in the present tense for ordinary checkouts and name the exclusions in the installed reference where an operator decides whether to sync. Also describe the offline check as comparing working files with the local manifest. It passed with a newly written, untracked manifest. [D3](DESIGN.md#d3), [D27](DESIGN.md#d27) and [installer reference](.agents/README.md#syncpy).
+
+### Other findings
+
+- **Committed prose can escape the configured style gate.** The adoption guide recommends `changed_lines_only` for legacy files. In a clean candidate containing a newly committed semicolon, the default command passed. Supplying the parent as `--base` detected the violation. Preparation already resolves the candidate base.
+
+  Pass it to the gate and use it in the default script, preserving the working-tree default for local edits. Explain how CI supplies the equivalent range. Link and task checks still run. [Template gate](templates/run-gates.sh), [preparation](.agents/skills/adversarial-review/references/worktree_gates.py) and [documentation checker](.agents/tools/check_docs.py).
+- **The mutation tool can dirty the reviewer's read-only tree before a scratch run starts.** Running the prepared tree's copy of `mutate.py --help` created ignored bytecode for `common.py`. The ignored-file check then prevents `land --remove` from moving the branch. Use `python -B` for reviewer-side tool invocations or direct the bytecode cache outside the worktree. Keep the ignored-file protection. [Mutation runner](.agents/skills/adversarial-review/references/mutate.py) and [landing checks](.agents/skills/adversarial-review/references/worktree_gates.py).
+- **The cosmetic-verdict shortcut has no landing path.** The reuse guide permits a cosmetic follow-up to reuse the verdict. Landing requires the evidence commit's sole parent to be the reviewed tip and permits only evidence appends. Remove the shortcut. A changed candidate gets a fresh assessment, or an exempt documentation edit can follow landing. Keep the separate provision for reusing mutation results with matching inputs. [Evidence reuse](.agents/skills/adversarial-review/references/evidence-reuse.md#cosmetic-follow-ups) and [D18](DESIGN.md#d18).
+- **The committed evidence is less detailed than the retention rule requires.** T19 records the candidate digest, seed, mutant IDs and kill count. T24 and T25 also report successful batches. The records lack exact replacements, test IDs and failure excerpts for the cited batches. A second machine therefore cannot inspect which assertion killed each mutant.
+
+  Preserve one compact evidence artifact per candidate and link it from each task. Identify any historical detail that cannot be recovered. [Closure rule](.agents/skills/adversarial-review/SKILL.md#evidence-retention), [T19](tasks/closed/T19.md#review-verdict), [T24](tasks/closed/T24.md#review-verdict) and [T25](tasks/closed/T25.md#review-verdict).
+- **The meaning of a mutation kill depends on which document is open.** The runner describes an assertion failure, but a test body raising an unexpected `TypeError` can produce `KILLED`. The scratch guide requires the reviewer to inspect the failure detail before accepting it. Distinguish the mechanical result from accepted evidence in the CLI description and report. [Mutation runner](.agents/skills/adversarial-review/references/mutate.py) and [scratch recipe](.agents/skills/adversarial-review/references/scratch-testing.md#choose-the-tests).
+
+### Simplifications and documentation ergonomics
+
+- **Defer the package-setting decision until macOS deployment.** Both readers of `package` already run on project Python 3.11 or newer. The user kept Python 3.9 for host tools and will consider D24 again after deployment on the macOS project. [D24](DESIGN.md#d24) and [T23](tasks/open/T23.md).
+- **Give the coverage arithmetic one owner.** The publisher and consumer separately parse the same four counters and apply the same per-file and total thresholds. Keep the publisher's Python matrix and the consumer's whole-package discovery. Extract the pure report evaluation into a Python 3.9-compatible helper, with one set of tests for statement-only and branch-only shortfalls. [Publisher gate](tests/check_repo_coverage.py) and [consumer gate](.agents/tools/check_coverage.py).
+- **Shorten the review instructions around the actual commands.** Keep the sequence and responsibility for each step in the procedure. Link to CLI help for argument details and keep rare cases in references. For example, preparation closes a recorded task, yet dispatch still offers its open-task path. Use the closed path present at the reviewed tip.
+
+  Link to the gate template from the publisher guide and describe only the required calls in the installed reference. The project currently tests a second, verbatim shell script embedded in prose. [Review procedure](.agents/skills/adversarial-review/SKILL.md#procedure), [gate reference](.agents/README.md#run-gatessh) and [template tests](tests/test_templates.py).
+- **Keep the larger trade-offs separate from the release fixes.** The separate gate and reviewer worktrees prevent ignored gate output from affecting the review. The exact-tip parent check prevents unreviewed content from landing. Both have concrete purposes. Revisit disposable-clone upgrades after real consumers have exercised the current installer, as T7 already requests. [D18](DESIGN.md#d18), [D19](DESIGN.md#d19) and [T7](tasks/open/T7.md).
+
+### Proposed work for the first deployment
+
+| When | Proposed task | Acceptance check |
+|---|---|---|
+| Before tagging | [T26: Stop timed-out mutation processes](tasks/open/T26.md) | A bounded child cannot write after the timeout returns. |
+| Before tagging | [T27: Correct the installer safety contract](tasks/open/T27.md) | The first-install guidance describes Git-visible changes and the working-tree manifest accurately. |
+| Next | [T28: Check committed prose against the candidate base](tasks/open/T28.md) | The prepared gate catches a newly committed violation in a legacy document. |
+| Next | [T29: Keep reviewer tools from writing bytecode](tasks/open/T29.md) | The normal scratch command leaves the reviewer tree eligible for cleanup. |
+| Next | [T30: Align review instructions and mutation evidence](tasks/open/T30.md) | A reader can follow the landing procedure and trace a reported kill to its failing test. |
+| Optional | [T31: Share the coverage calculation](tasks/open/T31.md) | Both gates enforce the same file and total thresholds on Python versions they support. |
+
+The shared tool guide now explains how to inspect existing GitHub CI with `gh` before repeating checks. The required gate in a prepared worktree still runs. [Checking GitHub CI](.agents/README.md#check-github-ci).
+
+### Verification and limits for v3.0.0
+
+The assessment covered the release manifest, changes since v2, governance, decision and completion records, tools, templates, tests, dependency update script and CI configuration. Independent readers inspected committed snapshots. The publisher's full Linux gate passed on Python 3.9 and 3.15, including the per-file coverage gate, mypy, ruff and the documentation check. Python 3.15 passed 568 tests with 99.4% statement coverage and 98.5% branch coverage.
+
+The probes used temporary repositories or directories. The assessment did not run on macOS, run the intermediate Python CI jobs, dispatch a live reviewer or exercise a real consumer checkout. The findings are release recommendations awaiting disposition.

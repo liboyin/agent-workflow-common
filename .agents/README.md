@@ -24,7 +24,7 @@ All tools and scripts target POSIX platforms (Linux and macOS). Windows is not s
 | `.agents/tools/check_coverage.py` | 3.11, with pytest and pytest-cov | The project's Python |
 | `mutate.py` | 3.11, with pytest, pytest-cov and pytest-randomly | The project's Python |
 
-Python 3.9 stays supported for host tools because macOS 27 Golden Gate provides it. Revisit the minimum after the next macOS release.
+Python 3.9 stays supported for host tools because macOS 27 Golden Gate provides it.
 
 ## Configuration
 
@@ -169,6 +169,17 @@ ruff check .
 
 - Replace `<package>` with the `package` key of `agent-workflow.json`.
 - A project MAY add gates. It MUST keep `sync.py --check`, and AGENTS.md says what the script runs.
+
+### Check GitHub CI
+
+On projects using GitHub Actions, agents can use `gh pr checks <PR>` to see the latest checks for a pull request. To find the latest run of a workflow for a specific pushed commit, use its full SHA and workflow filename:
+
+```sh
+gh run list --workflow <workflow-file> --commit <sha> --limit 1 --json databaseId,headSha,status,conclusion,url
+gh run view <run-id> --json jobs,url
+```
+
+If the run succeeded for the revision and jobs you need, cite its URL instead of repeating those checks just to learn their status. A pending run can be checked again. A missing run gives no evidence for that commit.
 
 ## check_coverage.py
 
