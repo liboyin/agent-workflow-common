@@ -13,7 +13,9 @@ pytest arguments are the narrowest tests that observe its invariant, run in a fr
 every path, the home directory and the temporary directory inside the copy. The copy holds the
 tracked files. The baseline and each mutant
 run in their own new copy of the candidate, with new home and temporary directories, so nothing that
-one run leaves behind reaches another. A plugin outside the copy
+one run leaves behind reaches another. Each pytest process leads a process group of its own, which is
+killed when the run ends or times out, before its copy is removed. A process that starts a session or
+group of its own escapes this. A plugin outside the copy
 checks that application modules came from the copy and none from the original repository, records
 why each test failed and lists live threads.
 
@@ -38,6 +40,7 @@ import importlib.util
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -363,7 +366,11 @@ def load_mutants(path: Path) -> list[Mutant]:
 def run_tests(
     scratch: Scratch, tree: Path, owned: Path, tests: list[str], timeout: float, *, exitfirst: bool = False,
 ) -> Run:
-    """Run pytest in a fresh process whose environment is built from scratch rather than inherited."""
+    """Run pytest in a fresh process whose environment is built from scratch rather than inherited.
+
+    The process leads a process group of its own, which is killed before this returns, after a timeout
+    as after an exit, so that no process of the run outlives it.
+    """
     report = owned / 'report.txt'
     report.unlink(missing_ok=True)
     env = {
@@ -378,22 +385,38 @@ def run_tests(
         '-p', 'no:cacheprovider', '-p', _PLUGIN_NAME, f'--randomly-seed={_RANDOM_SEED}',
         f'--basetemp={owned / "pytest"}',
     ]
-    try:
-        done = subprocess.run(
-            command, cwd=tree, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return Run(None, f'timed out after {timeout:g} s', None, ())
-    lines = (done.stdout + done.stderr).splitlines()
+    with subprocess.Popen(
+        command, cwd=tree, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, start_new_session=True,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            # The finally stops the group before leaving the block reaps the leader. Leaving it closes the
+            # pipes unread, so a process that escaped the group and holds a pipe cannot hang the runner.
+            return Run(None, f'timed out after {timeout:g} s', None, ())
+        finally:
+            _stop_group(process.pid)
+    lines = (stdout + stderr).splitlines()
     outcomes = [line for line in lines if re.search(r'\d+ (passed|failed|errors?)\b', line)]
     evidence = report.read_text(encoding='utf-8').splitlines() if report.exists() else []
     marks = [line for line in evidence if line.startswith(_PROVENANCE_MARK)]
     return Run(
-        done.returncode, outcomes[-1] if outcomes else '\n'.join(lines[-3:]), marks[-1] if marks else None,
+        process.returncode, outcomes[-1] if outcomes else '\n'.join(lines[-3:]), marks[-1] if marks else None,
         tuple(line[len(_RESULT_MARK):] for line in evidence if line.startswith(_RESULT_MARK)),
         tuple(line[len(_DETAIL_MARK):] for line in evidence if line.startswith(_DETAIL_MARK)),
     )
+
+
+def _stop_group(group: int) -> None:
+    """Kill every process left in the process group ``group``, which a pytest run led.
+
+    A test's child joins its parent's group unless it starts a session or group of its own, so this
+    stops what the test left behind. POSIX gives no new process the ID of a live group, so the signal
+    reaches only this run's processes while any is left. ProcessLookupError means none is left.
+    """
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(group, signal.SIGKILL)
 
 
 def verdict(run: Run) -> str:

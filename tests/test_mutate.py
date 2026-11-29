@@ -1,10 +1,10 @@
 """Exercise mutate.py with owned Git repositories and nested pytest runs."""
 
 import runpy
-import subprocess
 import sys
 import tempfile
 import threading
+import time
 from unittest.mock import patch
 
 import pytest
@@ -366,18 +366,67 @@ def test_uses_repo_helper():
     assert not evidence.exists()
 
 
+def stand_in_run(tmp_path, pytest_source, timeout):
+    """Run ``run_tests`` with a stand-in ``pytest`` module in the run's tree; return the run.
+
+    The tree comes first on the run's ``PYTHONPATH``, so ``python -m pytest`` runs the stand-in.
+    """
+    tree, owned = tmp_path / 'tree', tmp_path / 'owned'
+    tree.mkdir()
+    owned.mkdir(exist_ok=True)
+    (tree / 'pytest.py').write_text(pytest_source, encoding='utf-8')
+    scratch = mutate.Scratch(tmp_path, tree, tmp_path, tmp_path, 'sample_app', '', ())
+    return mutate.run_tests(scratch, tree, owned, ['t'], timeout)
+
+
 def test_run_tests_ignores_a_report_left_by_an_earlier_run(tmp_path):
     """Evidence is only ever this process's own: a run that writes none has no provenance."""
-    owned = tmp_path / 'owned'
-    owned.mkdir()
+    (tmp_path / 'owned').mkdir()
     stale = 'ACTUAL_IMPORT_PROVENANCE stale\nFAILURE_DETAIL BEHAVIORAL t: x\n'
-    (owned / 'report.txt').write_text(stale, encoding='utf-8')
-    done = subprocess.CompletedProcess([], 1, 'FAILED t\n1 failed\n', '')
-    with patch.object(mutate.subprocess, 'run', return_value=done):
-        scratch = mutate.Scratch(tmp_path, tmp_path, tmp_path, tmp_path, 'sample_app', '', ())
-        run = mutate.run_tests(scratch, tmp_path, owned, ['t'], 5.0)
+    (tmp_path / 'owned/report.txt').write_text(stale, encoding='utf-8')
+    run = stand_in_run(tmp_path, 'import sys\nprint("FAILED t\\n1 failed")\nsys.exit(1)\n', 30.0)
+    assert (run.exit_code, run.summary) == (1, '1 failed')
     assert (run.provenance, run.details) == (None, ())
     assert mutate.verdict(run) == 'INVALID'
+
+
+# The child records its ID, then waits for the test's signal, so it ends even if the runner leaks it.
+_CHILD = """import os, pathlib, sys, time
+marks = pathlib.Path(sys.argv[1])
+(marks / 'started').write_text(str(os.getpid()))
+while not (marks / 'go').exists():
+    time.sleep(0.01)
+(marks / 'late').write_text('the child ran after the runner returned')
+"""
+# The stand-in starts the child, waits until it has started, then hangs or exits. A hanging stand-in
+# shares its pipes with the child, as a test's own subprocess would.
+_STAND_IN = """import pathlib, subprocess, sys, time
+marks = pathlib.Path({marks!r})
+quiet = {{}} if {hang!r} else {{'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL}}
+subprocess.Popen([sys.executable, '-c', {child!r}, str(marks)], **quiet)
+while not (marks / 'started').exists():
+    time.sleep(0.01)
+print('1 passed', flush=True)
+if {hang!r}:
+    time.sleep(60)
+"""
+
+
+@pytest.mark.parametrize('hang', [True, False])
+def test_run_tests_stops_every_process_of_the_run_before_it_returns(tmp_path, hang):
+    """A child that a test left running, after a timeout or a passing exit, cannot act once the run returns."""
+    marks = tmp_path / 'marks'
+    marks.mkdir()
+    source = _STAND_IN.format(marks=str(marks), hang=hang, child=_CHILD)
+    try:
+        run = stand_in_run(tmp_path, source, 2.0 if hang else 30.0)
+        assert (marks / 'started').exists(), 'the child never started, so the test proves nothing'
+    finally:
+        (marks / 'go').touch()
+    # A live child sees the signal within 10 ms; only time can show that it never acts.
+    time.sleep(0.5)
+    assert not (marks / 'late').exists()
+    assert (run.exit_code, run.summary) == ((None, 'timed out after 2 s') if hang else (0, '1 passed'))
 
 
 def test_mutate_counts_broken_code_in_a_test_body_as_invalid(tmp_path, repo):
@@ -477,17 +526,16 @@ def test_with_the_fixture(mandatory):
 
 def test_mutate_counts_a_timeout_as_invalid(tmp_path, repo):
     """A mutant that hangs is reported rather than waited on; the batch carries on."""
-    real = subprocess.run
+    real = mutate.run_tests
     calls = []
 
-    def run(command, **keywords):
-        if keywords.get('timeout') is not None:
-            calls.append(command)
-            if len(calls) == 2:  # the baseline is the first
-                raise subprocess.TimeoutExpired(command, keywords['timeout'])
-        return real(command, **keywords)
+    def run(*arguments, **keywords):
+        calls.append(arguments)
+        if len(calls) == 2:  # the baseline is the first
+            return mutate.Run(None, 'timed out after 1 s', None, ())
+        return real(*arguments, **keywords)
 
-    with patch.object(mutate.subprocess, 'run', run):
+    with patch.object(mutate, 'run_tests', run):
         status, evidence = run_batch(tmp_path, repo, ('M1', 'adds', CALC, 'a + b', 'a - b', TESTS))
     text = evidence.read_text(encoding='utf-8')
     assert status == 1
