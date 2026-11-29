@@ -113,7 +113,7 @@ def run_gate(
 
 
 PASSING_REPORT = report({'pkg/a.py': summary(100, 90, 20, 18), 'pkg/b.py': summary(50, 45, 10, 9)})
-DEFAULT_THRESHOLDS = pytest.mark.parametrize('threshold', [None, '', '80'], ids=['unset', 'empty', 'explicit'])
+DEFAULT_THRESHOLDS = pytest.mark.parametrize('threshold', [None, '', '90'], ids=['unset', 'empty', 'explicit'])
 
 
 @pytest.mark.parametrize(
@@ -403,32 +403,32 @@ def test_missing_report_fails_with_pytest_status(tmp_path, monkeypatch, capsys):
 
 @DEFAULT_THRESHOLDS
 def test_reports_at_or_above_default_threshold_pass(tmp_path, monkeypatch, capsys, threshold):
-    """With the default 80, files above it and a file exactly at it pass the gate."""
-    at_threshold = report({'pkg/a.py': summary(100, 90, 20, 18), 'pkg/b.py': summary(100, 80, 50, 40)})
+    """With the default 90, files above it and a file exactly at it pass the gate."""
+    at_threshold = report({'pkg/a.py': summary(100, 90, 20, 18), 'pkg/b.py': summary(100, 90, 50, 45)})
 
     result, _ = run_gate(tmp_path, monkeypatch, capsys, coverage_report=at_threshold, threshold=threshold)
 
     assert result.returncode == 0, result.stderr
-    assert 'Coverage gate passed: every file and the total reach 80%' in result.stdout
+    assert 'Coverage gate passed: every file and the total reach 90%' in result.stdout
     assert result.stderr == ''
 
 
 @DEFAULT_THRESHOLDS
 @pytest.mark.parametrize(
     ('low', 'expected'),
-    [(summary(100, 79, 10, 10), 'pkg/b.py: 79.0% / 100.0%'), (summary(100, 100, 10, 7), 'pkg/b.py: 100.0% / 70.0%')],
+    [(summary(100, 89, 10, 10), 'pkg/b.py: 89.0% / 100.0%'), (summary(100, 100, 100, 89), 'pkg/b.py: 100.0% / 89.0%')],
     ids=['statements', 'branches'],
 )
 def test_single_file_below_default_threshold_fails_despite_passing_total(
     tmp_path, monkeypatch, capsys, threshold, low, expected,
 ):
-    """A file below 80% statement or branch coverage fails the gate and is named while the total passes."""
+    """A file below 90% statement or branch coverage fails the gate and is named while the total passes."""
     coverage_report = report({'pkg/a.py': summary(400, 400, 100, 100), 'pkg/b.py': low})
 
     result, _ = run_gate(tmp_path, monkeypatch, capsys, coverage_report=coverage_report, threshold=threshold)
 
     assert result.returncode == 1
-    assert 'Coverage below 80% (statement/branch):' in result.stderr
+    assert 'Coverage below 90% (statement/branch):' in result.stderr
     assert expected in result.stderr
     assert 'pkg/a.py' not in result.stderr
     assert 'TOTAL' not in result.stderr

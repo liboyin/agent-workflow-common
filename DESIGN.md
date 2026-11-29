@@ -190,3 +190,12 @@ The user accepted D25 to D28 on 29 November 2026 after tagging `v2.0.0`.
 - `SKILL.md` and `tasks/README.md` move hash-matched `mutate.py --repo <reviewer-worktree>` runs after `prepare` so the digest matches the committed tip and reviewers reuse evidence without rerunning.
 - `WORKFLOW.md` exempts mechanical path updates implied by user-approved changes from separate governance pauses. `AGENTS.md` and its template record one-time `dispatch.py` host-access approval instead of re-asking per change, and `tasks/README.md` lets cohesive ad-hoc batches share one completion record.
 - `STYLE.md` and `check_docs.py` unify the sentence limit to 35 words for both prose and list items and fix the slash pattern so hyphenated file paths such as `templates/run-gates.sh` are not flagged as prose alternatives ([T25](tasks/closed/T25.md)).
+
+## 7. Decisions after v3.0.1
+
+<a id="d31"></a>**D31: a default coverage threshold of 90% for projects.** The user decided on 29 November 2026 to raise the default of `check_coverage.py` from 80% to 90%, the threshold of this repository ([D28](#d28)) ([T34](tasks/closed/T34.md)).
+
+- A project gates at 90% statement and branch coverage, for each file and in total, unless it sets `COVERAGE_THRESHOLD`.
+- `COVERAGE_THRESHOLD` stays for older projects whose existing coverage is lower. The user considered removing it, and kept it for them the same day.
+- A project's own `--cov-fail-under` still floors the total, as youtube-collector's T14 found. A project that lowers the threshold lowers that setting too. `.agents/README.md` says so.
+- This repository's own gate stays separate: `tests/check_repo_coverage.py` reads its threshold from `pyproject.toml`.

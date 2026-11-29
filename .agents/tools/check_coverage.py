@@ -2,7 +2,8 @@
 """Run the test suite and enforce the per-file and project-total coverage policy.
 
 Statement and branch coverage must each reach the threshold for every measured file and for the
-project as a whole. ``COVERAGE_THRESHOLD`` sets the minimum percentage (0 to 100, default 80).
+project as a whole. ``COVERAGE_THRESHOLD`` sets the minimum percentage (0 to 100, default 90). A project with lower
+existing coverage sets it lower, together with any ``--cov-fail-under`` of its own, which floors the total.
 
 The gate runs ``sys.executable -m pytest`` with ``--cov=<package>`` and requires every module of
 ``<package>`` in the coverage report, plus branch measurement (``branch = true`` under
@@ -49,8 +50,8 @@ class GateFailure(Exception):
 
 
 def parse_threshold(raw: str | None) -> float:
-    """Return ``raw`` as a finite float in ``[0, 100]``, defaulting to ``80.0`` when unset or empty."""
-    text = '80' if not raw else raw
+    """Return ``raw`` as a finite float in ``[0, 100]``, defaulting to ``90.0`` when unset or empty."""
+    text = '90' if not raw else raw
     try:
         threshold = float(text)
     except ValueError:
