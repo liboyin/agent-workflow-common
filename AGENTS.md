@@ -45,7 +45,7 @@ This repository publishes the shared agent workflow that its projects install at
 **Review.** The user chooses the main harness, and every formal review uses Codex ([D12](DESIGN.md#d12)).
 
 - Under Codex, the main agent starts the reviewer as a Codex subagent.
-- Under any other harness, `dispatch.py` runs the Codex CLI without its sandbox on the host. Ask the user before the first dispatch of each change.
+- Under any other harness, `dispatch.py` runs the Codex CLI without its sandbox on the host. The user accepted this host access in this file.
 
 **Safety.**
 

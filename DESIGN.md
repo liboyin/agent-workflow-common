@@ -183,3 +183,9 @@ The user accepted D25 to D28 on 29 November 2026 after tagging `v2.0.0`.
 
 - `dispatch.py` explicitly instructs the reviewer in both first-assessment and follow-up prompts not to rerun passing gates or hash-matched mutation evidence without a specific failure hypothesis ([T24](tasks/closed/T24.md)).
 - `worktree_gates.py land --remove` checks the reviewer worktree for ignored files before moving the branch and removes the worktree once landing succeeds ([T24](tasks/closed/T24.md)).
+
+<a id="d30"></a>**D30: governance anti-overengineering and workflow friction reductions.**
+
+- `WORKFLOW.md` adds explicit guidance against guarding exotic environments outside documented assumptions, retryable visible failures and speculative layers, and `.agents/review-profile.md` drops the stale `filter` attribute note.
+- `SKILL.md` and `tasks/README.md` move hash-matched `mutate.py --repo <reviewer-worktree>` runs after `prepare` so the digest matches the committed tip and reviewers reuse evidence without rerunning.
+- `WORKFLOW.md` exempts mechanical path updates implied by user-approved changes from separate governance pauses. `AGENTS.md` and its template record one-time `dispatch.py` host-access approval instead of re-asking per change, and `tasks/README.md` lets cohesive ad-hoc batches share one completion record.

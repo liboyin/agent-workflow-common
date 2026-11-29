@@ -78,6 +78,8 @@ These rules settle conflicts between documents:
 - Prefer the simplest cohesive implementation within the assigned scope.
 - Give each function, class and module one clear responsibility.
 - Prefer pure logic, isolated side effects and minimal mocking over unnecessary abstractions.
+- Guard against realistic failures that corrupt data, break contracts, weaken security or certify wrong work. Do not guard against exotic environments outside documented assumptions or retryable visible failures.
+- Add no extra layers, flags or fallback paths without a concrete current caller or requirement.
 - Respect the lint limits, but do not split cohesive code only for length.
 - A lint exception must be narrow, and it must explain the responsibility or invariant that it preserves. Avoid blanket disables, `Any` and `type: ignore`.
 - Before you remove a layer, identify all unique behavior that it carries. This includes copy, errors, ordering, timing, diagnostics and API-visible behavior.
@@ -101,8 +103,8 @@ These rules settle conflicts between documents:
 
 The governance files are AGENTS.md, this file, [STYLE.md](STYLE.md), [tasks/README.md](tasks/README.md), [tests/README.md](tests/README.md), the [review profile](.agents/review-profile.md) and the Markdown files under `.agents/skills/`.
 
-- The user MUST review the diff of every governance edit before an agent commits it.
-- Propose a governance change in the handoff. Edit a governance file only after the user agrees to the proposal.
+- The user MUST review the diff of every rule-changing governance edit before an agent commits it. Draft the edit in the working tree so checks run, then show the diff.
+- Purely mechanical updates to tool paths, commands or flags implied by a user-approved change need no separate governance pause.
 - A synced file changes only through a release of `agent-workflow-common`. Propose a change to one as a change there, and keep a project's own rule in a local file.
 - If friction teaches a lesson, put the lesson in the first of these homes that works:
   1. A tool or a test that makes the mistake impossible.

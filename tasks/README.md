@@ -14,7 +14,7 @@ This directory owns the state of tasks. This file owns how a task is recorded, b
 These rules apply to an ad-hoc change:
 
 1. State its boundary to the user before implementation, as [WORKFLOW.md](../WORKFLOW.md#scope-and-decisions) requires for every change.
-2. If the change is non-trivial, its commit adds a completion record at `closed/<ID>.md` with the next ID. The record uses the same skeleton and the same closing rules as a recorded task.
+2. If the change is non-trivial, its commit adds a completion record at `closed/<ID>.md` with the next ID. A cohesive ad-hoc batch sharing one review and landing MAY share one completion record. Keep separate records for tasks already opened in `open/`.
 3. If the change is trivial or documentation-only, a descriptive commit message is enough.
 4. If the change grows beyond one cohesive change, or will not finish in the session, record it as a task.
 
@@ -75,7 +75,7 @@ Close a task in the candidate, before its review. Do these steps in the closing 
 
 These rules apply to the record:
 
-- The record's Review section states that the verdict is pending. After the review passes, append the verdict and its evidence, as the [review procedure](../.agents/skills/adversarial-review/SKILL.md#5-land-main-agent) describes. Change nothing else in the record.
+- Before the review, the record names which invariants need mutation evidence and leaves the final mutation summary and verdict pending. Run `mutate.py --repo <reviewer-worktree>` after `prepare` so the digest matches the committed tip, and put the results in the working record. After the review passes, append the verdict and mutation summary to the record and change nothing else.
 - Before the review, the record cites no commit of the candidate, because a squash before the review can rewrite them.
 - The appended evidence MAY cite the reviewed tip and the candidate's commits, because the landing keeps them.
 - If a check or the review was not performed, state that and the reason. A review waiver is not a passed review.

@@ -24,7 +24,7 @@ Replace each placeholder in angle brackets. The sections below add what is speci
 **Review.** The user chose <the main harness> as the main harness. Every formal review uses Codex.
 
 - <Under Codex:> the main agent starts the reviewer as a Codex subagent.
-- <Under any other harness:> `dispatch.py` runs the Codex CLI without its sandbox, on the host. The user accepted that on <the date>. Ask the user before the first dispatch of each change.
+- <Under any other harness:> `dispatch.py` runs the Codex CLI without its sandbox, on the host. The user accepted that on <the date>.
 
 **Safety.**
 

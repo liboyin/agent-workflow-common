@@ -42,11 +42,11 @@ Wait for the reviewer's exit status and report before you decide on any finding.
 
 ### 1. Commit and prepare (main agent)
 
-1. Commit the candidate on a work branch. Close each task in it under the [task rules](../../../tasks/README.md#close-a-task), with the verdict pending. You MAY squash its commits now, before the first preparation.
+1. Commit the candidate on a work branch. Close each task in it under the [task rules](../../../tasks/README.md#close-a-task), naming the invariants that need mutation evidence, with final mutation results and verdict pending. You MAY squash its commits now, before the first preparation.
 2. Run `worktree_gates.py prepare <path>` from the source checkout, with a new path outside the repository. [worktree_gates.py](references/worktree_gates.py) refuses uncommitted work, runs `./run-gates.sh` on the tip in a worktree of its own, and creates the reviewer worktree at `<path>`. It prints the root, the base and the tip. Its `--help` text describes each check.
 3. Resolve each failure with a new commit, and prepare again.
-4. Note the processes that you own, if any are relevant.
-5. Update the [working record](#evidence-retention).
+4. Run required mutation evidence with `mutate.py --repo <path>` against the prepared reviewer worktree so its candidate digest matches the exact tip.
+5. Note the processes that you own, if any are relevant, and record the gate and hash-matched mutation results in the [working record](#evidence-retention).
 
 For a follow-up, add `--previous <earlier path>`, the reviewer worktree of the previous assessment. The preparation refuses a worktree that no review finished, a tip that is not a strict ancestor of the new tip, and a base that differs from the previous base. The new worktree's record holds the previous tip.
 
@@ -163,7 +163,7 @@ These rules apply to every disposition:
 
 Land the change once no Blocking finding remains and every finding has a disposition.
 
-1. Append the verdict and its evidence to each completion record. Commit only the append, as one commit on the reviewed tip. The evidence MAY cite the reviewed tip and the candidate's commits, because the landing keeps them.
+1. Append the verdict, hash-matched mutation summary and evidence to each completion record. Commit only the append, as one commit on the reviewed tip. The evidence MAY cite the reviewed tip and the candidate's commits, because the landing keeps them.
 2. Run `worktree_gates.py land <path> <commit> --record <record> [--remove]`, with the reviewer worktree of the final review and `--record` once for each record. It takes the base and the tip from that worktree, and `--remove` removes that worktree once it lands.
 3. `land` checks that the commit's sole parent is the reviewed tip, that it only appends the evidence, and that `main` is at the reviewed base. It then fast-forwards `main` to the commit. It moves only the branch, so first switch any worktree that uses `main` to another branch, and finish any rebase of `main`.
 4. If `main` lacks the base, land the change below it first. If the base changes, integrate the destination, prepare without `--previous` and obtain a full assessment against the new base.
