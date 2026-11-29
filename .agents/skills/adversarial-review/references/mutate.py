@@ -13,9 +13,10 @@ pytest arguments are the narrowest tests that observe its invariant, run in a fr
 every path, the home directory and the temporary directory inside the copy. The copy holds the
 tracked files. The baseline and each mutant
 run in their own new copy of the candidate, with new home and temporary directories, so nothing that
-one run leaves behind reaches another. Each pytest process leads a process group of its own, which is
-killed when the run ends or times out, before its copy is removed, or as soon as the tool itself is
-killed. A process that starts a session or group of its own escapes this. A plugin outside the copy
+one run leaves behind reaches another. Each pytest process runs in a process group of its own, which
+is killed when the run ends or times out, before its copy is removed. A watcher process in the group
+kills it as soon as the tool itself dies. A process that starts a session or group of its own escapes
+this. A plugin outside the copy
 checks that application modules came from the copy and none from the original repository, records
 why each test failed and lists live threads.
 
@@ -66,37 +67,19 @@ _DETAIL_MARK = 'FAILURE_DETAIL '
 _RESULT_MARK = 'TEST_RESULT '
 # Fixed so that a run can be reproduced from its evidence.
 _RANDOM_SEED = 20261108
+# Leads a run's process group and kills it when the read reaches the end of the pipe, which happens only
+# once the runner, the sole holder of its write end, closes it or dies.
+_WATCHER = 'import os, signal, sys\nos.read(int(sys.argv[1]), 1)\nos.killpg(os.getpgrp(), signal.SIGKILL)\n'
 _PLUGIN = '''"""Verify that no module came from the original repository, and record why each test failed."""
 import os
-import signal
 import sys
 import threading
-import time
 from pathlib import Path
 
 import pytest
 
 _DETAILS = []
 _RESULTS = []
-_WATCH = 'mutate-runner-watch'
-
-
-def pytest_configure(config):
-    """Kill this run's process group once the runner that started it is gone.
-
-    The run leads a group of its own, so a signal that stops the runner's group, such as a harness's
-    kill, does not reach it. An xdist worker's parent is pytest, so only the main process watches.
-    """
-    if hasattr(config, 'workerinput'):
-        return
-    runner = int(os.environ['MUTATE_RUNNER'])
-
-    def watch():
-        while os.getppid() == runner:
-            time.sleep(0.1)
-        os.killpg(os.getpgrp(), signal.SIGKILL)
-
-    threading.Thread(target=watch, name=_WATCH, daemon=True).start()
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -145,10 +128,7 @@ def pytest_sessionfinish(session, exitstatus):
     escaped += [str(file) for file in application.values() if not file.is_relative_to(root)]
     if escaped:
         raise pytest.UsageError(f'Import escaped scratch: {escaped}')
-    alive = [
-        thread.name for thread in threading.enumerate()
-        if thread is not threading.main_thread() and thread.name != _WATCH
-    ]
+    alive = [thread.name for thread in threading.enumerate() if thread is not threading.main_thread()]
     copied = sum(file.is_relative_to(root) for file in files.values())
     lines = [*(f'TEST_RESULT {result}' for result in _RESULTS), *(f'FAILURE_DETAIL {detail}' for detail in _DETAILS)]
     lines.append(f'ACTUAL_IMPORT_PROVENANCE scratch={root} modules={copied} threads={alive}')
@@ -392,9 +372,10 @@ def run_tests(
 ) -> Run:
     """Run pytest in a fresh process whose environment is built from scratch rather than inherited.
 
-    The process leads a process group of its own, which is killed before this returns, after a timeout
-    as after an exit, so that no process of the run outlives it. The plugin kills the group itself if
-    this process dies first, because a signal to this process's group no longer reaches the run.
+    The process joins a process group that a watcher process leads, and the group is killed before this
+    returns, after a timeout as after an exit, so that no process of the run outlives it. The watcher
+    kills the group itself if this process dies first, because a signal to this process's group no
+    longer reaches the run. The test process holds no thread or file of the watch.
     """
     report = owned / 'report.txt'
     report.unlink(missing_ok=True)
@@ -402,7 +383,7 @@ def run_tests(
         'PATH': os.environ['PATH'], 'HOME': str(owned), 'TMPDIR': str(owned), 'LC_ALL': 'C.UTF-8',
         'PYTHONPATH': os.pathsep.join((str(tree), str(scratch.plugin))), 'PYTHONDONTWRITEBYTECODE': '1',
         'MUTATE_SCRATCH': str(tree), 'MUTATE_REPO': str(scratch.repo), 'MUTATE_REPORT': str(report),
-        'MUTATE_PACKAGE': scratch.package, 'MUTATE_RUNNER': str(os.getpid()),
+        'MUTATE_PACKAGE': scratch.package,
     }
     # --no-cov: the repository's coverage threshold applies to the whole suite, not to a selection.
     command = [
@@ -410,18 +391,25 @@ def run_tests(
         '-p', 'no:cacheprovider', '-p', _PLUGIN_NAME, f'--randomly-seed={_RANDOM_SEED}',
         f'--basetemp={owned / "pytest"}',
     ]
-    with subprocess.Popen(
-        command, cwd=tree, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, start_new_session=True,
-    ) as process:
-        try:
-            stdout, stderr = process.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            # The finally stops the group before leaving the block reaps the leader. Leaving it closes the
-            # pipes unread, so a process that escaped the group and holds a pipe cannot hang the runner.
-            return Run(None, f'timed out after {timeout:g} s', None, ())
-        finally:
-            _stop_group(process.pid)
+    watcher, wake = _start_watcher()
+    try:
+        with subprocess.Popen(
+            command, cwd=tree, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, process_group=watcher.pid,
+        ) as process:
+            try:
+                stdout, stderr = process.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                # The finally stops the group before leaving the block waits for pytest. Leaving it closes
+                # the pipes unread, so a process that escaped the group and holds a pipe cannot hang the runner.
+                return Run(None, f'timed out after {timeout:g} s', None, ())
+            finally:
+                _stop_group(watcher.pid)
+    finally:
+        # Only the watcher can be left if pytest never started; this reaps it either way.
+        watcher.kill()
+        watcher.wait()
+        os.close(wake)
     lines = (stdout + stderr).splitlines()
     outcomes = [line for line in lines if re.search(r'\d+ (passed|failed|errors?)\b', line)]
     evidence = report.read_text(encoding='utf-8').splitlines() if report.exists() else []
@@ -433,12 +421,32 @@ def run_tests(
     )
 
 
+def _start_watcher() -> tuple[subprocess.Popen[bytes], int]:
+    """Start the watcher that leads a new process group for one run; return it and the pipe's write end.
+
+    The write end is not inheritable, so no other child holds it, and the watcher's read reaches the end
+    only when this process closes it or dies.
+    """
+    read, wake = os.pipe()
+    try:
+        watcher = subprocess.Popen(
+            [sys.executable, '-I', '-c', _WATCHER, str(read)], pass_fds=(read,), process_group=0,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except BaseException:
+        os.close(wake)
+        raise
+    finally:
+        os.close(read)
+    return watcher, wake
+
+
 def _stop_group(group: int) -> None:
-    """Kill every process left in the process group ``group``, which a pytest run led.
+    """Kill every process left in the process group ``group``, which a run's watcher leads.
 
     A test's child joins its parent's group unless it starts a session or group of its own, so this
-    stops what the test left behind. POSIX gives no new process the ID of a live group, so the signal
-    reaches only this run's processes while any is left. ProcessLookupError means none is left.
+    stops what the test left behind. The watcher is not yet reaped, so the ID still names this group.
+    ProcessLookupError means that none of its processes is left.
     """
     with contextlib.suppress(ProcessLookupError):
         os.killpg(group, signal.SIGKILL)

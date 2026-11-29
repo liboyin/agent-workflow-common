@@ -528,9 +528,9 @@ def test_with_the_fixture(mandatory):
     assert status == 1
 
 
-# A test that hangs after it starts a child. The child records its group, then waits for the outer
-# test's signal, so it ends even if the run leaks it.
-_HANGING_TEST = '''import subprocess, sys, time
+# Hangs after it starts a child. The child records its group, then waits for the outer test's signal,
+# so it ends even if the run leaks it.
+_HANG = '''import subprocess, sys, time
 
 CHILD = """import os, pathlib, sys, time
 marks = pathlib.Path(sys.argv[1])
@@ -541,19 +541,28 @@ while not (marks / 'go').exists():
 """
 
 
-def test_hang():
+def hang():
     subprocess.Popen([sys.executable, '-c', CHILD, {marks!r}])
     time.sleep(60)
 '''
 
 
-def test_mutate_run_stops_when_the_tool_is_killed_with_its_group(tmp_path, repo):
-    """A kill of the tool's process group, as a harness stops a command, also stops the scratch run."""
+@pytest.mark.parametrize('place', ['test', 'conftest'])
+def test_mutate_run_stops_when_the_tool_is_killed_with_its_group(tmp_path, repo, place):
+    """A kill of the tool's process group, as a harness stops a command, also stops the scratch run.
+
+    A hang in ``conftest.py`` happens before pytest configures any plugin, so the stop cannot rely on one.
+    """
     marks, temporary = tmp_path / 'marks', tmp_path / 'tmp'
     marks.mkdir()
     temporary.mkdir()
-    (repo / 'tests/test_hang.py').write_text(_HANGING_TEST.format(marks=str(marks)), encoding='utf-8')
-    git(repo, 'add', 'tests/test_hang.py')
+    hang = _HANG.format(marks=str(marks))
+    if place == 'test':
+        (repo / 'tests/test_hang.py').write_text(f'{hang}\n\ndef test_hang():\n    hang()\n', encoding='utf-8')
+    else:
+        (repo / 'tests/conftest.py').write_text(f'{hang}\n\nhang()\n', encoding='utf-8')
+        (repo / 'tests/test_hang.py').write_text('def test_hang():\n    pass\n', encoding='utf-8')
+    git(repo, 'add', 'tests')
     git(repo, 'commit', '-qm', 'hang')
     command = [
         sys.executable, '-B', str(REFERENCES / 'mutate.py'), '--tests', 'tests/test_hang.py', '--repo', str(repo),
@@ -573,8 +582,8 @@ def test_mutate_run_stops_when_the_tool_is_killed_with_its_group(tmp_path, repo)
         group = int((marks / 'started').read_text())
         os.killpg(tool.pid, signal.SIGKILL)
         tool.wait(timeout=10)
-        # The run checks for its runner every 0.1 s, and only time can show that the child never acts.
-        time.sleep(1.0)
+        # Only time can show that the child never acts.
+        time.sleep(0.5)
         (marks / 'go').touch()
         time.sleep(0.5)
         assert not (marks / 'late').exists()
@@ -583,13 +592,13 @@ def test_mutate_run_stops_when_the_tool_is_killed_with_its_group(tmp_path, repo)
         if tool.poll() is None:
             os.killpg(tool.pid, signal.SIGKILL)
             tool.wait(timeout=10)
-        if group is not None:  # stop the run that a broken watch leaked
+        if group is not None:  # stop the run that a broken stop leaked
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(group, signal.SIGKILL)
 
 
 def test_mutate_runs_tests_under_xdist_workers(tmp_path, repo):
-    """An xdist worker's parent is pytest, not the tool, so a worker never stops the run as orphaned."""
+    """A focused run works with xdist workers, which pytest starts inside the run's process group."""
     status, text = focused(tmp_path, repo, '--tests', 'tests/test_calc.py', '--tests=-n', '--tests=2')
     assert status == 0
     assert 'exit=0 2 passed' in text
