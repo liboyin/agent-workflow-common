@@ -8,7 +8,7 @@ The [v1.0.0 review](../project-reviews.md#findings-and-acceptance-checks) produc
 
 1. Release `v3.0.1` with T32, as [README](../README.md#make-a-release) describes.
 2. Switch the projects over with the [adoption guide](../README.md#switch-over-a-project-with-its-own-copies). The [switch-over notes of T1](closed/T1.md#switch-over-notes) hold each project's specifics.
-3. Consider [T28](open/T28.md) to [T31](open/T31.md), which the [v3 release review](../project-reviews.md#proposed-work-for-the-first-deployment) proposes after the pre-tag fixes.
+3. Consider [T28](open/T28.md), [T30](open/T30.md) and [T31](open/T31.md), which the [v3 release review](../project-reviews.md#proposed-work-for-the-first-deployment) proposes after the pre-tag fixes.
 
 [T7](open/T7.md) (upgrades in a clean clone) and [T23](open/T23.md) (revisit the package setting after macOS deployment) wait for their revisit triggers.
 
@@ -23,6 +23,5 @@ The [v1.0.0 review](../project-reviews.md#findings-and-acceptance-checks) produc
 - [T7](open/T7.md) — Low, deferred. Prepare upgrades in a disposable clean clone.
 - [T23](open/T23.md) — Low, deferred. Revisit the package setting after deployment on the macOS project.
 - [T28](open/T28.md) — Medium, proposed. Check committed prose against the candidate base.
-- [T29](open/T29.md) — Medium, proposed. Keep reviewer tools from writing bytecode.
 - [T30](open/T30.md) — Medium, proposed. Align review instructions and mutation evidence.
 - [T31](open/T31.md) — Low, proposed. Share the coverage calculation.

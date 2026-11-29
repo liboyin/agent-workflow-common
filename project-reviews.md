@@ -218,7 +218,7 @@ Reviewed on 29 November 2026 at `06a3b7f` on `main`, thirteen commits after `v2.
 | Before tagging | [T26: Stop timed-out mutation processes](tasks/closed/T26.md) | A bounded child cannot write after the timeout returns. |
 | Before tagging | [T27: Correct the installer safety contract](tasks/closed/T27.md) | The first-install guidance describes Git-visible changes and the working-tree manifest accurately. |
 | Next | [T28: Check committed prose against the candidate base](tasks/open/T28.md) | The prepared gate catches a newly committed violation in a legacy document. |
-| Next | [T29: Keep reviewer tools from writing bytecode](tasks/open/T29.md) | The normal scratch command leaves the reviewer tree eligible for cleanup. |
+| Next | [T29: Keep reviewer tools from writing bytecode](tasks/closed/T29.md) | The normal scratch command leaves the reviewer tree eligible for cleanup. |
 | Next | [T30: Align review instructions and mutation evidence](tasks/open/T30.md) | A reader can follow the landing procedure and trace a reported kill to its failing test. |
 | Optional | [T31: Share the coverage calculation](tasks/open/T31.md) | Both gates enforce the same file and total thresholds on Python versions they support. |
 

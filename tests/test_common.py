@@ -2,6 +2,8 @@
 
 import importlib.util
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -92,3 +94,49 @@ def test_run_git_supports_data_and_flags(tmp_path):
     assert common.run_git(tmp_path, 'init', '-q', no_global=True, no_prompt=True).returncode == 0
     hashed = common.run_git(tmp_path, 'hash-object', '--stdin', data=b'hello\n', no_global=True)
     assert len(hashed.stdout.strip()) == 40
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS_THAT_IMPORT_COMMON = [
+    '.agents/tools/sync.py',
+    '.agents/tools/check_docs.py',
+    '.agents/tools/dispatch.py',
+    '.agents/tools/check_coverage.py',
+    '.agents/skills/adversarial-review/references/worktree_gates.py',
+    '.agents/skills/adversarial-review/references/mutate.py',
+]
+NEEDS_PYTHON_3_11 = {'check_coverage.py', 'mutate.py'}
+
+
+@pytest.mark.parametrize('tool', TOOLS_THAT_IMPORT_COMMON, ids=lambda tool: Path(tool).name)
+def test_a_tool_writes_no_bytecode_beside_the_tools(tmp_path, tool):
+    """Running a tool leaves no __pycache__ under .agents, which would make a reviewer worktree unremovable."""
+    if Path(tool).name in NEEDS_PYTHON_3_11 and sys.version_info < (3, 11):
+        pytest.skip('the tool needs Python 3.11, and stops before it imports common')
+    copy = tmp_path / 'copy'
+    shutil.copytree(ROOT / '.agents', copy / '.agents', ignore=shutil.ignore_patterns('__pycache__'))
+    # Bytecode is allowed for the child, so only the tool's own setting can keep it away.
+    hidden = ('PYTHONDONTWRITEBYTECODE', 'PYTHONPYCACHEPREFIX')
+    env = {key: value for key, value in os.environ.items() if key not in hidden}
+    result = subprocess.run(
+        [sys.executable, str(copy / tool), '--help'], cwd=tmp_path, env=env, stdin=subprocess.DEVNULL,
+        capture_output=True, text=True, check=False, timeout=60,
+    )
+    if Path(tool).name == 'check_coverage.py':
+        # It has no --help, and stops at the missing .python-version only after its import of common.
+        assert 'cannot read .python-version' in result.stderr, result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+    assert sorted(copy.rglob('__pycache__')) == []
+
+
+def test_the_import_of_common_restores_the_bytecode_setting(monkeypatch):
+    """A tool's import of common leaves the interpreter's bytecode setting as it found it."""
+    monkeypatch.setattr(sys, 'dont_write_bytecode', False)
+    monkeypatch.delitem(sys.modules, 'common', raising=False)
+    spec = importlib.util.spec_from_file_location('sync_probe', ROOT / '.agents/tools/sync.py')
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, 'sync_probe', module)
+    spec.loader.exec_module(module)
+    assert sys.dont_write_bytecode is False
