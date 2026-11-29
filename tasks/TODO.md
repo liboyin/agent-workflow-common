@@ -25,3 +25,4 @@ The [v1.0.0 review](../project-reviews.md#findings-and-acceptance-checks) produc
 - [T28](open/T28.md) — Medium, proposed. Check committed prose against the candidate base.
 - [T30](open/T30.md) — Medium, proposed. Align review instructions and mutation evidence.
 - [T31](open/T31.md) — Low, proposed. Share the coverage calculation.
+- [T36](open/T36.md) — Low, proposed. Check the types of the review marks in a worktree record.
