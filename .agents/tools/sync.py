@@ -8,17 +8,20 @@ installs that checkout's ``HEAD``, for testing an unreleased version, and record
 release's. The release's ``release.json`` lists the files that it publishes, at their project paths.
 
 An install writes only the paths that the release or the previous manifest names, and
-``agent-workflow.json``. It refuses, before it writes anything, a project with uncommitted changes in
-those paths or in ``agent-workflow.json``, an untracked or ignored file at a path that the release
-manages, and a path that a symlink, a directory or a file could redirect. It replaces a tracked file
-at a path that the release manages, and removes each file that the previous release synced and the
-new one dropped. It then records the version, each path with the SHA-256 and the mode of its content,
-and a digest of both, in the ``sync`` object of ``agent-workflow.json``. The project's other objects
-keep their content and their order.
+``agent-workflow.json``. It refuses, before it writes anything, a project with uncommitted changes
+that ``git status`` reports in those paths or in ``agent-workflow.json``, an untracked or ignored
+file at a path that the release manages, and a path that a symlink, a directory or a file could
+redirect. It replaces a tracked file at a path that the release manages, and removes each file that
+the previous release synced and the new one dropped. It also replaces an edit that Git hides from
+``git status``, such as one under ``git update-index --assume-unchanged`` or ``--skip-worktree``.
+It then records the version, each path with the SHA-256 and the mode of its content, and a digest
+of both, in the ``sync`` object of ``agent-workflow.json``. The project's other objects keep their
+content and their order.
 
-``sync.py [PROJECT] --check`` reads only that committed manifest, so it runs offline and needs no
-checkout of the shared workflow. It fails if a synced file was edited, removed or replaced, if its
-mode changed, or if the manifest no longer matches its version.
+``sync.py [PROJECT] --check`` reads only that manifest, from the working tree, so it runs offline and
+needs no checkout of the shared workflow. It fails if a synced file was edited, removed or replaced, if
+its mode changed, or if the manifest no longer matches its version. It does not ask Git whether the
+manifest or the files are committed.
 
 The tool needs Python 3.9 or later on POSIX (Linux and macOS). An install also needs Git. It uses
 only the standard library.

@@ -80,7 +80,8 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 .agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v3.0.0  # install a tag from that checkout
 ```
 
-- `--check` reads only the committed manifest. It needs no network and no checkout of `agent-workflow-common`.
+- `--check` compares the working files with the manifest in the working tree's `agent-workflow.json`. It needs no network and no checkout of `agent-workflow-common`.
+- It does not ask Git whether the manifest or the synced files are committed. CI and `worktree_gates.py prepare` run it on a checkout of a commit, which settles that.
 - It fails if a synced file was edited, removed or replaced, if its mode changed, or if the manifest no longer matches its version.
 - A local checkout without `--ref` installs its committed `HEAD`, never its uncommitted changes, and the install says so.
 - An install fetches the release into a temporary bare repository with no Git template. Git reads none of the caller's system or global configuration there, so no hook runs. The fetch takes a proxy or a CA certificate only from the environment, such as `https_proxy` or `GIT_SSL_CAINFO`.
@@ -90,6 +91,8 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 - Every safety check runs before the first write.
   - It refuses uncommitted changes in managed paths or `agent-workflow.json`, and an untracked or ignored file at a path that the release manages.
   - It refuses a symlink or non-regular file at a managed path, a symlink or non-directory parent, and a parent that is another Git repository, such as a submodule.
+  - It sees only the changes that `git status` reports. It replaces an edit that Git hides, and Git then holds no copy of that edit.
+- Before an install, find hidden edits at managed paths. `git ls-files -v` marks a path under `git update-index --assume-unchanged` with a lowercase letter, and one under `--skip-worktree` with `S`. Clear the flag, then commit or discard the edit.
 - It replaces a tracked, unchanged file at a path that the release newly manages, such as a project's old copy at the first sync.
 - `agent-workflow.json` must be a regular file, not a symlink. An install keeps its permissions.
 - It prints what it added, replaced and removed. Review the diff, run the gates, and commit the files with `agent-workflow.json`.

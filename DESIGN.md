@@ -13,19 +13,18 @@ This file owns the release model of the shared workflow, the layout that a proje
 
 <a id="d2"></a>**D2: the manifest.** The `sync` object holds the version, each synced path with the SHA-256 and the mode of its content, and a digest of both.
 
-- `--check` reads only the committed manifest. It runs offline and needs no checkout of this repository.
+- `--check` compares the working files with the manifest in the working tree's `agent-workflow.json`. It runs offline and needs no checkout of this repository. It does not ask Git whether either is committed.
 - The digest makes a version that was edited by hand, or a manifest that a merge mixed, fail the check.
 - A synced file is read from Git objects, so its bytes and its mode are exactly the release's.
 
-<a id="d3"></a>**D3: what a sync may change.** A sync writes only the paths that the release or the previous manifest names. [D27](#d27) simplified the exotic-Git guards below under [D17](#d17).
+<a id="d3"></a>**D3: what a sync may change.** A sync writes only the paths that the release or the previous manifest names. It assumes an ordinary checkout, as [D17](#d17) and [D27](#d27) describe.
 
 - It removes a file that the previous release synced and the new release dropped.
-- It refuses a project whose working tree has changes in those paths.
+- It refuses a project whose working tree has changes in those paths, as `git status` reports them.
 - It replaces a tracked, unchanged file at a path that the release newly manages. The first sync of a project replaces its old copies this way.
-- It refuses an untracked file at such a path, because Git holds no copy of it.
-- It replaces or removes only a file that Git can restore exactly. A change that `git status` hides, such as under `--assume-unchanged`, stops it.
-- It refuses a file that the attributes of the commit, or this clone's own attributes and settings, would convert. It also refuses any `filter` attribute.
-- Another clone's own settings, such as `core.autocrlf`, can still convert a synced file there. `--check` then reports it in that clone.
+- It refuses an untracked or ignored file at such a path, because Git holds no copy of it.
+- It replaces an edit that Git hides from `git status`, such as one under `--assume-unchanged` or `--skip-worktree`. Git then holds no copy of that edit.
+- A clone's own settings, such as `core.autocrlf`, can convert a synced file there. `--check` then reports it in that clone.
 
 ## 2. Layout
 
