@@ -33,9 +33,9 @@ These rules apply to an ad-hoc change:
 
 ### Bound a task
 
-Before implementation, expand the task's file in place into a full boundary. Use the [skeleton](#open-task-file).
+Before implementation, expand the task's file in place into a boundary. Use the [skeleton](#open-task-file) as a menu of prompts, and omit fields that do not apply instead of writing empty placeholders.
 
-- The boundary adds four parts to the boundary that [WORKFLOW.md](../WORKFLOW.md#scope-and-decisions) requires: the implementation direction, the assumptions, the compatibility surface and the required mutation evidence.
+- Beyond the boundary in [WORKFLOW.md](../WORKFLOW.md#scope-and-decisions), record the implementation direction, assumptions, compatibility surface and required mutation evidence whenever they apply.
 - The compatibility surface names every public interface whose signature or meaning the change could affect. Examples are an HTTP contract, a CLI, a setting and an on-disk layout. It states which of them are preserved.
 - AGENTS.md names the project's public interfaces. Python modules are internal, unless DESIGN declares a public API.
 - The boundary must be in a committed file or in the candidate, because the working record is machine-local.
@@ -105,6 +105,8 @@ Check that the dependencies between the tasks are still consistent. The [documen
 
 ## Open task file
 
+Treat the boundary bullets as prompts rather than required boxes. Include only the fields that carry real signal for the task.
+
 ```markdown
 # <ID>: <title>
 
@@ -129,7 +131,7 @@ Check that the dependencies between the tasks are still consistent. The [documen
 
 ## Closed record
 
-At closing, the file gains the `**Outcome:**` line. Preserve its origin, accepted boundary and superseding decisions. Append these sections after the boundary, omitting those that do not apply:
+At closing, the file gains the `**Outcome:**` line. Preserve its origin, accepted boundary and superseding decisions. Append only the sections below that carry real signal for the task, and do not add empty placeholders:
 
 - Revalidation: the check of the task against the code.
 - Implementation, or another disposition.
