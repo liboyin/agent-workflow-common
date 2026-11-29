@@ -48,7 +48,7 @@ A project adopts the workflow once, from a checkout of this repository at the ta
    ```
 
 3. Replace each placeholder in angle brackets. Replace each `my_app`, in `run-gates.sh`, `agent-workflow.json` and AGENTS.md, with the package.
-4. Choose the reviewer's model and effort in `agent-workflow.json`. Under a harness other than Codex, record that decision in AGENTS.md.
+4. Choose the reviewer's model and effort in `agent-workflow.json`. Under a harness other than Codex, record the user's approval for unsandboxed dispatch in AGENTS.md.
 5. Commit the local files. The install refuses an uncommitted `agent-workflow.json`, because Git holds no copy of it.
 6. Install the release from the project's root, as [Install or update a release](#install-or-update-a-release) describes.
 7. Run `.agents/tools/check_docs.py` and `./run-gates.sh`, and commit the result.

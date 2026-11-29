@@ -163,7 +163,7 @@ These rules apply to every disposition:
 
 Land the change once no Blocking finding remains and every finding has a disposition.
 
-1. Append the verdict, hash-matched mutation summary and evidence to each completion record. Commit only the append, as one commit on the reviewed tip. The evidence MAY cite the reviewed tip and the candidate's commits, because the landing keeps them.
+1. Append the verdict and evidence under the [task rules](../../../tasks/README.md#if-several-tasks-share-evidence) (full shared evidence in one anchor record and a short verdict and link in each sibling record for a group). Commit only the append, as one commit on the reviewed tip. The evidence MAY cite the reviewed tip and the candidate's commits, because the landing keeps them.
 2. Run `worktree_gates.py land <path> <commit> --record <record> [--remove]`, with the reviewer worktree of the final review and `--record` once for each record. It takes the base and the tip from that worktree, and `--remove` removes that worktree once it lands.
 3. `land` checks that the commit's sole parent is the reviewed tip, that it only appends the evidence, and that `main` is at the reviewed base. It then fast-forwards `main` to the commit. It moves only the branch, so first switch any worktree that uses `main` to another branch, and finish any rebase of `main`.
 4. If `main` lacks the base, land the change below it first. If the base changes, integrate the destination, prepare without `--previous` and obtain a full assessment against the new base.
