@@ -481,6 +481,22 @@ def test_verify_refuses_a_worktree_without_a_record(work, capsys):
     assert 'is not a reviewer worktree that this tool prepared' in capsys.readouterr().err
 
 
+@pytest.mark.parametrize('content', [
+    '{not json', '[]', '{}', '{"root": "/r", "base": "b"}', '{"root": "/r", "base": "b", "tip": 1}',
+    '{"root": "/r", "base": "b", "tip": "t", "previous": 2}',
+], ids=['garbled', 'list', 'empty', 'no-tip', 'tip-not-text', 'previous-not-text'])
+def test_a_damaged_record_is_refused_and_the_worktree_kept(work, capsys, content):
+    """Both verify and remove name the damaged record and stop cleanly, and the worktree stays for its owner."""
+    assert work.prepare() == 0
+    record_path = Path(git(work.reviewer, 'rev-parse', '--absolute-git-dir').strip()) / worktree_gates.RECORD
+    record_path.write_text(content, encoding='utf-8')
+    capsys.readouterr()
+    for command in ('verify', 'remove'):
+        assert work.run(command, str(work.reviewer)) == 2
+        assert f'{record_path} is damaged; prepare a fresh reviewer worktree' in capsys.readouterr().err
+    assert work.reviewer.exists()
+
+
 def test_verify_refuses_a_path_that_is_no_worktree(work, tmp_path, capsys):
     """A directory outside every repository is no review target."""
     assert work.run('verify', str(tmp_path / 'nowhere')) == 2

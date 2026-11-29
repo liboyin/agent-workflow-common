@@ -71,11 +71,16 @@ A project that already holds copies of the shared files keeps its own rules and 
 2. Install the release. Move the project's own rules out of the old copies before you commit:
    - AGENTS.md keeps the link to WORKFLOW.md and only the project's own sections. The [template](templates/AGENTS.md.template) shows them.
    - The focus areas and the scratch-copy rules of an old review skill move to `.agents/review-profile.md`. That file also says that a scratch copy does not isolate settings, services or host data.
+   - Read the diff of every replaced copy with `git diff HEAD`. An old STYLE.md, task rules or scratch recipe can hold project rules too, such as what counts as a host check.
+   - The first install removes no old copy, because no previous manifest names one. Delete each old file under `.agents/` that [release.json](release.json) does not list.
 3. Keep DESIGN.md, `tests/README.md` and the tasks. Create each local file that the project lacks from its template.
 4. Set `check_docs` in `agent-workflow.json` for the older records, as [the configuration](.agents/README.md#configuration) describes. `changed_lines_only` limits the style check to changed lines. `tasks.id` and `tasks.title_separators` accept other task IDs and titles.
 5. Add the `package` and `dispatch` keys, and keep the project's other keys. The install adds the `sync` key.
-6. Delete the tests of the shared tools, which this repository owns now, and the coverage settings that measured those tools.
-7. Change each reference to an old path of a tool into its path under `.agents/tools/` or `.agents/skills/`.
+6. Delete the tests of the shared tools, which this repository owns now, and the coverage settings that measured those tools. First, map each of them to a test here, at the tag, that protects the same property:
+   - The project's task records name the defects that its tests guard, such as the review findings that a fix closed.
+   - A test without a counterpart marks a guard that the release may lack. Probe the release for it in a scratch copy.
+   - Report each gap that the probe confirms as a task here, and land the switch-over only on a release that fixes it.
+7. Change each reference to an old path of a tool into its path under `.agents/tools/` or `.agents/skills/`. Repoint each link to a heading that the reduced AGENTS.md lost. WORKFLOW.md has the same headings, and `check_docs.py` lists the broken links.
 8. Write `run-gates.sh` from its template, and add the project's own gates to it.
 9. Run `.agents/tools/check_docs.py` and `./run-gates.sh`, and commit the switch-over on the work branch as one change.
 10. Pass the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) on the range of that branch, and land it.

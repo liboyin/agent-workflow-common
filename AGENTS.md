@@ -41,6 +41,7 @@ This repository publishes the shared agent workflow that its projects install at
 - A test MUST NOT read or write a real project checkout, such as a sibling checkout in `~/Code`. It builds each repository that it needs under a temporary directory.
 - No test reaches the network or the real Codex CLI.
 - Each guard in `sync.py` that protects a project's files is a high-impact invariant, and it needs mutation evidence.
+- A tool or a guard that comes from a project keeps the project's tests of it. The completion record names each test that is left out, and why.
 
 **Review.** The user chooses the main harness, and every formal review uses Codex ([D12](DESIGN.md#d12)).
 

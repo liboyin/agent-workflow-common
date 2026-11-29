@@ -242,12 +242,26 @@ def _read(worktree: Path) -> dict[str, object]:
     """Return the record of a reviewer worktree.
 
     Raises:
-        ValueError: If the path is in no worktree, or the worktree has no record of this tool.
+        ValueError: If the path is in no worktree, the worktree has no record of this tool, or the record is
+            damaged. A damaged record stops the command, and the worktree is kept.
     """
     try:
-        return dict(json.loads(_record_path(worktree).read_text(encoding='utf-8')))
+        path = _record_path(worktree)
+        text = path.read_text(encoding='utf-8')
     except (OSError, subprocess.CalledProcessError):
         raise ValueError(f'{worktree} is not a reviewer worktree that this tool prepared') from None
+    try:
+        record = json.loads(text)
+    except ValueError:
+        record = None
+    names = ('root', 'base', 'tip')
+    if (
+        not isinstance(record, dict)
+        or not all(isinstance(record.get(name), str) for name in names)
+        or not isinstance(record.get('previous'), (str, type(None)))
+    ):
+        raise ValueError(f'{path} is damaged; prepare a fresh reviewer worktree')
+    return record
 
 
 def _write(worktree: Path, record: dict[str, object]) -> None:
