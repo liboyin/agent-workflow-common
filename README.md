@@ -20,7 +20,7 @@ A project adopts the workflow once, from a checkout of this repository at the ta
 
 ### The main harness and the reviewer
 
-[WORKFLOW.md](WORKFLOW.md#scope-and-decisions) sets the harness rule: the user chooses the main harness, and every formal review uses Codex ([D12](DESIGN.md#d12)). Under another harness, `dispatch.py` runs the Codex CLI without its sandbox, wherever the main agent runs, such as on the host or in a dev container. The user decides before the first review whether to accept that host access and records the decision in AGENTS.md.
+[WORKFLOW.md](WORKFLOW.md#scope-and-decisions) sets the harness rule: the user chooses the main harness, and every formal review uses Codex ([D12](DESIGN.md#d12)). Under another harness, `dispatch.py` runs the Codex CLI without its sandbox, wherever the main agent runs, such as on the host or in a dev container. The user decides before the first review whether to accept that access and records the decision in AGENTS.md.
 
 ### Start a new project
 
@@ -28,7 +28,7 @@ A project adopts the workflow once, from a checkout of this repository at the ta
 
 | Template | Project file | Content |
 |---|---|---|
-| `AGENTS.md.template` | `AGENTS.md` | The link to WORKFLOW.md and the project's own sections, with the host-access decision |
+| `AGENTS.md.template` | `AGENTS.md` | The link to WORKFLOW.md and the project's own sections, with the dispatch decision |
 | `DESIGN.md.template` | `DESIGN.md` | The requirements, the architecture and the decisions |
 | `tests/README.md.template` | `tests/README.md` | The conventions of the tests |
 | `.agents/review-profile.md.template` | `.agents/review-profile.md` | The review focus areas and the scratch-copy safety rules |
@@ -48,7 +48,7 @@ A project adopts the workflow once, from a checkout of this repository at the ta
    ```
 
 3. Replace each placeholder in angle brackets. Replace each `my_app`, in `run-gates.sh`, `agent-workflow.json` and AGENTS.md, with the package.
-4. Choose the reviewer's model and effort in `agent-workflow.json`. Under a harness other than Codex, record the host-access decision in AGENTS.md.
+4. Choose the reviewer's model and effort in `agent-workflow.json`. Under a harness other than Codex, record that decision in AGENTS.md.
 5. Commit the local files. The install refuses an uncommitted `agent-workflow.json`, because Git holds no copy of it.
 6. Install the release from the project's root, as [Install or update a release](#install-or-update-a-release) describes.
 7. Run `.agents/tools/check_docs.py` and `./run-gates.sh`, and commit the result.
@@ -94,14 +94,14 @@ From the project's root, with a clean working tree in the paths that the release
 python3 .agents/tools/sync.py . --ref <tag>
 ```
 
-`<tag>` is the release, such as `v3.0.0`. The install sees only the edits that `git status` reports, and the [installer reference](.agents/README.md#syncpy) names the edits that Git hides. The first install runs `sync.py` from a checkout of this repository, naming the project. For updates, follow the [update steps](.agents/README.md#update-to-a-release), and see [.agents/README.md](.agents/README.md#syncpy) for all arguments, safety guards and `--check` details.
+`<tag>` is the release, such as `v4.0.0`. The install sees only the edits that `git status` reports, and the [installer reference](.agents/README.md#syncpy) names the edits that Git hides. The first install runs `sync.py` from a checkout of this repository, naming the project. For updates, follow the [update steps](.agents/README.md#update-to-a-release), and see [.agents/README.md](.agents/README.md#syncpy) for all arguments, safety guards and `--check` details.
 
 ## Make a release
 
-1. Commit the change on a work branch. Pass the gate and the review that [AGENTS.md](AGENTS.md) requires, as the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) describes.
+1. Commit the change on a work branch, including the version bump (`pyproject.toml` and `uv.lock`), `tasks/TODO.md`, the `DESIGN.md` section heading and example tag updates in the final release candidate. Pass the gate and the review that [AGENTS.md](AGENTS.md) requires, as the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) describes.
 2. With the user's approval, push the branch and open a pull request. CI must pass on it. Agents can check its status with the [GitHub CI commands](.agents/README.md#check-github-ci).
 3. Land the evidence commit on `main` with `worktree_gates.py land`, which fast-forwards `main` to the reviewed tip and that commit. With the user's approval, push `main`. GitHub then marks the pull request as merged.
-4. With the user's approval, tag the landed commit with an annotated tag, such as `git tag -a v3.0.0`, whose message summarizes the release. Then push the tag. A tag never moves once it is pushed, because the projects install by tag.
+4. With the user's approval, tag the landed commit with an annotated tag, such as `git tag -a v4.0.0`, whose message summarizes the release. Then push the tag. A tag never moves once it is pushed, because the projects install by tag.
 
 ## Development
 

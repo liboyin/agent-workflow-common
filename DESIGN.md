@@ -79,7 +79,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 
 - A main agent under Codex starts the reviewer as a Codex subagent, and needs nothing more.
 - A main agent under any other harness uses `dispatch.py`. That path needs the Codex CLI with a login, and the project accepts that the CLI runs without its sandbox wherever the main agent runs, on the host or in a dev container.
-- The installation guide states this before the first review, and the project records the host-access decision in AGENTS.md. [T5](tasks/closed/T5.md) implemented it.
+- The installation guide states this before the first review, and the project records that decision in AGENTS.md. [T5](tasks/closed/T5.md) implemented it.
 
 <a id="d13"></a>**D13: the supported layout is one package at the repository root.** Its import name is the `pyproject.toml` project name with dashes replaced by underscores, and the `package` key of `agent-workflow.json` names the same package.
 
@@ -161,7 +161,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 
 The user accepted D25 to D28 on 29 November 2026 after tagging `v2.0.0`.
 
-<a id="d25"></a>**D25: POSIX-only support (Linux and macOS).** The shared tools, scripts and tests target POSIX platforms only. Windows is out of scope ([T22](tasks/closed/T22.md)).
+<a id="d25"></a>**D25: POSIX-only support (Linux and macOS).** The shared tools, scripts and tests target Linux and macOS on POSIX filesystems that preserve execute bits, specifically ext4, Btrfs and APFS. Windows and mounts without POSIX execute-bit support are out of scope ([T22](tasks/closed/T22.md)).
 
 <a id="d26"></a>**D26: shared tool module (`common.py`) and Python coverage gate (`check_coverage.py`).** This updates [D4](#d4), [D7](#d7), [D9](#d9), [D10](#d10), [D13](#d13) and [D24](#d24).
 
@@ -191,7 +191,7 @@ The user accepted D25 to D28 on 29 November 2026 after tagging `v2.0.0`.
 - `WORKFLOW.md` exempts mechanical path updates implied by user-approved changes from separate governance pauses. `AGENTS.md` and its template record one-time `dispatch.py` host-access approval instead of re-asking per change, and `tasks/README.md` lets cohesive ad-hoc batches share one completion record.
 - `STYLE.md` and `check_docs.py` unify the sentence limit to 35 words for both prose and list items and fix the slash pattern so hyphenated file paths such as `templates/run-gates.sh` are not flagged as prose alternatives ([T25](tasks/closed/T25.md)).
 
-## 7. Decisions after v3.0.1
+## 7. Decisions for v4.0.0
 
 <a id="d31"></a>**D31: a default coverage threshold of 90% for projects.** The user decided on 29 November 2026 to raise the default of `check_coverage.py` from 80% to 90%, the threshold of this repository ([D28](#d28)) ([T34](tasks/closed/T34.md)).
 
@@ -199,3 +199,14 @@ The user accepted D25 to D28 on 29 November 2026 after tagging `v2.0.0`.
 - `COVERAGE_THRESHOLD` stays for older projects whose existing coverage is lower. The user considered removing it, and kept it for them the same day.
 - A project's own `--cov-fail-under` still floors the total, as youtube-collector's T14 found. A project that lowers the threshold lowers that setting too. `.agents/README.md` says so.
 - This repository's own gate stays separate: `tests/check_repo_coverage.py` reads its threshold from `pyproject.toml`.
+
+## 8. Decisions after v4.0.0
+
+The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-reviews.md#project-review-of-v300-to-v400).
+
+<a id="d32"></a>**D32: release bundling, single-home group evidence, `run-gates.sh` tests and filesystem scope ([T37](tasks/closed/T37.md)).**
+
+- **Release preparation stays in the reviewed candidate.** The final candidate before a tag includes the version bump (`pyproject.toml` and `uv.lock`), `tasks/TODO.md`, the `DESIGN.md` section heading and example tag updates, so `main` receives no unreviewed post-landing release commits.
+- **Single-home shared evidence and no `Pending.` stubs.** Completion records omit the final review and evidence sections until landing instead of writing `Pending.` placeholders. For a task group landing together, one anchor record holds the shared review and compact mutation evidence, and each sibling record appends a short verdict and link.
+- **Protect `run-gates.sh` isolation with stubbed-`uv` tests.** `tests/test_run_gates.py` checks `VIRTUAL_ENV` and `UV_PROJECT_ENVIRONMENT` isolation and fail-fast behavior without hard-coding Python versions or exact gate order.
+- **Clarify POSIX filesystem scope for `core.filemode=false`.** All projects run on Linux and macOS with ext4, Btrfs or APFS, which preserve execute bits ([D25](#d25)). `worktree_gates.py` forces `core.filemode=true` so repo-level `core.filemode=false` cannot hide mode flips during review. `sync.py` stays under [D27](#d27), while `--check` inspects file modes directly.

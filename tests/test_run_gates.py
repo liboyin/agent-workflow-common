@@ -1,0 +1,82 @@
+"""Exercise run-gates.sh with an owned uv stub to protect venv isolation and fail-fast behavior."""
+
+import shlex
+import shutil
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / 'run-gates.sh'
+
+
+def run_gates_with_stub(runner, *, env=None, fail_on=None, fail_status=1):
+    """Run a copy of ``run-gates.sh`` in an owned directory with a stub ``uv`` first on ``PATH``.
+
+    Args:
+        runner: The shared shell-script runner; its working directory holds the copy, stub and log.
+        env: Optional extra environment variables passed to the script.
+        fail_on: Optional 1-based invocation number on which the stub exits with ``fail_status``.
+        fail_status: Exit status returned when ``fail_on`` is reached.
+
+    Returns:
+        The completed process, the copied repository directory, and parsed invocation tuples
+        ``(cwd, virtual_env, uv_project_env, args)``.
+    """
+    repo = runner.cwd / 'repo'
+    repo.mkdir()
+    script = repo / SCRIPT.name
+    shutil.copy2(SCRIPT, script)
+    stub_dir = runner.cwd / 'bin'
+    stub_dir.mkdir()
+    log = runner.cwd / 'uv-invocations'
+    counter = runner.cwd / 'uv-count'
+    stub = stub_dir / 'uv'
+    fail_block = (
+        f'count=$(( $(cat {shlex.quote(str(counter))} 2>/dev/null || echo 0) + 1 ))\n'
+        f'echo "$count" > {shlex.quote(str(counter))}\n'
+        f'if [ "$count" -eq {fail_on} ]; then exit {fail_status}; fi\n'
+        if fail_on is not None
+        else ''
+    )
+    stub.write_text(
+        '#!/bin/bash\n'
+        'printf "%s|%s|%s|%s\\n" "$PWD" "${VIRTUAL_ENV-<unset>}" "${UV_PROJECT_ENVIRONMENT-<unset>}" "$*" '
+        f'>> {shlex.quote(str(log))}\n'
+        f'{fail_block}',
+        encoding='utf-8',
+    )
+    stub.chmod(0o755)
+    result = runner(script, path_dirs=(stub_dir,), env=env)
+    lines = log.read_text(encoding='utf-8').splitlines() if log.exists() else []
+    recorded = [tuple(line.split('|', 3)) for line in lines]
+    return result, repo, recorded
+
+
+def test_run_gates_isolates_virtual_environments_from_caller(run_shell_script):
+    """Ambient VIRTUAL_ENV and UV_PROJECT_ENVIRONMENT never leak into uv runs, and 3.9 and newest use separate venvs."""
+    result, repo, recorded = run_gates_with_stub(
+        run_shell_script,
+        env={'VIRTUAL_ENV': '/other/project/.venv', 'UV_PROJECT_ENVIRONMENT': '/opt/venv'},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert 'run-gates: every gate passed' in result.stdout
+    assert len(recorded) >= 2
+    seen_envs = set()
+    for cwd, virtual_env, uv_env, args in recorded:
+        assert cwd == str(repo)
+        assert virtual_env == '<unset>'
+        assert uv_env in {'.venv', '.venv-newest'}
+        seen_envs.add(uv_env)
+        if '--python 3.9 ' in f'{args} ':
+            assert uv_env == '.venv'
+        else:
+            assert uv_env == '.venv-newest'
+    assert seen_envs == {'.venv', '.venv-newest'}
+
+
+def test_run_gates_stops_immediately_when_a_gate_fails(run_shell_script):
+    """A failing gate ends the script with that gate's status and runs no later gates."""
+    result, _, recorded = run_gates_with_stub(run_shell_script, fail_on=2, fail_status=4)
+
+    assert result.returncode == 4
+    assert len(recorded) == 2
+    assert 'run-gates: every gate passed' not in result.stdout

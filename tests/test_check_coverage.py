@@ -404,7 +404,7 @@ def test_missing_report_fails_with_pytest_status(tmp_path, monkeypatch, capsys):
 @DEFAULT_THRESHOLDS
 def test_reports_at_or_above_default_threshold_pass(tmp_path, monkeypatch, capsys, threshold):
     """With the default 90, files above it and a file exactly at it pass the gate."""
-    at_threshold = report({'pkg/a.py': summary(100, 90, 20, 18), 'pkg/b.py': summary(100, 90, 50, 45)})
+    at_threshold = report({'pkg/a.py': summary(100, 95, 20, 19), 'pkg/b.py': summary(100, 90, 50, 45)})
 
     result, _ = run_gate(tmp_path, monkeypatch, capsys, coverage_report=at_threshold, threshold=threshold)
 
@@ -432,6 +432,24 @@ def test_single_file_below_default_threshold_fails_despite_passing_total(
     assert expected in result.stderr
     assert 'pkg/a.py' not in result.stderr
     assert 'TOTAL' not in result.stderr
+
+
+@DEFAULT_THRESHOLDS
+@pytest.mark.parametrize(
+    ('files', 'expected'),
+    [
+        ({'pkg/a.py': summary(100, 89, 10, 10), 'pkg/b.py': summary(100, 89, 10, 10)}, 'TOTAL: 89.0% / 100.0%'),
+        ({'pkg/a.py': summary(100, 100, 50, 44), 'pkg/b.py': summary(100, 100, 50, 45)}, 'TOTAL: 100.0% / 89.0%'),
+    ],
+    ids=['statements', 'branches'],
+)
+def test_total_below_default_threshold_fails_and_names_total(tmp_path, monkeypatch, capsys, threshold, files, expected):
+    """A project total below 90% statement or branch coverage fails the gate and reports TOTAL."""
+    result, _ = run_gate(tmp_path, monkeypatch, capsys, coverage_report=report(files), threshold=threshold)
+
+    assert result.returncode == 1
+    assert 'Coverage below 90% (statement/branch):' in result.stderr
+    assert expected in result.stderr
 
 
 def test_pytest_failure_status_takes_precedence_over_passing_coverage(tmp_path, monkeypatch, capsys):
