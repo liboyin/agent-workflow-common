@@ -19,7 +19,7 @@ sys.modules['check_docs'] = testee  # dataclasses resolve annotations through th
 SPEC.loader.exec_module(testee)
 
 LONG = ' '.join(['word'] * 36) + '.'
-ITEM_LONG = '- ' + ' '.join(['word'] * 29) + '.'
+ITEM_LONG = '- ' + ' '.join(['word'] * 36) + '.'
 PARTIAL = ['DESIGN.md', 'project-review-2026-11-10.md', 'tasks/open/T1.md', 'tasks/closed/T2.md']
 PARTIAL_CONFIG = json.dumps({'check_docs': {
     'changed_lines_only': ['DESIGN.md', 'project-review-2026-11-10.md', 'tasks/open/', 'tasks/closed/'],
@@ -272,13 +272,14 @@ def test_each_style_rule_is_reported(repo, capsys, line, rule):
 
 @pytest.mark.parametrize('line', [
     ' '.join(['word'] * 35) + '.',
-    '- ' + ' '.join(['word'] * 28) + '.',
+    '- ' + ' '.join(['word'] * 35) + '.',
     'A. B. C. D. E. F. G.',
-    'Use HTTP/1.1 at https://example.invalid/a/b, or see docs/guide.md and tasks/open/.',
+    'Use HTTP/1.1 at https://example.invalid/a/b, or see docs/my-guide.md, '
+    '[templates/run-gates.sh](README.md) and tasks/open/.',
     'The [review/skill](README.md) link text is checked, so this line names `a/b` only in code.',
 ])
 def test_text_at_the_limits_passes(repo, capsys, line):
-    """The limits are inclusive, and paths, URLs and code are not alternatives joined by a slash."""
+    """Limits are inclusive, and paths (including hyphenated names), URLs and code are not slash alternatives."""
     repo.write('README.md', f'# Project\n\n{line}\n')
     status, lines = repo.check(capsys)
     expected = ['slash'] if 'review/skill' in line else []
@@ -320,14 +321,15 @@ def test_a_code_block_ends_only_at_its_matching_fence(repo, capsys, block, clean
     assert (status, [line.split(': ')[1] for line in lines]) == ((0, []) if clean else (1, ['semicolon']))
 
 
-def test_a_list_item_has_the_instruction_limit_and_prose_the_description_limit(repo, capsys):
-    """Thirty words pass as prose and fail as a list item."""
-    thirty = ' '.join(['word'] * 30) + '.'
-    repo.write('README.md', f'# Project\n\n{thirty}\n\n- {thirty}\n')
+def test_prose_and_list_items_share_the_35_word_sentence_limit(repo, capsys):
+    """Thirty-five words pass in both prose and list items, while thirty-six words fail in both."""
+    thirty_five = ' '.join(['word'] * 35) + '.'
+    thirty_six = ' '.join(['word'] * 36) + '.'
+    repo.write('README.md', f'# Project\n\n{thirty_five}\n\n- {thirty_five}\n\n- {thirty_six}\n')
     status, lines = repo.check(capsys)
     assert status == 1
-    assert [line.split(': ')[0] for line in lines] == ['README.md:5']
-    assert 'the limit is 28' in lines[0]
+    assert [line.split(': ')[0] for line in lines] == ['README.md:7']
+    assert 'the limit is 35' in lines[0]
 
 
 def test_a_paragraph_on_two_source_lines_is_reported(repo, capsys):

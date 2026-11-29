@@ -10,8 +10,8 @@ as a heading or as an HTML anchor tag such as ``<a id="d54"></a>``.
 Tasks: each file in ``tasks/open/`` has one line in the index of ``tasks/TODO.md``, no ID is both open
 and closed, the name of a task file is a task ID, and its title starts with that ID.
 
-Style: the rules of STYLE.md that need no judgment. A list item is checked as an instruction (28 words
-for each sentence) and other prose as a description (35 words). Code, tables, headings, block quotes and
+Style: the rules of STYLE.md that need no judgment. Every sentence in prose or a list item has a limit
+of 35 words. Code, tables, headings, block quotes and
 YAML front matter are exempt. In the files that the configuration names as not rewritten as a whole,
 only changed lines are checked: lines that ``git diff <base>`` adds (defaulting to ``HEAD``), and every
 line of an untracked file. Pass ``--base COMMIT`` to check committed edits against a base commit.
@@ -62,7 +62,7 @@ import common  # noqa: E402
 
 CONFIG_FILE = common.CONFIG_FILE
 INDEX_FILE = 'tasks/TODO.md'
-ITEM_WORDS, PROSE_WORDS, PARAGRAPH_SENTENCES = 28, 35, 7
+SENTENCE_WORDS, PARAGRAPH_SENTENCES = 35, 7
 
 _ITEM = re.compile(r'\s*(?:[-*+]|\d+\.)\s+')
 _FENCE = re.compile(r'\s*(`{3,}|~{3,})(.*)')
@@ -76,7 +76,7 @@ _DEFINITION = re.compile(r'\s{0,3}\[([^\]]+)\]:\s*' + _DESTINATION + _TITLE + r'
 _SCHEME = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*:')
 # A sentence ends at a full stop, a question mark or an exclamation mark, also inside closing markup.
 _SENTENCE_END = re.compile(r'[.!?]["\')*_\]]*\s+')
-_SLASH = re.compile(r'(?<![\w/.:])[A-Za-z][\w-]*/[A-Za-z][\w-]*(?![\w/.])')
+_SLASH = re.compile(r'(?<![\w/.:-])[A-Za-z][\w-]*/[A-Za-z][\w-]*(?![\w/.-])')
 _HEADING = re.compile(r'#+\s+(.*)')
 # An HTML anchor such as <a id="d54"></a> defines the anchor its id or name gives, unchanged.
 _HTML_ANCHOR = re.compile(r'''<a\s(?:[^>]*\s)?(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)')''', re.IGNORECASE)
@@ -443,7 +443,7 @@ def check_tasks(repo: Path, files: list[str], config: Config) -> list[Problem]:
     return problems
 
 
-def line_problems(kind: str, line: str) -> list[tuple[str, str]]:
+def line_problems(line: str) -> list[tuple[str, str]]:
     """Return the style rule and the message for each violation in one item or prose line."""
     text = _REFERENCE.sub(r'\1', _LINK.sub(r'\1', _CODE.sub('code', line)))
     found = []
@@ -453,11 +453,12 @@ def line_problems(kind: str, line: str) -> list[tuple[str, str]]:
         found.append(('slash', f'"{match[0]}" joins alternatives with a slash'))
     marker = _ITEM.match(text)
     sentences = [sentence for sentence in _SENTENCE_END.split(text[marker.end():] if marker else text) if sentence]
-    limit = ITEM_WORDS if kind == 'item' else PROSE_WORDS
     for sentence in sentences:
         words = len(sentence.split())
-        if words > limit:
-            found.append(('sentence', f'{words} words in one sentence; the limit is {limit}: "{sentence[:40]}..."'))
+        if words > SENTENCE_WORDS:
+            found.append((
+                'sentence', f'{words} words in one sentence; the limit is {SENTENCE_WORDS}: "{sentence[:40]}..."',
+            ))
     if len(sentences) > PARAGRAPH_SENTENCES:
         found.append(('paragraph', f'{len(sentences)} sentences in one paragraph; the limit is {PARAGRAPH_SENTENCES}'))
     return found
@@ -480,7 +481,7 @@ def check_style(
             if kind in ('item', 'prose') and (scope is None or number in scope):
                 if kind == 'prose' and previous == 'prose':
                     problems.append(Problem(name, number, 'line', 'a paragraph continues on a second source line'))
-                problems += [Problem(name, number, rule, message) for rule, message in line_problems(kind, line)]
+                problems += [Problem(name, number, rule, message) for rule, message in line_problems(line)]
             previous = kind
     return problems
 

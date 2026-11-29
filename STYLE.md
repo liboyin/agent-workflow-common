@@ -24,7 +24,7 @@ The rules follow ASD-STE100 and ISO 24495-1 loosely. Full compliance with either
 
 ## Wording
 
-1. An instruction has at most 28 words. A description has at most 35 words.
+1. A sentence has at most 35 words.
 2. Use the active voice and name the actor: the main agent, the reviewer or the user.
 3. Use one term for one concept. Define each process term in the [glossary](#glossary).
 4. Do not join alternatives with a slash. Write "the model and the effort", not `model/effort`.
