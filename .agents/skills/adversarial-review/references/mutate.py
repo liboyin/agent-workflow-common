@@ -14,8 +14,8 @@ every path, the home directory and the temporary directory inside the copy. The 
 tracked files. The baseline and each mutant
 run in their own new copy of the candidate, with new home and temporary directories, so nothing that
 one run leaves behind reaches another. Each pytest process leads a process group of its own, which is
-killed when the run ends or times out, before its copy is removed. A process that starts a session or
-group of its own escapes this. A plugin outside the copy
+killed when the run ends or times out, before its copy is removed, or as soon as the tool itself is
+killed. A process that starts a session or group of its own escapes this. A plugin outside the copy
 checks that application modules came from the copy and none from the original repository, records
 why each test failed and lists live threads.
 
@@ -68,14 +68,35 @@ _RESULT_MARK = 'TEST_RESULT '
 _RANDOM_SEED = 20261108
 _PLUGIN = '''"""Verify that no module came from the original repository, and record why each test failed."""
 import os
+import signal
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
 
 _DETAILS = []
 _RESULTS = []
+_WATCH = 'mutate-runner-watch'
+
+
+def pytest_configure(config):
+    """Kill this run's process group once the runner that started it is gone.
+
+    The run leads a group of its own, so a signal that stops the runner's group, such as a harness's
+    kill, does not reach it. An xdist worker's parent is pytest, so only the main process watches.
+    """
+    if hasattr(config, 'workerinput'):
+        return
+    runner = int(os.environ['MUTATE_RUNNER'])
+
+    def watch():
+        while os.getppid() == runner:
+            time.sleep(0.1)
+        os.killpg(os.getpgrp(), signal.SIGKILL)
+
+    threading.Thread(target=watch, name=_WATCH, daemon=True).start()
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -124,7 +145,10 @@ def pytest_sessionfinish(session, exitstatus):
     escaped += [str(file) for file in application.values() if not file.is_relative_to(root)]
     if escaped:
         raise pytest.UsageError(f'Import escaped scratch: {escaped}')
-    alive = [thread.name for thread in threading.enumerate() if thread is not threading.main_thread()]
+    alive = [
+        thread.name for thread in threading.enumerate()
+        if thread is not threading.main_thread() and thread.name != _WATCH
+    ]
     copied = sum(file.is_relative_to(root) for file in files.values())
     lines = [*(f'TEST_RESULT {result}' for result in _RESULTS), *(f'FAILURE_DETAIL {detail}' for detail in _DETAILS)]
     lines.append(f'ACTUAL_IMPORT_PROVENANCE scratch={root} modules={copied} threads={alive}')
@@ -369,7 +393,8 @@ def run_tests(
     """Run pytest in a fresh process whose environment is built from scratch rather than inherited.
 
     The process leads a process group of its own, which is killed before this returns, after a timeout
-    as after an exit, so that no process of the run outlives it.
+    as after an exit, so that no process of the run outlives it. The plugin kills the group itself if
+    this process dies first, because a signal to this process's group no longer reaches the run.
     """
     report = owned / 'report.txt'
     report.unlink(missing_ok=True)
@@ -377,7 +402,7 @@ def run_tests(
         'PATH': os.environ['PATH'], 'HOME': str(owned), 'TMPDIR': str(owned), 'LC_ALL': 'C.UTF-8',
         'PYTHONPATH': os.pathsep.join((str(tree), str(scratch.plugin))), 'PYTHONDONTWRITEBYTECODE': '1',
         'MUTATE_SCRATCH': str(tree), 'MUTATE_REPO': str(scratch.repo), 'MUTATE_REPORT': str(report),
-        'MUTATE_PACKAGE': scratch.package,
+        'MUTATE_PACKAGE': scratch.package, 'MUTATE_RUNNER': str(os.getpid()),
     }
     # --no-cov: the repository's coverage threshold applies to the whole suite, not to a selection.
     command = [

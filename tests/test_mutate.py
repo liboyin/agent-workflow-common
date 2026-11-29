@@ -1,6 +1,10 @@
 """Exercise mutate.py with owned Git repositories and nested pytest runs."""
 
+import contextlib
+import os
 import runpy
+import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -522,6 +526,73 @@ def test_with_the_fixture(mandatory):
     assert '[INVALID]' in text, text
     assert 'ERROR tests/test_calc.py::test_with_the_fixture' in text
     assert status == 1
+
+
+# A test that hangs after it starts a child. The child records its group, then waits for the outer
+# test's signal, so it ends even if the run leaks it.
+_HANGING_TEST = '''import subprocess, sys, time
+
+CHILD = """import os, pathlib, sys, time
+marks = pathlib.Path(sys.argv[1])
+(marks / 'started').write_text(str(os.getpgrp()))
+while not (marks / 'go').exists():
+    time.sleep(0.01)
+(marks / 'late').write_text('the child ran after the tool was killed')
+"""
+
+
+def test_hang():
+    subprocess.Popen([sys.executable, '-c', CHILD, {marks!r}])
+    time.sleep(60)
+'''
+
+
+def test_mutate_run_stops_when_the_tool_is_killed_with_its_group(tmp_path, repo):
+    """A kill of the tool's process group, as a harness stops a command, also stops the scratch run."""
+    marks, temporary = tmp_path / 'marks', tmp_path / 'tmp'
+    marks.mkdir()
+    temporary.mkdir()
+    (repo / 'tests/test_hang.py').write_text(_HANGING_TEST.format(marks=str(marks)), encoding='utf-8')
+    git(repo, 'add', 'tests/test_hang.py')
+    git(repo, 'commit', '-qm', 'hang')
+    command = [
+        sys.executable, '-B', str(REFERENCES / 'mutate.py'), '--tests', 'tests/test_hang.py', '--repo', str(repo),
+        '--evidence', str(tmp_path / 'evidence.txt'), '--timeout', '120',
+    ]
+    tool = subprocess.Popen(
+        command, env={**os.environ, 'TMPDIR': str(temporary)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    group = None
+    try:
+        deadline = time.monotonic() + 60
+        while not (marks / 'started').exists():
+            assert tool.poll() is None, 'the tool exited before the hanging test started its child'
+            assert time.monotonic() < deadline, 'the hanging test never started its child'
+            time.sleep(0.02)
+        group = int((marks / 'started').read_text())
+        os.killpg(tool.pid, signal.SIGKILL)
+        tool.wait(timeout=10)
+        # The run checks for its runner every 0.1 s, and only time can show that the child never acts.
+        time.sleep(1.0)
+        (marks / 'go').touch()
+        time.sleep(0.5)
+        assert not (marks / 'late').exists()
+    finally:
+        (marks / 'go').touch()
+        if tool.poll() is None:
+            os.killpg(tool.pid, signal.SIGKILL)
+            tool.wait(timeout=10)
+        if group is not None:  # stop the run that a broken watch leaked
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(group, signal.SIGKILL)
+
+
+def test_mutate_runs_tests_under_xdist_workers(tmp_path, repo):
+    """An xdist worker's parent is pytest, not the tool, so a worker never stops the run as orphaned."""
+    status, text = focused(tmp_path, repo, '--tests', 'tests/test_calc.py', '--tests=-n', '--tests=2')
+    assert status == 0
+    assert 'exit=0 2 passed' in text
 
 
 def test_mutate_counts_a_timeout_as_invalid(tmp_path, repo):
