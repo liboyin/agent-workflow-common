@@ -72,6 +72,10 @@ These rules settle conflicts between documents:
 - One agent at a time changes the repository, its branches and its worktrees, and it runs one workflow command at a time.
 - A reviewer that runs in parallel reads only its own reviewer worktree and its scratch copies.
 
+## Shared workflow releases
+
+Projects SHOULD install and update the shared workflow only from published release tags. A disposable checkout MAY use an untagged revision to validate a release candidate. A published tag gives every checkout the same source revision.
+
 # Design and Documentation
 
 **Design.**

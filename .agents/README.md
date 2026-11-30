@@ -76,14 +76,14 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 ```sh
 .agents/tools/sync.py --check                 # the gate: run from the project's root
 .agents/tools/sync.py PROJECT --ref v4.1.0    # install a release from GitHub
-.agents/tools/sync.py PROJECT --source ../agent-workflow-common             # install that checkout's HEAD
 .agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v4.1.0  # install a tag from that checkout
 ```
+
+The [shared workflow release policy](../WORKFLOW.md#shared-workflow-releases) covers project installs. To test an unreleased candidate in a disposable checkout, pass `--source ../agent-workflow-common` without `--ref`. The installer uses the source checkout's committed `HEAD` and reports that choice.
 
 - `--check` compares the working files with the manifest in the working tree's `agent-workflow.json`. It needs no network and no checkout of `agent-workflow-common`.
 - It does not ask Git whether the manifest or the synced files are committed. CI and `worktree_gates.py prepare` run it on a checkout of a commit, which settles that.
 - It fails if a synced file was edited, removed or replaced, if its mode changed, or if the manifest no longer matches its version.
-- A local checkout without `--ref` installs its committed `HEAD`, never its uncommitted changes, and the install says so.
 - An install fetches the release into a temporary bare repository with no Git template. Git reads none of the caller's system or global configuration there, so no hook runs. The fetch takes a proxy or a CA certificate only from the environment, such as `https_proxy` or `GIT_SSL_CAINFO`.
 - An install reads each file from the release's Git objects, so the bytes are exactly the release's. Like a Git checkout, it applies the umask to each file's mode.
 - It removes each file that the previous release synced and the new one dropped. It refuses a previous manifest that no longer matches its digest, because that manifest decides the removals.

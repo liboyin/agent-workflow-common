@@ -54,6 +54,7 @@ This repository publishes the shared agent workflow that its projects install at
 
 **Releases and tags.**
 
+- [README.md](README.md#make-a-release) describes the release procedure.
 - A release is an annotated tag `vMAJOR.MINOR.PATCH` on `main`. Its message summarizes the release.
 - A project installs a release by its tag, so a tag MUST NOT move once it is pushed.
 - Ask the user before you create a tag, and before every push.

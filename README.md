@@ -98,10 +98,11 @@ python3 .agents/tools/sync.py . --ref <tag>
 
 ## Make a release
 
-1. Commit the change on a work branch, including the version bump (`pyproject.toml` and `uv.lock`), `tasks/TODO.md`, the `DESIGN.md` section heading and example tag updates in the final release candidate. Pass the gate and the review that [AGENTS.md](AGENTS.md) requires, as the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) describes.
-2. With the user's approval, push the branch and open a pull request. CI must pass on it. Agents can check its status with the [GitHub CI commands](.agents/README.md#check-github-ci).
-3. Land the evidence commit on `main` with `worktree_gates.py land`, which fast-forwards `main` to the reviewed tip and that commit. With the user's approval, push `main`. GitHub then marks the pull request as merged.
-4. With the user's approval, tag the landed commit with an annotated tag, such as `git tag -a v4.1.0`, whose message summarizes the release. Then push the tag. A tag never moves once it is pushed, because the projects install by tag.
+1. Prepare the release on a branch named `release/vMAJOR.MINOR.PATCH`. Include the version bump in `pyproject.toml` and `uv.lock`, the update to `tasks/TODO.md`, the release heading in `DESIGN.md` and updated example tags in the candidate.
+2. Run the gates and complete the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure). Append the verdict and evidence in a single commit on the reviewed tip.
+3. With the user's approval, push the release branch to trigger CI. Find the push run for the evidence commit with `gh run list --workflow CI.yaml --event push --branch <release-branch> --commit <evidence-sha>`. Wait for [all CI checks](.agents/README.md#check-github-ci) on that run to pass.
+4. Check that remote `main` is still at the reviewed base and that no local worktree has `main` checked out. Run `worktree_gates.py land` with the finished reviewer worktree, the evidence commit and the completion records. The tool fast-forwards local `main`. With the user's approval, push `main` and verify that the remote branch points to the evidence commit.
+5. With the user's approval, create the annotated release tag on the landed commit. Use `git tag -a vMAJOR.MINOR.PATCH main` with the release version and a message that summarizes the changes. With approval for the tag push, push the tag and verify that it points to the landed commit on the remote. The [tag rules](AGENTS.md#this-repository) apply after publication.
 
 ## Development
 
