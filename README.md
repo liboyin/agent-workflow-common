@@ -52,11 +52,11 @@ A project adopts the workflow once, from a checkout of this repository at the ta
 5. Commit the local files. The install refuses an uncommitted `agent-workflow.json`, because Git holds no copy of it.
 6. Install the release from the project's root, as [Install or update a release](#install-or-update-a-release) describes.
 7. Run `.agents/tools/check_docs.py` and `./run-gates.sh`, and commit the result.
-8. Check the review prompt without a dispatch. Make a commit on a work branch, and prepare a reviewer worktree for it:
+8. On the first review candidate's work branch, check the prompt with a dry run. Replace `T1` with the ID of a completion record committed at the candidate tip.
 
    ```sh
    python3 .agents/skills/adversarial-review/references/worktree_gates.py prepare ../review-check
-   .agents/tools/dispatch.py --target ../review-check --record notes.md --boundary tasks/open/T1.md \
+   .agents/tools/dispatch.py --target ../review-check --record notes.md --boundary tasks/closed/T1.md \
        --purpose 'Check the configuration.' --dry-run
    python3 .agents/skills/adversarial-review/references/worktree_gates.py remove ../review-check
    ```
