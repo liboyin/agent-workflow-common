@@ -16,7 +16,7 @@ description: Independently review non-trivial code, test, or configuration chang
 - An integrated review of a group reassesses the earlier conclusions.
 - Tasks that were already reviewed need a further group review only for integration risks that no review covered. Record that decision.
 
-If you want to reuse earlier gate results or mutation evidence, such as after a cosmetic fix, read [evidence reuse](references/evidence-reuse.md) first. A verdict is never reused, because it covers only the tip that it assessed.
+If you want to reuse earlier mutation evidence, such as after a cosmetic fix, read [evidence reuse](references/evidence-reuse.md) first. A verdict is never reused, because it covers only the tip that it assessed.
 
 ## Reviewer Session
 

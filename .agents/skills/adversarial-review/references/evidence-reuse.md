@@ -1,14 +1,14 @@
 # Evidence Reuse
 
-Read this file if you want to reuse gate results or mutation evidence instead of a new run. Reuse is optional.
+Read this file if you want to reuse mutation evidence. `worktree_gates.py prepare` runs the gates for each new tip. The reviewer relies on the gate results for the prepared tip.
 
 A verdict is never reused. It covers only the tip that it assessed, and `worktree_gates.py land` accepts only that tip as the parent of the evidence commit, as [Land](../SKILL.md#5-land-main-agent) describes.
 
 ## Rules for every reuse
 
 - Record the provenance that [What to record](#what-to-record) lists.
-- If a relevant input changed, or you do not know whether it changed, run the affected checks again.
-- Identical tested content MAY support reuse after a change of commit metadata, but only for checks that do not depend on that metadata.
+- If a relevant input changed, or you do not know whether it changed, run the affected mutants again.
+- Identical tested content MAY support reuse after a change of commit metadata if the affected tests do not depend on that metadata.
 
 ## After a cosmetic fix
 
