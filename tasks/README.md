@@ -66,7 +66,7 @@ Close a task in the candidate, before its review. Do these steps in the closing 
 5. Fix the links that the move changed:
    - Inside the record, a sibling open task becomes `../open/<ID>.md`, and a closed task becomes `<ID>.md`.
    - Fix every link to the record from other files.
-6. Update the documents that the task made stale:
+6. Update only the documents that the task made stale:
    - DESIGN's sections on architecture and deployment, for added or changed modules and for deployment.
    - README's operating sections. Current operations belong in README.
    - TODO's recommended order.
