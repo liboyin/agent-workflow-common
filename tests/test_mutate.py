@@ -51,7 +51,9 @@ def test_mutate_reports_a_killed_mutant_with_its_evidence(tmp_path, repo, capsys
     assert 'FAILED tests/test_calc.py::test_add' in text
     assert 'advice:' not in text
     assert 'a + b' in (repo / CALC).read_text(encoding='utf-8')
-    assert 'Not killed: 0' in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert 'Not killed: 0' in out
+    assert 'KILLED is mechanical: read each BEHAVIORAL line before you accept the kill as evidence.' in out
 
 
 def test_mutate_gives_tests_an_owned_environment(tmp_path, repo, monkeypatch):

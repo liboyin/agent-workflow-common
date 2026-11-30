@@ -137,7 +137,7 @@ At closing, the file gains the `**Outcome:**` line. Preserve its origin, accepte
 - Revalidation: the check of the task against the code.
 - Implementation, or another disposition.
 - Validation: the commands and results, with the revision and environment.
-- Mutation evidence: what was required and what was performed.
+- Mutation evidence: what was required and what was performed. Each accepted kill is traceable to its replacement, test and failure excerpt, as [Evidence Retention](../.agents/skills/adversarial-review/SKILL.md#evidence-retention) requires.
 - Review: the findings, with their validation and dispositions.
 - Host checks.
 - Limitations and cleanup.
