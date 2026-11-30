@@ -18,6 +18,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / '.agents' / 'tools'))
+import common  # noqa: E402
+
 _FAIL_UNDER_RE = re.compile(r'--cov-fail-under=(\d+(?:\.\d+)?)')
 
 
@@ -33,57 +36,23 @@ def read_threshold(root: Path) -> float:
     return threshold
 
 
-def _percentages(summary: dict[str, object]) -> tuple[float | None, float | None]:
-    """Return ``(statement %, branch %)`` from one coverage.py summary mapping."""
-    statements = summary['num_statements']
-    covered_lines = summary['covered_lines']
-    branches = summary['num_branches']
-    covered_branches = summary['covered_branches']
-    if not all(isinstance(v, int) and not isinstance(v, bool) for v in (
-        statements, covered_lines, branches, covered_branches,
-    )):
-        raise ValueError('coverage summary has non-integer counters')
-    assert isinstance(statements, int) and isinstance(covered_lines, int)
-    assert isinstance(branches, int) and isinstance(covered_branches, int)
-    statement_pct = None if statements == 0 else 100.0 * covered_lines / statements
-    branch_pct = None if branches == 0 else 100.0 * covered_branches / branches
-    return statement_pct, branch_pct
-
-
 def evaluate_report(report: dict[str, object], threshold: float) -> bool:
-    """Enforce ``threshold`` on statement and branch coverage for every measured file and total."""
-    totals = report.get('totals')
-    files = report.get('files')
-    if not isinstance(totals, dict) or not isinstance(files, dict):
-        raise ValueError('coverage report lacks totals or files')
-    if 'num_branches' not in totals:
-        raise ValueError('coverage report holds no branch data; set branch = true under [tool.coverage.run]')
-    failures: list[tuple[str, float | None, float | None]] = []
-    for path, entry in sorted(files.items()):
-        if not isinstance(entry, dict) or not isinstance(entry.get('summary'), dict):
-            raise ValueError(f'coverage report entry {path!r} lacks a summary')
-        statement_pct, branch_pct = _percentages(entry['summary'])
-        if (statement_pct is not None and statement_pct < threshold) or (
-            branch_pct is not None and branch_pct < threshold
-        ):
-            failures.append((str(path), statement_pct, branch_pct))
-    total_statement, total_branch = _percentages(totals)
-    if (total_statement is not None and total_statement < threshold) or (
-        total_branch is not None and total_branch < threshold
-    ):
-        failures.append(('TOTAL', total_statement, total_branch))
+    """Enforce ``threshold`` on statement and branch coverage for every measured file and the total.
+
+    ``common.coverage_shortfalls`` owns the calculation, which the installed gate shares.
+
+    Raises:
+        ValueError: If the report is malformed or holds no branch data.
+    """
+    failures, total = common.coverage_shortfalls(report, threshold)
     if failures:
         print(f'\nCoverage below {threshold:g}% (statement/branch):', file=sys.stderr)
-        for path, statement_pct, branch_pct in failures:
-            stmt_text = 'n/a' if statement_pct is None else f'{statement_pct:.1f}%'
-            branch_text = 'n/a' if branch_pct is None else f'{branch_pct:.1f}%'
-            print(f'  {path}: {stmt_text} / {branch_text}', file=sys.stderr)
+        for path, statement, branch in failures:
+            print(f'  {path}: {common.format_percent(statement)} / {common.format_percent(branch)}', file=sys.stderr)
         return False
-    stmt_text = 'n/a' if total_statement is None else f'{total_statement:.1f}%'
-    branch_text = 'n/a' if total_branch is None else f'{total_branch:.1f}%'
     print(
         f'Coverage gate passed: every file and total reach {threshold:g}% '
-        f'(total {stmt_text} statement / {branch_text} branch).',
+        f'(total {common.format_percent(total[1])} statement / {common.format_percent(total[2])} branch).',
     )
     return True
 

@@ -106,3 +106,10 @@ def test_read_threshold_requires_cov_fail_under(tmp_path):
     (tmp_path / 'pyproject.toml').write_text('[project]\nname = "x"\n', encoding='utf-8')
     with pytest.raises(ValueError, match='--cov-fail-under'):
         check_repo_coverage.read_threshold(tmp_path)
+
+
+def test_evaluate_report_rejects_a_missing_counter_as_a_value_error():
+    """A missing counter is a ValueError that main() reports, not an uncaught KeyError."""
+    report = {'totals': {'num_statements': 1, 'covered_lines': 1, 'num_branches': 0}, 'files': {}}
+    with pytest.raises(ValueError, match="invalid coverage report field 'covered_branches'"):
+        check_repo_coverage.evaluate_report(report, 90.0)

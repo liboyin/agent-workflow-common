@@ -144,3 +144,72 @@ def test_the_import_of_common_restores_the_bytecode_setting(tmp_path, monkeypatc
     monkeypatch.setitem(sys.modules, 'sync_probe', module)
     spec.loader.exec_module(module)
     assert sys.dont_write_bytecode is False
+
+
+def _summary(statements, covered_lines, branches, covered_branches):
+    """Return a coverage.py summary with the four counters that the shared calculation reads."""
+    return {
+        'num_statements': statements, 'covered_lines': covered_lines,
+        'num_branches': branches, 'covered_branches': covered_branches,
+    }
+
+
+def _report(files, totals):
+    """Return a coverage.py JSON report of ``files`` (path to summary) and ``totals``."""
+    return {'files': {path: {'summary': summary} for path, summary in files.items()}, 'totals': totals}
+
+
+@pytest.mark.parametrize(('file', 'short'), [
+    (_summary(10, 9, 10, 9), False),
+    (_summary(100, 89, 10, 10), True),
+    (_summary(10, 10, 100, 89), True),
+    (_summary(10, 10, 0, 0), False),
+    (_summary(100, 89, 0, 0), True),
+    (_summary(0, 0, 0, 0), False),
+], ids=['both-at-threshold', 'statement-below', 'branch-below', 'no-branches', 'no-branches-statement-below',
+        'nothing-measured'])
+def test_coverage_shortfalls_applies_the_threshold_to_each_file(file, short):
+    """A file falls short when either measured metric is below the threshold; an unmeasured metric never does."""
+    failures, total = common.coverage_shortfalls(_report({'a.py': file}, _summary(1, 1, 1, 1)), 90.0)
+
+    assert [row[0] for row in failures] == (['a.py'] if short else [])
+    assert total == ('TOTAL', 100.0, 100.0)
+
+
+@pytest.mark.parametrize(('totals', 'expected'), [
+    (_summary(10, 9, 10, 9), []),
+    (_summary(100, 89, 10, 10), [('TOTAL', 89.0, 100.0)]),
+    (_summary(10, 10, 100, 89), [('TOTAL', 100.0, 89.0)]),
+    (_summary(10, 10, 0, 0), []),
+], ids=['both-at-threshold', 'statement-below', 'branch-below', 'no-branches'])
+def test_coverage_shortfalls_applies_the_threshold_to_the_total(totals, expected):
+    """The total falls short on its own, even when every file reaches the threshold."""
+    report = _report({'b.py': _summary(1, 1, 1, 1), 'a.py': _summary(1, 1, 0, 0)}, totals)
+
+    failures, _total = common.coverage_shortfalls(report, 90.0)
+
+    assert failures == expected
+
+
+def test_coverage_shortfalls_lists_files_in_path_order_before_the_total():
+    """Rows come in path order, then TOTAL, and a missing metric is None."""
+    report = _report({'b.py': _summary(10, 5, 0, 0), 'a.py': _summary(10, 10, 4, 2)}, _summary(20, 15, 4, 2))
+
+    failures, total = common.coverage_shortfalls(report, 90.0)
+
+    assert failures == [('a.py', 100.0, 50.0), ('b.py', 50.0, None), ('TOTAL', 75.0, 50.0)]
+    assert total == ('TOTAL', 75.0, 50.0)
+    assert [common.format_percent(value) for value in (None, 89.04)] == ['n/a', '89.0%']
+
+
+@pytest.mark.parametrize(('report', 'message'), [
+    ({}, 'coverage report lacks totals or files'),
+    ({'files': {}, 'totals': {'num_statements': 1, 'covered_lines': 1}}, 'no branch data'),
+    ({'files': {'a.py': {}}, 'totals': _summary(1, 1, 1, 1)}, "entry 'a.py' lacks a summary"),
+    (_report({'a.py': {'num_statements': 1}}, _summary(1, 1, 1, 1)), "invalid coverage report field 'covered_lines'"),
+    (_report({}, {**_summary(1, 1, 1, 1), 'covered_branches': True}), "field 'covered_branches'"),
+], ids=['no-totals', 'no-branch-data', 'no-summary', 'missing-counter', 'boolean-counter'])
+def test_coverage_shortfalls_rejects_a_malformed_report(report, message):
+    """A malformed report raises ValueError, which each gate reports as its own failure."""
+    with pytest.raises(ValueError, match=message):
+        common.coverage_shortfalls(report, 90.0)
