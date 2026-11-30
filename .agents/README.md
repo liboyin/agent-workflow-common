@@ -75,9 +75,9 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 
 ```sh
 .agents/tools/sync.py --check                 # the gate: run from the project's root
-.agents/tools/sync.py PROJECT --ref v4.0.0    # install a release from GitHub
+.agents/tools/sync.py PROJECT --ref v4.1.0    # install a release from GitHub
 .agents/tools/sync.py PROJECT --source ../agent-workflow-common             # install that checkout's HEAD
-.agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v4.0.0  # install a tag from that checkout
+.agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v4.1.0  # install a tag from that checkout
 ```
 
 - `--check` compares the working files with the manifest in the working tree's `agent-workflow.json`. It needs no network and no checkout of `agent-workflow-common`.

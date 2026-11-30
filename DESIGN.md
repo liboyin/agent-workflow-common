@@ -200,9 +200,9 @@ The user accepted D25 to D28 on 29 November 2026 after tagging `v2.0.0`.
 - A project's own `--cov-fail-under` still floors the total, as youtube-collector's T14 found. A project that lowers the threshold lowers that setting too. `.agents/README.md` says so.
 - This repository's own gate stays separate: `tests/check_repo_coverage.py` reads its threshold from `pyproject.toml`.
 
-## 8. Decisions after v4.0.0
+## 8. Decisions for v4.1.0
 
-The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-reviews.md#project-review-of-v300-to-v400).
+The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-reviews.md#project-review-of-v300-to-v400), and D33 when they asked for [T30](tasks/closed/T30.md) and [T31](tasks/closed/T31.md) on the same day.
 
 <a id="d32"></a>**D32: release bundling, single-home group evidence, `run-gates.sh` tests and filesystem scope ([T37](tasks/closed/T37.md)).**
 
@@ -210,3 +210,10 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - **Single-home shared evidence and no `Pending.` stubs.** Completion records omit the final review and evidence sections until landing instead of writing `Pending.` placeholders. For a task group landing together, one anchor record holds the shared review and compact mutation evidence, and each sibling record appends a short verdict and link.
 - **Protect `run-gates.sh` isolation with stubbed-`uv` tests.** `tests/test_run_gates.py` checks `VIRTUAL_ENV` and `UV_PROJECT_ENVIRONMENT` isolation and fail-fast behavior without hard-coding Python versions or exact gate order.
 - **Clarify POSIX filesystem scope for `core.filemode=false`.** All projects run on Linux and macOS with ext4, Btrfs or APFS, which preserve execute bits ([D25](#d25)). `worktree_gates.py` forces `core.filemode=true` so repo-level `core.filemode=false` cannot hide mode flips during review. `sync.py` stays under [D27](#d27), while `--check` inspects file modes directly.
+
+<a id="d33"></a>**D33: no verdict reuse, traceable kills and one coverage calculation ([T30](tasks/closed/T30.md) and [T31](tasks/closed/T31.md)).**
+
+- **A verdict covers only the tip that it assessed.** The cosmetic-follow-up shortcut of the evidence-reuse guide had no landing path under [D18](#d18), so it is removed. A cosmetic fix gets a follow-up review, which MAY reuse mutation evidence whose inputs did not change.
+- **The boundary at the tip is the closed record.** The candidate closes each task before its review, so the dispatch names `tasks/closed/<ID>.md`.
+- **`KILLED` is mechanical, and a durable record traces each accepted kill.** `mutate.py` says so in its description and its report. The completion record keeps each accepted kill's replacement, failing test and failure excerpt. The records from T2 to T35 lack these details, and their evidence files were temporary.
+- **`common.py` owns the coverage arithmetic.** `coverage_shortfalls` applies the threshold to each file and the total, on Python 3.9. `check_coverage.py` keeps its package discovery and `COVERAGE_THRESHOLD`, and `tests/check_repo_coverage.py` keeps the threshold of `pyproject.toml` ([D28](#d28)).

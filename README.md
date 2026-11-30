@@ -94,14 +94,14 @@ From the project's root, with a clean working tree in the paths that the release
 python3 .agents/tools/sync.py . --ref <tag>
 ```
 
-`<tag>` is the release, such as `v4.0.0`. The install sees only the edits that `git status` reports, and the [installer reference](.agents/README.md#syncpy) names the edits that Git hides. The first install runs `sync.py` from a checkout of this repository, naming the project. For updates, follow the [update steps](.agents/README.md#update-to-a-release), and see [.agents/README.md](.agents/README.md#syncpy) for all arguments, safety guards and `--check` details.
+`<tag>` is the release, such as `v4.1.0`. The install sees only the edits that `git status` reports, and the [installer reference](.agents/README.md#syncpy) names the edits that Git hides. The first install runs `sync.py` from a checkout of this repository, naming the project. For updates, follow the [update steps](.agents/README.md#update-to-a-release), and see [.agents/README.md](.agents/README.md#syncpy) for all arguments, safety guards and `--check` details.
 
 ## Make a release
 
 1. Commit the change on a work branch, including the version bump (`pyproject.toml` and `uv.lock`), `tasks/TODO.md`, the `DESIGN.md` section heading and example tag updates in the final release candidate. Pass the gate and the review that [AGENTS.md](AGENTS.md) requires, as the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) describes.
 2. With the user's approval, push the branch and open a pull request. CI must pass on it. Agents can check its status with the [GitHub CI commands](.agents/README.md#check-github-ci).
 3. Land the evidence commit on `main` with `worktree_gates.py land`, which fast-forwards `main` to the reviewed tip and that commit. With the user's approval, push `main`. GitHub then marks the pull request as merged.
-4. With the user's approval, tag the landed commit with an annotated tag, such as `git tag -a v4.0.0`, whose message summarizes the release. Then push the tag. A tag never moves once it is pushed, because the projects install by tag.
+4. With the user's approval, tag the landed commit with an annotated tag, such as `git tag -a v4.1.0`, whose message summarizes the release. Then push the tag. A tag never moves once it is pushed, because the projects install by tag.
 
 ## Development
 
