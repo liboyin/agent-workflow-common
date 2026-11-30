@@ -161,7 +161,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 
 The user accepted D25 to D28 on 29 November 2026 after tagging `v2.0.0`.
 
-<a id="d25"></a>**D25: POSIX-only support (Linux and macOS).** The shared tools, scripts and tests target Linux and macOS on POSIX filesystems that preserve execute bits, specifically ext4, Btrfs and APFS. Windows and mounts without POSIX execute-bit support are out of scope ([T22](tasks/closed/T22.md)).
+<a id="d25"></a>**D25: POSIX-only support (Linux and macOS).** The shared tools, scripts and tests target Linux and macOS on POSIX filesystems that preserve execute bits, such as ext4, Btrfs, APFS or the OverlayFS of a Docker container. Windows and mounts without POSIX execute-bit support are out of scope ([T22](tasks/closed/T22.md)). On 30 November 2026, the user widened the list of three filesystems to this capability, after a project's dev container on OverlayFS looked unsupported.
 
 <a id="d26"></a>**D26: shared tool module (`common.py`) and Python coverage gate (`check_coverage.py`).** This updates [D4](#d4), [D7](#d7), [D9](#d9), [D10](#d10), [D13](#d13) and [D24](#d24).
 
@@ -209,7 +209,7 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - **Release preparation stays in the reviewed candidate.** The final candidate before a tag includes the version bump (`pyproject.toml` and `uv.lock`), `tasks/TODO.md`, the `DESIGN.md` section heading and example tag updates, so `main` receives no unreviewed post-landing release commits.
 - **Single-home shared evidence and no `Pending.` stubs.** Completion records omit the final review and evidence sections until landing instead of writing `Pending.` placeholders. For a task group landing together, one anchor record holds the shared review and compact mutation evidence, and each sibling record appends a short verdict and link.
 - **Protect `run-gates.sh` isolation with stubbed-`uv` tests.** `tests/test_run_gates.py` checks `VIRTUAL_ENV` and `UV_PROJECT_ENVIRONMENT` isolation and fail-fast behavior without hard-coding Python versions or exact gate order.
-- **Clarify POSIX filesystem scope for `core.filemode=false`.** All projects run on Linux and macOS with ext4, Btrfs or APFS, which preserve execute bits ([D25](#d25)). `worktree_gates.py` forces `core.filemode=true` so repo-level `core.filemode=false` cannot hide mode flips during review. `sync.py` stays under [D27](#d27), while `--check` inspects file modes directly.
+- **Clarify POSIX filesystem scope for `core.filemode=false`.** All projects run on Linux and macOS on filesystems that preserve execute bits ([D25](#d25)). `worktree_gates.py` forces `core.filemode=true` so repo-level `core.filemode=false` cannot hide mode flips during review. `sync.py` stays under [D27](#d27), while `--check` inspects file modes directly.
 
 <a id="d33"></a>**D33: no verdict reuse, traceable kills and one coverage calculation ([T30](tasks/closed/T30.md) and [T31](tasks/closed/T31.md)).**
 

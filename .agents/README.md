@@ -15,7 +15,7 @@ A project keeps its own rules in files that a sync never touches: AGENTS.md, `.a
 
 ## Python versions
 
-All tools and scripts target Linux and macOS on ext4, Btrfs and APFS, which preserve POSIX execute bits. Windows and mounts without POSIX execute-bit support are not supported.
+All tools and scripts target Linux and macOS on a filesystem that preserves POSIX execute bits, such as ext4, Btrfs, APFS or the OverlayFS of a Docker container. Windows and mounts without POSIX execute-bit support are not supported.
 
 | File | Minimum Python | Runs on |
 |---|---|---|
