@@ -78,7 +78,7 @@ def test_repo_gate_rejects_low_branch_or_single_file_coverage_despite_high_combi
     """A 50% project branch rate or 50% single-file statement rate must fail even when combined coverage >= 90%."""
     result = _run_miniature_project(tmp_path, low_source, test_body)
 
-    assert result.returncode == 1, result.stdout + result.stderr
+    assert result.returncode == 1, f'exit {result.returncode}, expected 1\n{result.stdout}{result.stderr}'
     assert 'Coverage below 90% (statement/branch):' in result.stderr
     assert expected in result.stderr
 
@@ -91,7 +91,7 @@ def test_repo_gate_passes_when_every_file_and_metric_reaches_threshold(tmp_path)
         "    assert covered['decision'](True) == 1\n    assert covered['decision'](False) == 0\n",
     )
 
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 0, f'exit {result.returncode}, expected 0\n{result.stdout}{result.stderr}'
     assert 'Coverage gate passed: every file and total reach 90%' in result.stdout
 
 

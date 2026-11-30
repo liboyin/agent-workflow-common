@@ -643,7 +643,7 @@ def test_the_package_is_measured_although_the_project_measures_another_source(tm
     """The probe of finding 2: the project measures only other, and the untested example still fails the gate."""
     result = run_real_gate(tmp_path, {**EXAMPLE, **OTHER}, '--cov=other --cov-branch')
 
-    assert result.returncode == 1, result.stdout + result.stderr
+    assert result.returncode == 1, f'exit {result.returncode}, expected 1\n{result.stdout}{result.stderr}'
     assert '\n  example/__init__.py: 0.0% / n/a\n' in result.stderr
     assert 'other/__init__.py' not in result.stderr
     assert 'lacks these modules' not in result.stderr
@@ -653,7 +653,7 @@ def test_the_probe_passes_once_a_test_covers_the_package(tmp_path):
     """The same project passes when its tests cover example, so the gate measures it without the project's help."""
     result = run_real_gate(tmp_path, {**EXAMPLE, **OTHER, **TESTS_EXAMPLE}, '--cov=other --cov-branch')
 
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 0, f'exit {result.returncode}, expected 0\n{result.stdout}{result.stderr}'
     assert 'Coverage gate passed: every file and the total reach 100%' in result.stdout
 
 
@@ -673,9 +673,9 @@ def test_a_further_source_of_the_project_stays_measured(tmp_path, tested):
     result = run_real_gate(tmp_path, files, '--cov=example --cov=scripts --cov-branch')
 
     if tested:
-        assert result.returncode == 0, result.stdout + result.stderr
+        assert result.returncode == 0, f'exit {result.returncode}, expected 0\n{result.stdout}{result.stderr}'
     else:
-        assert result.returncode == 1, result.stdout + result.stderr
+        assert result.returncode == 1, f'exit {result.returncode}, expected 1\n{result.stdout}{result.stderr}'
         assert '\n  scripts/__init__.py: 50.0% / n/a\n' in result.stderr
         assert 'example/' not in result.stderr
 
@@ -686,7 +686,7 @@ def test_a_module_that_no_test_imports_fails_the_gate(tmp_path):
 
     result = run_real_gate(tmp_path, files, '--cov=example --cov-branch')
 
-    assert result.returncode == 1, result.stdout + result.stderr
+    assert result.returncode == 1, f'exit {result.returncode}, expected 1\n{result.stdout}{result.stderr}'
     assert '\n  example/extra.py: 0.0% / n/a\n' in result.stderr
 
 
@@ -700,7 +700,7 @@ def test_a_setting_that_drops_a_module_of_the_package_fails_the_gate(tmp_path, a
 
     result = run_real_gate(tmp_path, files, addopts, coverage_settings)
 
-    assert result.returncode == 1, result.stdout + result.stderr
+    assert result.returncode == 1, f'exit {result.returncode}, expected 1\n{result.stdout}{result.stderr}'
     assert 'check-coverage: the coverage report lacks these modules of example:\n  example/extra.py\nMeasure' in (
         result.stderr
     )
