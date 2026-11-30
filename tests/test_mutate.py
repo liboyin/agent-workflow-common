@@ -272,6 +272,17 @@ def test_candidate_digest_tells_apart_a_mode_change_and_a_kind_change(tmp_path):
     assert len({plain, executable, link}) == 3
 
 
+def test_candidate_digest_preserves_a_symlink_targets_trailing_slash(tmp_path):
+    """A slash can change a link's behavior even when pathlib normalizes the target to the same path."""
+    (tmp_path / 'target').write_text('content', encoding='utf-8')
+    link = tmp_path / 'candidate'
+    link.symlink_to('target')
+    readable = mutate.candidate_digest(tmp_path, ['candidate', 'target'])
+    link.unlink()
+    link.symlink_to('target/')
+    assert mutate.candidate_digest(tmp_path, ['candidate', 'target']) != readable
+
+
 @pytest.mark.parametrize('arguments', [[], ['mutants.py', '--tests', 'tests/test_calc.py']])
 def test_mutate_requires_either_a_mutants_file_or_tests(arguments, capsys):
     """The two modes exclude each other, and one of them is required."""

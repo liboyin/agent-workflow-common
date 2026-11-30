@@ -357,7 +357,8 @@ def candidate_digest(tree: Path, names: list[str]) -> str:
     for name in names:
         path = tree / name
         if path.is_symlink():
-            kind, content = b'link', os.fsencode(path.readlink())
+            # Path.readlink() drops a trailing slash, which can change how a link resolves.
+            kind, content = b'link', os.readlink(os.fsencode(path))
         else:
             kind, content = b'file %o' % stat.S_IMODE(path.stat().st_mode), path.read_bytes()
         for field in (os.fsencode(name), kind, content):
