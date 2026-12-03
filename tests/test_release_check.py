@@ -255,8 +255,10 @@ def test_a_lightweight_remote_tag_fails_although_the_local_tag_is_annotated(rele
     git(release.repo, 'tag', VERSION, release.evidence)
     git(release.repo, 'push', '-q', 'origin', VERSION)
     git(release.repo, 'tag', '-f', '-a', '-m', 'release', VERSION, release.evidence)
-    status, results = release.run('published', capsys)
-    assert (status, results['annotated'], results['tag'], results['remote tag']) == (1, 'PASS', 'PASS', 'FAIL')
+    assert release_check.main([VERSION, 'published', '--repo', str(release.repo)]) == 1
+    out = capsys.readouterr().out
+    assert f'FAIL remote tag: origin tag {VERSION} is lightweight' in out
+    assert 'PASS annotated' in out
     assert release.run('ci', capsys)[1]['remote tag'] == 'FAIL'
 
 
