@@ -52,8 +52,12 @@ class Release:
             encoding='utf-8',
         )
         ssh.chmod(0o755)
-        monkeypatch.setenv('GIT_SSH_COMMAND', str(ssh))
+        # GIT_SSH runs the path itself, with no shell, so a space in it stays one word.
+        monkeypatch.setenv('GIT_SSH', str(ssh))
         monkeypatch.setenv('GIT_SSH_VARIANT', 'simple')
+        # Only the local and ssh transports, which never leave the owned directory, may run, so a check that
+        # reaches ls-remote with another URL fails instead of sending a request.
+        monkeypatch.setenv('GIT_ALLOW_PROTOCOL', 'file:ssh')
         git(self.repo, 'remote', 'add', 'origin', GITHUB_URL)
         git(self.repo, 'push', '-q', 'origin', 'main')
         git(self.repo, 'branch', '-q', BRANCH)
