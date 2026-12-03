@@ -8,7 +8,8 @@ as ``PASS``, ``WAIT`` or ``FAIL`` with its evidence, and exits 0 only when every
   branch ``release/VERSION`` exists, and its tip, the evidence commit, has one parent and sets the version in
   ``pyproject.toml``. The remote branch points to that commit. In the GitHub repository that the remote's URL
   names, the newest pull request from the branch to ``main`` is an open draft, or GitHub merged it as the
-  evidence commit itself, and the newest pull request run of ``CI.yaml`` for that commit succeeded. A remote
+  evidence commit itself. The newest run of ``CI.yaml`` for that commit in that pull request succeeded, and the
+  base that it merged is an ancestor of the evidence commit. A remote
   tag of the version, if any, is annotated and points to that commit.
 - ``land``: before ``worktree_gates.py land``. Every check of ``ci``, and local ``main`` equals remote
   ``main``, is an ancestor of the evidence commit, and no worktree has it checked out.
@@ -21,7 +22,7 @@ A CI run that has not finished is ``WAIT``: check again later. The exit status i
 a missing ``gh`` command.
 
 The tool is local to agent-workflow-common and is not published. It reads the remote with ``git ls-remote``
-and the CI result with ``gh run list``, so it needs the network, Git and an authenticated GitHub CLI. It
+and the pull request and its CI run with ``gh``, so it needs the network, Git and an authenticated GitHub CLI. It
 needs Python 3.9 or later and uses only the standard library.
 """
 
@@ -119,27 +120,43 @@ def github_repository(repo: Path, remote: str) -> str:
     return f'github.com/{match[1]}'
 
 
-def ci_run(repo: Path, github: str, branch: str, sha: str) -> Result:
-    """Judge the newest pull request run of the CI workflow of ``github`` for the evidence commit on the release branch.
+def ci_run(repo: Path, github: str, number: int, sha: str) -> Result:
+    """Judge the newest pull request run of the CI workflow of ``github`` for the evidence commit in a pull request.
 
-    A pull request run tests the evidence commit merged into the pull request's base. The landing fast-forwards
-    ``main`` to the evidence commit, so that merge has the tree of the evidence commit.
+    A pull request run tests its head commit merged into the pull request's base, and pull requests to different
+    bases can share a head commit. The run must therefore belong to the release's pull request, and the base that
+    it merged must be an ancestor of the evidence commit. That merge then has the tree of the evidence commit, to
+    which the landing fast-forwards ``main``. ``gh run list`` names no pull request, so the REST API answers.
     """
+    host, name = github.split('/', 1)
     output = _run(
-        ['gh', 'run', 'list', '--repo', github, '--workflow', WORKFLOW, '--event', 'pull_request', '--branch', branch,
-         '--commit', sha, '--limit', '1', '--json', 'databaseId,headSha,status,conclusion,url'],
+        ['gh', 'api', '--hostname', host,
+         f'repos/{name}/actions/workflows/{WORKFLOW}/runs?event=pull_request&head_sha={sha}&per_page=100'],
         repo,
     )
     try:
-        runs = json.loads(output)
-    except ValueError:
-        raise CannotCheck(f'gh run list printed no JSON: {output.strip()!r}') from None
+        runs = [
+            (run, pr) for run in json.loads(output)['workflow_runs']
+            for pr in run.get('pull_requests') or [] if pr.get('number') == number
+        ]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise CannotCheck(f'gh api printed no workflow runs: {output.strip()[:200]!r}') from None
     if not runs:
-        return Result('WAIT', 'ci', f'no pull request run of {WORKFLOW} for {sha} on {branch} yet')
-    run = runs[0]
-    where = run.get('url', run.get('databaseId'))
-    if run.get('headSha') != sha:
-        return Result('FAIL', 'ci', f'the newest run {where} tested {run.get("headSha")}, not {sha}')
+        return Result('WAIT', 'ci', f'no pull request run of {WORKFLOW} for {sha} in pull request #{number} yet')
+    run, pr = runs[0]
+    where = run.get('html_url', run.get('id'))
+    if run.get('head_sha') != sha:
+        return Result('FAIL', 'ci', f'the newest run {where} tested {run.get("head_sha")}, not {sha}')
+    base = pr.get('base') or {}
+    if base.get('ref') != 'main':
+        return Result('FAIL', 'ci', f'run {where} tested a merge into {base.get("ref")}, not into main')
+    base_sha = str(base.get('sha'))
+    ancestor = subprocess.run(
+        ['git', 'merge-base', '--is-ancestor', '--end-of-options', base_sha, sha], cwd=repo,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+    ).returncode == 0
+    if not ancestor:
+        return Result('FAIL', 'ci', f'run {where} tested a merge into {base_sha}, not a known ancestor of {sha}')
     if run.get('status') != 'completed':
         return Result('WAIT', 'ci', f'run {where} is {run.get("status")}')
     if run.get('conclusion') != 'success':
@@ -147,8 +164,8 @@ def ci_run(repo: Path, github: str, branch: str, sha: str) -> Result:
     return Result('PASS', 'ci', f'run {where} succeeded')
 
 
-def pull_request(repo: Path, github: str, branch: str, sha: str) -> Result:
-    """Judge the newest pull request from the release branch of ``github`` to ``main``.
+def pull_request(repo: Path, github: str, branch: str, sha: str) -> tuple[Result, int | None]:
+    """Judge the newest pull request from the release branch of ``github`` to ``main``, and return its number.
 
     GitHub cannot merge a draft, so an open draft guards the reviewed evidence commit against GitHub's merge
     methods, which each create a new commit. Once the landing pushes ``main``, GitHub marks the pull request as
@@ -165,20 +182,21 @@ def pull_request(repo: Path, github: str, branch: str, sha: str) -> Result:
     except (ValueError, AttributeError):
         raise CannotCheck(f'gh pr list printed no list of pull requests: {output.strip()!r}') from None
     if not found:
-        return Result('FAIL', 'pull request', f'no pull request from {branch} to main; open it with --draft')
+        return Result('FAIL', 'pull request', f'no pull request from {branch} to main; open it with --draft'), None
     pr = found[0]
-    where = pr.get('url', pr.get('number'))
+    number = pr.get('number')
+    where = pr.get('url', number)
     state = pr.get('state')
     if state == 'OPEN':
         if pr.get('isDraft') is True:
-            return Result('PASS', 'pull request', f'{where} is an open draft')
-        return Result('FAIL', 'pull request', f'{where} is ready to merge; make it a draft with gh pr ready --undo')
+            return Result('PASS', 'pull request', f'{where} is an open draft'), number
+        return Result('FAIL', 'pull request', f'{where} is ready to merge; make it a draft: gh pr ready --undo'), number
     if state == 'MERGED':
         merged = (pr.get('mergeCommit') or {}).get('oid')
         if merged == sha:
-            return Result('PASS', 'pull request', f'{where} is merged as {sha}')
-        return Result('FAIL', 'pull request', f'{where} was merged as {merged}, not as {sha}')
-    return Result('FAIL', 'pull request', f'{where} is {state}')
+            return Result('PASS', 'pull request', f'{where} is merged as {sha}'), number
+        return Result('FAIL', 'pull request', f'{where} was merged as {merged}, not as {sha}'), number
+    return Result('FAIL', 'pull request', f'{where} is {state}'), number
 
 
 def _equal(name: str, actual: str | None, expected: str, what: str) -> Result:
@@ -238,8 +256,12 @@ def check(repo: Path, version: str, stage: str, remote: str = 'origin') -> list[
         results.append(_equal('pushed', remote_sha.get(f'refs/heads/{branch}'), evidence, f'{remote}/{branch}'))
         if tag_pushed:
             results.append(remote_tag_result())
-        results.append(pull_request(repo, github, branch, evidence))
-        results.append(ci_run(repo, github, branch, evidence))
+        opened, number = pull_request(repo, github, branch, evidence)
+        results.append(opened)
+        if number is None:
+            results.append(Result('FAIL', 'ci', 'no pull request whose run could be found'))
+        else:
+            results.append(ci_run(repo, github, number, evidence))
     if stage == 'land':
         main = _local(repo, 'refs/heads/main')
         remote_main = remote_sha.get('refs/heads/main')

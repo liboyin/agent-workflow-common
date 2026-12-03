@@ -42,6 +42,7 @@ class Release:
         self.write_version('1.0.0')
         git(self.repo, 'add', 'pyproject.toml')
         git(self.repo, 'commit', '-q', '-m', 'base')
+        self.base = git(self.repo, 'rev-parse', 'HEAD').strip()
         git(tmp_path, 'init', '-q', '--bare', str(self.origin))
         # The remote is a GitHub URL. A stand-in for ssh serves each path under /example/ from the owned
         # directory hosted/example/, so Git resolves, pushes and lists the remote with no network.
@@ -88,11 +89,16 @@ class Release:
         """Write ``pyproject.toml`` with the version into the main checkout."""
         (self.repo / 'pyproject.toml').write_text(f'[project]\nversion = "{version}"\n', encoding='utf-8')
 
-    def ci(self, status, conclusion, sha=None):
-        """Make the stub report one run with the status and the conclusion, for ``sha`` or the evidence commit."""
-        run = {'databaseId': 7, 'headSha': sha or self.evidence, 'status': status, 'conclusion': conclusion,
-               'url': 'https://example.invalid/runs/7'}
-        self.gh_output.write_text(json.dumps([run]), encoding='utf-8')
+    def ci(self, status, conclusion, sha=None, number=3, base_ref='main', base_sha=None):
+        """Make the stub report one run of pull request ``number`` with the status and the conclusion.
+
+        The run tested ``sha``, by default the evidence commit, merged into ``base_ref`` at ``base_sha``, by default
+        the base commit of ``main``.
+        """
+        run = {'id': 7, 'head_sha': sha or self.evidence, 'status': status, 'conclusion': conclusion,
+               'html_url': 'https://example.invalid/runs/7',
+               'pull_requests': [{'number': number, 'base': {'ref': base_ref, 'sha': base_sha or self.base}}]}
+        self.gh_output.write_text(json.dumps({'workflow_runs': [run]}), encoding='utf-8')
 
     def pr(self, state, draft=False, merged_as=None, fork_first=False):
         """Make the stub report one pull request from the release branch, after a fork's open draft if asked."""
@@ -138,8 +144,9 @@ def test_ci_passes_for_a_pushed_evidence_commit_with_a_successful_run(release, c
     assert set(results.values()) == {'PASS'}
     assert set(results) == {'evidence', 'version', 'pushed', 'pull request', 'ci'}
     calls = release.gh_calls.read_text(encoding='utf-8')
-    assert f'--branch {BRANCH} --commit {release.evidence}' in calls
-    assert '--repo github.com/example/project --workflow CI.yaml --event pull_request' in calls
+    assert '--repo github.com/example/project --head release/v1.1.0 --base main' in calls
+    assert ('api --hostname github.com repos/example/project/actions/workflows/CI.yaml/runs'
+            f'?event=pull_request&head_sha={release.evidence}&' in calls)
 
 
 def test_ci_fails_before_the_branch_is_pushed(release, capsys):
@@ -173,8 +180,36 @@ def test_ci_waits_for_a_running_run_and_fails_an_unsuccessful_one(release, capsy
 def test_ci_waits_when_no_run_exists(release, capsys):
     """A pull request whose run has not appeared yet waits."""
     release.push_branch()
-    release.gh_output.write_text('[]', encoding='utf-8')
+    release.gh_output.write_text('{"workflow_runs": []}', encoding='utf-8')
     assert release.run('ci', capsys)[1]['ci'] == 'WAIT'
+
+
+def test_ci_needs_a_run_of_the_release_pull_request_that_merged_an_ancestor_of_main(release, capsys):
+    """Pull requests to other bases can share the head commit, and each run tests a merge into its own base."""
+    release.push_branch()
+    release.ci('completed', 'success', number=4)
+    assert release.run('ci', capsys)[1]['ci'] == 'WAIT'
+    release.ci('completed', 'success', base_ref='staging')
+    assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 1
+    assert 'tested a merge into staging, not into main' in capsys.readouterr().out
+    git(release.repo, 'commit', '-q', '--allow-empty', '-m', 'main moved on')
+    moved = git(release.repo, 'rev-parse', 'HEAD').strip()
+    for base_sha in (moved, '1' * 40, '--help'):
+        release.ci('completed', 'success', base_sha=base_sha)
+        assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 1
+        assert f'tested a merge into {base_sha}, not a known ancestor of' in capsys.readouterr().out
+    release.ci('completed', 'success', base_sha=release.evidence)
+    assert release.run('ci', capsys)[1]['ci'] == 'PASS'
+
+
+def test_ci_fails_without_a_pull_request_whose_run_it_could_find(release, capsys):
+    """Without the release's pull request, no run can be bound to it."""
+    release.push_branch()
+    release.pr_output.write_text('[]', encoding='utf-8')
+    assert release.run('ci', capsys)[1] == {'evidence': 'PASS', 'version': 'PASS', 'pushed': 'PASS',
+                                            'pull request': 'FAIL', 'ci': 'FAIL'}
+    assert 'run list' not in release.gh_calls.read_text(encoding='utf-8')
+    assert 'actions' not in release.gh_calls.read_text(encoding='utf-8')
 
 
 def test_ci_fails_a_run_of_another_commit(release, capsys):
@@ -351,6 +386,7 @@ def test_the_ci_query_follows_a_rewrite_of_the_remote_url(release, capsys):
     assert release.run('ci', capsys)[0] == 0
     calls = release.gh_calls.read_text(encoding='utf-8')
     assert '--repo github.com/example/fork ' in calls
+    assert 'repos/example/fork/actions' in calls
     assert 'example/project' not in calls
 
 
@@ -389,7 +425,11 @@ def test_a_failing_or_missing_gh_stops_the_check(release, capsys, monkeypatch):
     monkeypatch.delenv('GH_STATUS')
     release.gh_output.write_text('not json', encoding='utf-8')
     assert release_check.main(arguments) == 2
-    assert 'printed no JSON' in capsys.readouterr().err
+    assert 'gh api printed no workflow runs' in capsys.readouterr().err
+    for output in ('[]', '{"workflow_runs": [{"pull_requests": 3}]}'):
+        release.gh_output.write_text(output, encoding='utf-8')
+        assert release_check.main(arguments) == 2
+        assert 'gh api printed no workflow runs' in capsys.readouterr().err
     # Only Git and what the ssh stand-in runs are on PATH, so a real gh of the host can never run.
     only_git = release.repo.parent / 'only-git'
     only_git.mkdir()
