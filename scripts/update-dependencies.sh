@@ -3,7 +3,7 @@
 # lock changes: rebuilding an environment never rewrites it (.agents/README.md, "Updating
 # dependencies").
 #
-# Usage: ./update-dependencies.sh [package...]
+# Usage: scripts/update-dependencies.sh [package...]
 #   With no packages, every locked package moves to the newest version pyproject.toml allows.
 #   With packages, only those move (plus whatever their new versions require), e.g. pytest or
 #   requests.
@@ -19,7 +19,7 @@
 # This file is synced from agent-workflow-common. Change it there.
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 upgrade_args=(--upgrade)
 if [ "$#" -gt 0 ]; then

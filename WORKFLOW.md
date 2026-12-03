@@ -173,7 +173,8 @@ The governance files are AGENTS.md, this file, [STYLE.md](STYLE.md), [tasks/READ
 **Gates.**
 
 - The final candidate of every non-trivial change MUST pass every gate in the tree that is validated. README describes how they run.
-- `./run-gates.sh` at the project's root is the one gate command. CI, the main agent and the review procedure run it and nothing else. AGENTS.md says what it runs.
+- `scripts/run-gates.sh` is the one gate command. CI, the main agent and the review procedure run it and nothing else. AGENTS.md says what it runs.
+- A project keeps its scripts in `scripts/`, such as the gate command and the synced `scripts/update-dependencies.sh`. [.agents/README.md](.agents/README.md#project-scripts) describes the layout.
 - A project that installs a release MUST run `.agents/tools/sync.py --check` in it. [.agents/README.md](.agents/README.md#run-gatessh) gives the default script of a Python project.
 - A configuration-only change needs the gates too.
 - Resolve new warnings, and explain each accepted tooling warning.
@@ -198,7 +199,7 @@ The governance files are AGENTS.md, this file, [STYLE.md](STYLE.md), [tasks/READ
 - For a governance edit, check that it preserves the accepted safeguards and authorization boundaries. The edit also needs the user's review under [Governance Files](#governance-files).
 - Documentation that a tool consumes as executable input or configuration is not exempt.
 
-**Documentation check.** Every change that touches a Markdown file MUST pass `.agents/tools/check_docs.py` before the commit. `./run-gates.sh` runs it too, and projects with `changed_lines_only` can pass `--base COMMIT` to verify committed ranges. [.agents/README.md](.agents/README.md#check_docspy) describes the check.
+**Documentation check.** Every change that touches a Markdown file MUST pass `.agents/tools/check_docs.py` before the commit. `scripts/run-gates.sh` runs it too, and projects with `changed_lines_only` can pass `--base COMMIT` to verify committed ranges. [.agents/README.md](.agents/README.md#check_docspy) describes the check.
 
 **Shared tools.** The shared tools live in `.agents/tools/`, and [.agents/README.md](.agents/README.md) describes them.
 

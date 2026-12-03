@@ -12,7 +12,7 @@ A project adopts the workflow once, from a checkout of this repository at the ta
 
 ### Prerequisites
 
-- A POSIX environment (Linux or macOS), Git, and [uv](https://docs.astral.sh/uv/) for `update-dependencies.sh`. Windows is not supported ([D25](DESIGN.md#d25)).
+- A POSIX environment (Linux or macOS), Git, and [uv](https://docs.astral.sh/uv/) for `scripts/update-dependencies.sh`. Windows is not supported ([D25](DESIGN.md#d25)).
 - The Python versions and test packages listed in [.agents/README.md](.agents/README.md#python-versions), plus mypy and ruff for the default gates.
 - Exclude `.agents` from the project's ruff run (`extend-exclude = [".agents"]` under `[tool.ruff]`), because this repository lints the synced tools under its own rules.
 - One package at the repository root ([D13](DESIGN.md#d13)), matching `pyproject.toml`'s `[project].name` (dashes as underscores) and `agent-workflow.json`'s `package` key. A `src/` layout is not supported.
@@ -33,7 +33,7 @@ A project adopts the workflow once, from a checkout of this repository at the ta
 | `tests/README.md.template` | `tests/README.md` | The conventions of the tests |
 | `.agents/review-profile.md.template` | `.agents/review-profile.md` | The review focus areas and the scratch-copy safety rules |
 | `tasks/TODO.md.template`, `tasks/open/`, `tasks/closed/` | The same paths | The task index and the task directories |
-| `run-gates.sh` | `run-gates.sh` | The default gate script |
+| `scripts/run-gates.sh` | `scripts/run-gates.sh` | The default gate script |
 | `agent-workflow.json` | `agent-workflow.json` | The `package` key and the reviewer's `dispatch` settings |
 
 1. Commit the project's current state, so that the install starts from a clean working tree.
@@ -47,11 +47,11 @@ A project adopts the workflow once, from a checkout of this repository at the ta
    done
    ```
 
-3. Replace each placeholder in angle brackets. Replace each `my_app`, in `run-gates.sh`, `agent-workflow.json` and AGENTS.md, with the package.
+3. Replace each placeholder in angle brackets. Replace each `my_app`, in `scripts/run-gates.sh`, `agent-workflow.json` and AGENTS.md, with the package.
 4. Choose the reviewer's model and effort in `agent-workflow.json`. Under a harness other than Codex, record the user's approval for unsandboxed dispatch in AGENTS.md.
 5. Commit the local files. The install refuses an uncommitted `agent-workflow.json`, because Git holds no copy of it.
 6. Install the release from the project's root, as [Install or update a release](#install-or-update-a-release) describes.
-7. Run `.agents/tools/check_docs.py` and `./run-gates.sh`, and commit the result.
+7. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the result.
 8. On the first review candidate's work branch, check the prompt with a dry run. Replace `T1` with the ID of a completion record committed at the candidate tip.
 
    ```sh
@@ -82,8 +82,8 @@ A project that already holds copies of the shared files keeps its own rules and 
    - A test without a counterpart marks a guard that the release may lack. Probe the release for it in a scratch copy.
    - Report each gap that the probe confirms as a task here, and land the switch-over only on a release that fixes it.
 7. Change each reference to an old path of a tool into its path under `.agents/tools/` or `.agents/skills/`. Repoint each link to a heading that the reduced AGENTS.md lost. WORKFLOW.md has the same headings, and `check_docs.py` lists the broken links.
-8. Write `run-gates.sh` from its template, and add the project's own gates to it.
-9. Run `.agents/tools/check_docs.py` and `./run-gates.sh`, and commit the switch-over on the work branch as one change.
+8. Write `scripts/run-gates.sh` from its template, and add the project's own gates to it.
+9. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the switch-over on the work branch as one change.
 10. Pass the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) on the range of that branch, and land it.
 
 ## Install or update a release
@@ -113,7 +113,7 @@ python3 .agents/tools/sync.py . --ref <tag>
 The project uses [uv](https://docs.astral.sh/uv/). `uv sync --locked` creates the venv on Python 3.9, which `.python-version` pins. Run the gate before a commit:
 
 ```sh
-./run-gates.sh
+scripts/run-gates.sh
 ```
 
 - It runs `pytest -n auto` on Python 3.9 and the newest stable Python, plus mypy on 3.9 and 3.11+, ruff on the newest Python, and `check_docs.py` on 3.9. CI runs pytest on every minor version between them.

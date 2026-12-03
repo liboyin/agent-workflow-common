@@ -230,3 +230,11 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - **A script checks each step of a release.** `scripts/release_check.py` is local to this repository and only reads. It checks the release branch, the version, the CI run of the evidence commit, `main` and the tag, at the stage that the [release procedure](README.md#make-a-release) names. It needs the network and `gh`, so the gates test it with a stub and a local remote.
 - **TODO indexes the deferred findings.** A finding that a record defers, and that no open task holds, gets one line with its revisit trigger. A change checks the index for triggers that it fires.
 - **`prepare` passes the candidate's base to `check_docs.py`.** It sets `CHECK_DOCS_BASE`, which is the default of `--base`. A project's `run-gates.sh` needs no change. A project with `changed_lines_only` sets the variable in CI for the same range. An environment variable keeps the local script of each project unchanged, which an option in `templates/run-gates.sh` would not.
+
+<a id="d36"></a>**D36: projects keep their scripts in `scripts/`.** The user decided this on 3 December 2026 ([T42](tasks/closed/T42.md)). It supersedes the root path of the gate command in [D10](#d10) and the root path of `update-dependencies.sh`.
+
+- The gate command is `scripts/run-gates.sh`. `worktree_gates.py prepare` runs it, and it refuses a tip without it. When the tip still has `run-gates.sh` at the root, the error says where it moved.
+- The release publishes `scripts/update-dependencies.sh`. `sync.py` installs it and removes the old root copy, as it does for any path that a release drops.
+- Each script changes into the parent of its own directory, so it runs from any working directory.
+- A project MAY add its own scripts to `scripts/`. This repository keeps `scripts/release_check.py` there.
+- The move breaks every project that updates, so the next release is a major version. To update, a project runs `git mv run-gates.sh scripts/`, changes its `cd` line to the parent directory, and points its CI and AGENTS.md at the new path.

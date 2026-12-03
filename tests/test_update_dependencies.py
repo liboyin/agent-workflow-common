@@ -7,13 +7,13 @@ from pathlib import Path
 import pytest
 
 # Shell scripts are not importable, so the script under test is named by path instead of `testee`.
-SCRIPT = Path(__file__).resolve().parents[1] / 'update-dependencies.sh'
+SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/update-dependencies.sh'
 
 
 def run_update(runner, *args, lock_status=0):
     """Run a copy of the script, from its own owned directory, with a ``uv`` stub first on ``PATH``.
 
-    The script changes into its own directory, so it runs as a copy under ``runner.cwd / 'repo'``
+    The script changes into the parent of its own directory, so it runs as a copy under ``runner.cwd / 'repo'``
     rather than in place: neither the script nor a mutant of it can reach the real repository. The
     stub records its working directory and arguments, one invocation per line, and exits with
     ``lock_status`` for ``uv lock`` and 0 otherwise.
@@ -28,7 +28,8 @@ def run_update(runner, *args, lock_status=0):
     """
     repo = runner.cwd / 'repo'
     repo.mkdir()
-    script = repo / SCRIPT.name
+    script = repo / 'scripts' / SCRIPT.name
+    script.parent.mkdir(parents=True)
     shutil.copy2(SCRIPT, script)
     stub_dir = runner.cwd / 'bin'
     stub_dir.mkdir()

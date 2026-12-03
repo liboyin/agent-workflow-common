@@ -17,7 +17,7 @@ only changed lines are checked: lines that ``git diff <base>`` adds, and every l
 file. Pass ``--base COMMIT`` to check committed edits against a base commit. Without it, the base is the
 environment variable ``CHECK_DOCS_BASE`` if it is set and not empty, and otherwise ``HEAD``.
 ``worktree_gates.py prepare`` sets that variable to the candidate's base when it runs the gates, so committed
-edits stay in scope without a change to ``run-gates.sh``. A CI job can set it to its own base.
+edits stay in scope without a change to ``scripts/run-gates.sh``. A CI job can set it to its own base.
 A line whose only change is the destination of a link does not count as changed, so that a moved file
 does not bring the old text that links to it back into scope.
 

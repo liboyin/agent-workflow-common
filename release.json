@@ -17,6 +17,6 @@
     "STYLE.md",
     "WORKFLOW.md",
     "tasks/README.md",
-    "update-dependencies.sh"
+    "scripts/update-dependencies.sh"
   ]
 }

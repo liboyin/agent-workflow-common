@@ -1,10 +1,10 @@
-"""Exercise run-gates.sh with an owned uv stub to protect venv isolation and fail-fast behavior."""
+"""Exercise scripts/run-gates.sh with an owned uv stub to protect venv isolation and fail-fast behavior."""
 
 import shlex
 import shutil
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / 'run-gates.sh'
+SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/run-gates.sh'
 
 
 def run_gates_with_stub(runner, *, env=None, fail_on=None, fail_status=1):
@@ -22,7 +22,8 @@ def run_gates_with_stub(runner, *, env=None, fail_on=None, fail_status=1):
     """
     repo = runner.cwd / 'repo'
     repo.mkdir()
-    script = repo / SCRIPT.name
+    script = repo / 'scripts' / SCRIPT.name
+    script.parent.mkdir(parents=True)
     shutil.copy2(SCRIPT, script)
     stub_dir = runner.cwd / 'bin'
     stub_dir.mkdir()
@@ -83,7 +84,7 @@ def test_run_gates_isolates_virtual_environments_from_caller(run_shell_script):
         assert env_by_python.setdefault(python, uv_env) == uv_env
     assert len(env_by_python) == 2
     # .venv belongs to the default Python of .python-version, and .venv-newest to the other one.
-    default = (SCRIPT.parent / '.python-version').read_text(encoding='utf-8').strip()
+    default = (SCRIPT.parents[1] / '.python-version').read_text(encoding='utf-8').strip()
     assert env_by_python[default] == '.venv'
     assert set(env_by_python.values()) == {'.venv', '.venv-newest'}
 

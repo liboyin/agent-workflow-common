@@ -1,4 +1,4 @@
-"""Exercise worktree_gates.py with owned Git repositories and a stub of each project's run-gates.sh."""
+"""Exercise worktree_gates.py with owned Git repositories and a stub of each project's scripts/run-gates.sh."""
 
 import json
 import runpy
@@ -37,7 +37,7 @@ def test_git_isolation_hides_inherited_configuration_from_code_under_test(tmp_pa
 
 
 class Work:
-    """A repository whose main branch holds a stub run-gates.sh, and whose work branch holds two candidate commits.
+    """A repository whose main branch holds a stub gate script, and whose work branch holds two candidate commits.
 
     Attributes:
         repo: The source checkout, on the work branch.
@@ -49,7 +49,8 @@ class Work:
     def __init__(self, repo, tmp_path, gates):
         """Commit the stub and the two candidate commits."""
         self.repo, self.calls, self.reviewer = repo, tmp_path / 'calls', tmp_path / 'reviewer'
-        script = repo / 'run-gates.sh'
+        script = repo / 'scripts/run-gates.sh'
+        script.parent.mkdir()
         script.write_text(
             '#!/bin/bash\n'
             f'echo "$PWD|$PYTHONPATH" >> {shlex.quote(str(self.calls))}\n'
@@ -60,7 +61,7 @@ class Work:
         )
         script.chmod(0o755)
         (repo / '.gitignore').write_text('.env\n__pycache__/\ntests/conftest.py\ncache/\n', encoding='utf-8')
-        git(repo, 'add', 'run-gates.sh', '.gitignore')
+        git(repo, 'add', 'scripts/run-gates.sh', '.gitignore')
         git(repo, 'commit', '-q', '-m', 'gates')
         self.base = git(repo, 'rev-parse', 'HEAD').strip()
         git(repo, 'switch', '-q', '-c', 'work')
@@ -117,7 +118,7 @@ def test_prepare_gates_the_tip_elsewhere_and_gives_the_reviewer_a_fresh_worktree
     assert work.prepare() == 0
     out = capsys.readouterr().out
     assert f'BASE {work.base}\nTIP {work.tip}\n' in out
-    assert 'PASSED ./run-gates.sh' in out
+    assert 'PASSED scripts/run-gates.sh' in out
     [(directory, pythonpath)] = work.gate_runs()
     assert pythonpath == directory
     assert Path(directory) != work.reviewer.resolve()
@@ -309,9 +310,25 @@ def test_a_failing_gate_fails_the_preparation_and_leaves_no_worktree(work_factor
     """The gate worktree goes on every path, and no reviewer worktree is made."""
     work = work_factory('exit 3')
     assert work.prepare() == 1
-    assert 'FAILED ./run-gates.sh' in capsys.readouterr().out
+    assert 'FAILED scripts/run-gates.sh' in capsys.readouterr().out
     assert work.worktrees() == [str(work.repo)]
     assert not work.reviewer.exists()
+
+
+@pytest.mark.parametrize('old_place', [True, False], ids=['moved', 'missing'])
+def test_a_tip_without_the_gate_script_stops_the_preparation(work, capsys, old_place):
+    """A project whose gate command is still at the root learns where it moved, and no worktree stays."""
+    if old_place:
+        git(work.repo, 'mv', 'scripts/run-gates.sh', 'run-gates.sh')
+    else:
+        git(work.repo, 'rm', '-q', 'scripts/run-gates.sh')
+    git(work.repo, 'commit', '-q', '-m', 'old layout')
+    assert work.prepare() == 2
+    err = capsys.readouterr().err
+    assert 'the tip has no scripts/run-gates.sh' in err
+    assert ('the gate command moved there from the root' in err) == old_place
+    assert work.gate_runs() == []
+    assert work.worktrees() == [str(work.repo)]
 
 
 def test_neither_worktree_runs_a_hook_of_the_repository_or_global_config(work, tmp_path, monkeypatch):
@@ -621,7 +638,8 @@ def test_prepare_records_the_previous_tip_of_a_follow_up(follow_up, capsys):
     capsys.readouterr()
     assert work.prepare('--previous', str(follow_up.earlier)) == 0
     expected = lines(work.reviewer.resolve(), work.base, work.tip, follow_up.earlier_tip)
-    assert capsys.readouterr().out == f'PASSED ./run-gates.sh\n{expected}REVIEWER WORKTREE {work.reviewer.resolve()}\n'
+    reviewer = work.reviewer.resolve()
+    assert capsys.readouterr().out == f'PASSED scripts/run-gates.sh\n{expected}REVIEWER WORKTREE {reviewer}\n'
     assert work.run('verify', str(work.reviewer)) == 0
     assert capsys.readouterr().out == expected
     delta = git(work.repo, 'diff', '--name-only', follow_up.earlier_tip, work.tip).split()

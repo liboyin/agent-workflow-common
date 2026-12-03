@@ -9,9 +9,9 @@ This file describes the shared tools, the shared scripts and their configuration
 - `WORKFLOW.md`, `STYLE.md` and `tasks/README.md`.
 - The three skills under `.agents/skills/`: `adversarial-review` (with its references, `mutate.py` and `worktree_gates.py`), `grouped-task-execution` and `project-review`.
 - This file and the tools under `.agents/tools/`: `common.py`, `sync.py`, `check_docs.py`, `dispatch.py` and `check_coverage.py`.
-- `update-dependencies.sh`.
+- `scripts/update-dependencies.sh`.
 
-A project keeps its own rules in files that a sync never touches: AGENTS.md, `.agents/review-profile.md`, `tests/README.md`, DESIGN.md, the tasks, `run-gates.sh`, and its own objects in `agent-workflow.json`.
+A project keeps its own rules in files that a sync never touches: AGENTS.md, `.agents/review-profile.md`, `tests/README.md`, DESIGN.md, the tasks, `scripts/run-gates.sh`, and its own objects in `agent-workflow.json`.
 
 ## Python versions
 
@@ -105,7 +105,7 @@ This file describes the release that the project has installed, not the one that
 1. Read the destination tag's message and its `.agents/README.md`. Note each local file and each key of `agent-workflow.json` that the new release needs.
 2. On a work branch, with a clean working tree in the paths that the release manages, run `.agents/tools/sync.py . --ref <tag>`.
 3. Review the diff, and make the local changes that the new release needs.
-4. Run `.agents/tools/check_docs.py` and `./run-gates.sh`. Commit the update as one change, under the rules of [WORKFLOW.md](../WORKFLOW.md#validation-and-review).
+4. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`. Commit the update as one change, under the rules of [WORKFLOW.md](../WORKFLOW.md#validation-and-review).
 
 ## check_docs.py
 
@@ -115,7 +115,7 @@ Run `.agents/tools/check_docs.py` from a repository.
 - It checks the task files under `tasks/open/` and `tasks/closed/` against the index in `tasks/TODO.md`.
 - It checks the style rules that need no judgment: sentence length, paragraph length, semicolons, alternatives joined by a slash, and one source line for each paragraph.
 - Pass `--base COMMIT` to diff `changed_lines_only` files against `COMMIT` instead of `HEAD`, so committed edits in a branch stay in scope.
-- Without `--base`, the base is `CHECK_DOCS_BASE` if it is set and not empty, and otherwise `HEAD`. `worktree_gates.py prepare` sets it to the candidate's base when it runs `./run-gates.sh`, so the gates check every committed line of the range.
+- Without `--base`, the base is `CHECK_DOCS_BASE` if it is set and not empty, and otherwise `HEAD`. `worktree_gates.py prepare` sets it to the candidate's base when it runs `scripts/run-gates.sh`, so the gates check every committed line of the range.
 - A project with `changed_lines_only` sets `CHECK_DOCS_BASE` in its CI job too, such as to the base commit of a pull request, in a checkout whose history holds that commit. Without it, CI checks only a clean checkout against `HEAD`, which leaves its committed lines out of the style check.
 - It prints each problem as `path:line: rule: message`.
 - The exit status is 0 without problems, 1 with problems, and 2 if the check cannot run.
@@ -147,7 +147,7 @@ The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Ea
 
 - [mutate.py](skills/adversarial-review/references/mutate.py) runs tests and mutants in isolated scratch copies, and checks that application modules came from the copy. It ignores third-party dependencies in the active virtual environment so an in-repo `.venv` works. Mutant batches run up to `--jobs` workers in parallel (default up to 4) and stop pytest on the first failure (`-x`). Each run clones the candidate with copy-on-write reflinks when supported, and evidence stays in mutant order. Each pytest process runs in a process group of its own, which the tool kills when the run ends or times out. A watcher process in that group kills it when the tool itself dies, such as when a harness kills the tool's group. A process that starts its own session or process group escapes this.
 - [worktree_gates.py](skills/adversarial-review/references/worktree_gates.py) prepares a committed candidate for review and lands it.
-  - `prepare PATH [--base COMMIT] [--previous EARLIER_PATH]` refuses uncommitted work outside `worktree_gates.local_only`. It runs `./run-gates.sh` on the tip in a temporary worktree, with `CHECK_DOCS_BASE` set to the base, and then creates the reviewer worktree at `PATH`. The base defaults to the merge base with the branch `main`.
+  - `prepare PATH [--base COMMIT] [--previous EARLIER_PATH]` refuses uncommitted work outside `worktree_gates.local_only`. It runs `scripts/run-gates.sh` on the tip in a temporary worktree, with `CHECK_DOCS_BASE` set to the base, and then creates the reviewer worktree at `PATH`. The base defaults to the merge base with the branch `main`.
   - For a follow-up, `--previous` names the reviewer worktree of the previous assessment. Its review must be finished, and its tip must be a strict ancestor of the new tip. Both preparations must have the same base. A changed base needs a full assessment.
   - `verify PATH [--unfinished]` checks that the reviewer worktree is still a clean checkout of the gated tip at its recorded root. A change of a file's executable mode counts, even where Git configures `core.filemode` off, assuming a POSIX filesystem that preserves execute bits. With `--unfinished`, it also refuses a finished worktree. It prints the root, the base, the tip and, for a follow-up, the previous tip.
   - `start PATH` refuses a finished reviewer worktree. For a new assessment, prepare a fresh worktree. It verifies the worktree immediately before the reviewer starts, and marks it as started.
@@ -156,15 +156,23 @@ The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Ea
   - `land` fast-forwards the destination from the exact reviewed base. Git refuses to move a branch that a worktree uses, including during a rebase. A retry at the same evidence commit succeeds because the branch already points there.
   - `remove PATH` removes a reviewer worktree that passes `verify`. It refuses one with an ignored file, which could be someone's only copy.
 
+## Project scripts
+
+A project keeps its scripts in `scripts/`. Each one changes into the root of the repository first, so it runs from any working directory.
+
+- `scripts/run-gates.sh` is the project's own gate command, which the next section describes.
+- `scripts/update-dependencies.sh` is synced, and [Updating dependencies](#updating-dependencies) describes it.
+- A project MAY add its own scripts there.
+
 ## run-gates.sh
 
-`./run-gates.sh` is the project's one gate command, under the rules in [WORKFLOW.md](../WORKFLOW.md#validation-and-review). The project owns it, and a sync never touches it. This is the default script of a Python project:
+`scripts/run-gates.sh` is the project's one gate command, under the rules in [WORKFLOW.md](../WORKFLOW.md#validation-and-review). The project owns it, and a sync never touches it. This is the default script of a Python project:
 
 ```sh
 #! /bin/bash
 # The gates: CI, the main agent and the review procedure run this script and nothing else.
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 .agents/tools/check_coverage.py
 mypy <package>
 ruff check .
@@ -203,11 +211,11 @@ If the run succeeded for the revision and jobs you need, cite its URL instead of
 
 ## Updating dependencies
 
-`pyproject.toml` declares the dependencies, and `uv.lock` pins the full resolution. The lock changes only through deliberate commands: `uv lock`, `update-dependencies.sh` or `uv add`.
+`pyproject.toml` declares the dependencies, and `uv.lock` pins the full resolution. The lock changes only through deliberate commands: `uv lock`, `scripts/update-dependencies.sh` or `uv add`.
 
 ```sh
-./update-dependencies.sh             # move every package to the newest version pyproject.toml allows
-./update-dependencies.sh requests    # move only the named packages
+scripts/update-dependencies.sh             # move every package to the newest version pyproject.toml allows
+scripts/update-dependencies.sh requests    # move only the named packages
 ```
 
 - The script locks, and then applies the new lock to the venv with `uv sync --locked`.

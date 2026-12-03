@@ -52,15 +52,16 @@ def repo(tmp_path, monkeypatch):
 
 
 class Source:
-    """A source checkout whose work branch holds two candidate commits after main, and a run-gates.sh that passes."""
+    """A source checkout whose work branch holds two candidate commits after main, and a gate script that passes."""
 
     def __init__(self, root):
         """Create the checkout."""
         self.root = root
         root.mkdir()
         (root / 'agent-workflow.json').write_text(json.dumps(CONFIG), encoding='utf-8')
-        (root / 'run-gates.sh').write_text('#!/bin/bash\nexit 0\n', encoding='utf-8')
-        (root / 'run-gates.sh').chmod(0o755)
+        (root / 'scripts').mkdir()
+        (root / 'scripts/run-gates.sh').write_text('#!/bin/bash\nexit 0\n', encoding='utf-8')
+        (root / 'scripts/run-gates.sh').chmod(0o755)
         git(root, 'init', '-q', '-b', 'main')
         git(root, 'add', '.')
         git(root, 'commit', '-q', '-m', 'start')

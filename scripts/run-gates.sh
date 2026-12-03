@@ -6,7 +6,7 @@
 #   - ruff on the newest Python, whose target version comes from requires-python.
 #   - check_docs.py on Python 3.9.
 #
-# Usage: ./run-gates.sh
+# Usage: scripts/run-gates.sh
 # Each Python has its own venv, created by uv from uv.lock: .venv for 3.9 (.python-version), and
 # .venv-newest for the newest. Below 3.11, mutate.py and check_coverage.py are left out of the
 # coverage measurement, because they need Python 3.11 and their tests skip below it.
@@ -16,7 +16,7 @@ set -euo pipefail
 unset VIRTUAL_ENV
 export UV_PROJECT_ENVIRONMENT=.venv
 
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 newest=3.15
 

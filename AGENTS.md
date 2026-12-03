@@ -20,7 +20,7 @@ This repository publishes the shared agent workflow that its projects install at
 - [scripts/release_check.py](scripts/release_check.py) checks the state that each step of a [release](README.md#make-a-release) needs. It is not published.
 - The `.claude/skills` symlink is a local convenience for Claude Code and is never published.
 
-**Public interfaces.** The published files in [release.json](release.json), the CLIs of `.agents/tools/*.py`, `mutate.py` and `worktree_gates.py`, the `agent-workflow.json` schema, and the contract of `update-dependencies.sh`.
+**Public interfaces.** The published files in [release.json](release.json), the CLIs of `.agents/tools/*.py`, `mutate.py` and `worktree_gates.py`, the `agent-workflow.json` schema, and the contract of `scripts/update-dependencies.sh`.
 
 **Python versions.**
 
@@ -29,11 +29,11 @@ This repository publishes the shared agent workflow that its projects install at
 - A test of a 3.11+ file skips below that minimum, and the skip states the reason.
 - Confirm with the user any change to a minimum version.
 
-**Gates.** `./run-gates.sh` runs `pytest -n auto` with the coverage gate on Python 3.9 and on the newest stable Python, mypy on 3.9 and 3.11+, ruff on the newest and `check_docs.py` on 3.9. [README.md](README.md#development) describes it.
+**Gates.** `scripts/run-gates.sh` runs `pytest -n auto` with the coverage gate on Python 3.9 and on the newest stable Python, mypy on 3.9 and 3.11+, ruff on the newest and `check_docs.py` on 3.9. [README.md](README.md#development) describes it.
 
 - It runs no `sync.py --check`, because this repository is the source of a release.
 - `worktree_gates.py prepare` runs it in a gate worktree, as for a project.
-- CI keeps its own jobs and does not run `run-gates.sh`, because it also tests every Python version between 3.9 and the newest ([D10](DESIGN.md#d10)). Change the two files together.
+- CI keeps its own jobs and does not run `scripts/run-gates.sh`, because it also tests every Python version between 3.9 and the newest ([D10](DESIGN.md#d10)). Change the two files together.
 
 **Coverage.** `pyproject.toml` requires 90% statement coverage and branch coverage ([D28](DESIGN.md#d28)). Confirm a change of that threshold with the user.
 

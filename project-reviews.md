@@ -54,7 +54,7 @@ Decide which layouts the framework supports. For the original project layout, st
 
 ### 6. Low priority — The dependency updater promises a direct PyPI connection
 
-The tool reference says updates contact PyPI directly. The script invokes `uv lock` and `uv sync --locked` without selecting an index. Its commands leave index selection to uv configuration. [Update instructions](.agents/README.md#updating-dependencies) and [update script](update-dependencies.sh).
+The tool reference says updates contact PyPI directly. The script invokes `uv lock` and `uv sync --locked` without selecting an index. Its commands leave index selection to uv configuration. [Update instructions](.agents/README.md#updating-dependencies) and [update script](scripts/update-dependencies.sh).
 
 Decide who owns index selection. If direct PyPI access is required, enforce the choice and test it with a configured mirror and a stubbed command. Otherwise, document how the script inherits the project's uv settings.
 
@@ -112,13 +112,13 @@ The user also approved fixing every straightforward pre-`v2.0.0` defect in [T14]
 - **Medium priority — `snapshot.py` is retired from the workflow yet still published in `release.json`.** [D19](DESIGN.md#d19) and [.agents/README.md](.agents/README.md) retired snapshots from review, and `snapshot.py` still described the removed frozen working tree. Keeping 193 lines of code and 328 lines of tests in `v2.0.0` defers cleanup to `v3.0.0`.
 - **Medium priority — `worktree_gates.py` lacks type validation for `agent-workflow.json`.** Unlike the other tools, `load_local_only` turns a string `local_only` into single-character paths and lets a non-object document crash with an uncaught traceback.
 - **Low priority — `dispatch.py --dry-run` skips finished-worktree checks and ignores conflicting flags.** A dry run exits 0 on a finished worktree that a real dispatch refuses with exit 2. Combining `--resume` with first-assessment flags, or passing `--delta` without `--resume`, is silently ignored.
-- **Low priority — `run-gates.sh` emits a `VIRTUAL_ENV` mismatch warning when invoked from an activated venv.** Unsetting `VIRTUAL_ENV` in [run-gates.sh](run-gates.sh) removes the warning.
+- **Low priority — `run-gates.sh` emits a `VIRTUAL_ENV` mismatch warning when invoked from an activated venv.** Unsetting `VIRTUAL_ENV` in [run-gates.sh](scripts/run-gates.sh) removes the warning.
 - **Low priority — Documentation and publisher metadata have drifted from `main`.**
   - [DESIGN.md](DESIGN.md#5-decisions-for-the-next-release) still frames closed tasks T2 to T11 as pending for the next release and lists D15 after D17.
   - [AGENTS.md](AGENTS.md) omits the `Public interfaces` and `Review` sections that [tasks/README.md](tasks/README.md#bound-a-task) and [templates/AGENTS.md.template](templates/AGENTS.md.template) expect, and omits [project-reviews.md](project-reviews.md) from its Documents list.
   - [templates/AGENTS.md.template](templates/AGENTS.md.template) places dispatch approval unconditionally under `Review`, even for Codex projects that do not run `dispatch.py`.
   - [agent-workflow.json](agent-workflow.json) sets `package` to the test fixture `review_repo`, and `.claude/settings.json` plus the `.claude/skills` symlink are committed without documentation in `AGENTS.md` or `README.md`.
-  - [evidence-reuse.md](.agents/skills/adversarial-review/references/evidence-reuse.md) still mentions in-scope untracked inputs, and `check-coverage.sh` and [update-dependencies.sh](update-dependencies.sh) still mention a dev container in comments and errors.
+  - [evidence-reuse.md](.agents/skills/adversarial-review/references/evidence-reuse.md) still mentions in-scope untracked inputs, and `check-coverage.sh` and [update-dependencies.sh](scripts/update-dependencies.sh) still mention a dev container in comments and errors.
   - [.agents/README.md](.agents/README.md#syncpy) and `sync.py` still use `v1.0.0` in examples, [pyproject.toml](pyproject.toml) still sets `version = "0.1.0"`, and `worktree_gates.py land` gives a conflated message when a branch is simply behind `review.base`.
 
 ### Duplications in rules and tooling
@@ -138,7 +138,7 @@ The user also approved fixing every straightforward pre-`v2.0.0` defect in [T14]
 ### Undocumented assumptions
 
 - `mutate.py` requires `pytest-randomly`, `pytest-cov` and a virtualenv located outside the repository root.
-- [`templates/run-gates.sh`](templates/run-gates.sh) and `check-coverage.sh` assume `python3`, `pytest`, `mypy` and `ruff` sit directly on `PATH` and belong to the same environment.
+- [`templates/run-gates.sh`](templates/scripts/run-gates.sh) and `check-coverage.sh` assume `python3`, `pytest`, `mypy` and `ruff` sit directly on `PATH` and belong to the same environment.
 - `check-coverage.sh` derives the package by replacing `-` with `_`, so `[project].name` in `pyproject.toml` must be lowercase and use only hyphens.
 - Scripts assume a POSIX shell, `LC_ALL=C.UTF-8` and `/dev/null`, and `tests/test_sync.py` assumes `umask` is `0022`.
 - `mutate.py` strips the child environment to `PATH`, `HOME`, `TMPDIR`, `LC_ALL` and `PYTHONPATH`, so consumer tests cannot depend on ambient variables like `TZ` or `SSL_CERT_FILE`.
@@ -165,7 +165,7 @@ The main bottlenecks are serial execution, redundant work across rounds and unca
 - **Avoid full byte copies for every mutant.** Because `replace_text` replaces targets atomically via a new temporary file, hardlink or copy-on-write copies make per-mutant tree setup nearly instant.
 - **Run `mutate.py` against the prepared reviewer worktree.** Running it pre-commit produces a candidate digest that differs from the committed tip, prompting the reviewer to rerun mutants. Running `--repo` on the reviewer worktree produces hash-matched provenance that the reviewer can accept under [the review skill](.agents/skills/adversarial-review/SKILL.md#evidence-retention).
 - **Tighten mutant scope to high-impact invariants and exact node IDs.** Reserve mutants for data loss, unreviewed landing, containment escape and premature acknowledgement. On follow-ups, rerun only mutants whose mutated file or killing tests changed.
-- **Parallelize `run-gates.sh` and pytest.** Add `pytest-xdist` (`-n auto`) for subprocess-heavy suites, and run the Python 3.9 and 3.15 legs concurrently in [run-gates.sh](run-gates.sh). Reuse cached virtualenvs keyed by `uv.lock` instead of rebuilding two fresh virtualenvs on every `prepare`.
+- **Parallelize `run-gates.sh` and pytest.** Add `pytest-xdist` (`-n auto`) for subprocess-heavy suites, and run the Python 3.9 and 3.15 legs concurrently in [run-gates.sh](scripts/run-gates.sh). Reuse cached virtualenvs keyed by `uv.lock` instead of rebuilding two fresh virtualenvs on every `prepare`.
 - **Add `dispatch.follow_up_effort` (for example `medium`).** Keep `high` effort for first assessments, and use `medium` for focused follow-up diffs to reduce latency and Codex quota burn.
 - **Add `Risk appetite` to the review-profile template and cap ping-pong.** Move the risk-appetite rules from [this repository's profile](.agents/review-profile.md#risk-appetite) into [the template](templates/.agents/review-profile.md.template). Sync with the user if round 2 still leaves Blocking findings.
 - **Reinforce no redundant reruns in `dispatch.py`.** Tell the reviewer not to rerun passing gates or hash-matched mutation evidence unless investigating a specific failure hypothesis.
@@ -194,7 +194,7 @@ Reviewed on 29 November 2026 at `06a3b7f` on `main`, thirteen commits after `v2.
 
 - **Committed prose can escape the configured style gate.** The adoption guide recommends `changed_lines_only` for legacy files. In a clean candidate containing a newly committed semicolon, the default command passed. Supplying the parent as `--base` detected the violation. Preparation already resolves the candidate base.
 
-  Pass it to the gate and use it in the default script, preserving the working-tree default for local edits. Explain how CI supplies the equivalent range. Link and task checks still run. [Template gate](templates/run-gates.sh), [preparation](.agents/skills/adversarial-review/references/worktree_gates.py) and [documentation checker](.agents/tools/check_docs.py).
+  Pass it to the gate and use it in the default script, preserving the working-tree default for local edits. Explain how CI supplies the equivalent range. Link and task checks still run. [Template gate](templates/scripts/run-gates.sh), [preparation](.agents/skills/adversarial-review/references/worktree_gates.py) and [documentation checker](.agents/tools/check_docs.py).
 - **The mutation tool can dirty the reviewer's read-only tree before a scratch run starts.** Running the prepared tree's copy of `mutate.py --help` created ignored bytecode for `common.py`. The ignored-file check then prevents `land --remove` from moving the branch. Use `python -B` for reviewer-side tool invocations or direct the bytecode cache outside the worktree. Keep the ignored-file protection. [Mutation runner](.agents/skills/adversarial-review/references/mutate.py) and [landing checks](.agents/skills/adversarial-review/references/worktree_gates.py).
 - **The cosmetic-verdict shortcut has no landing path.** The reuse guide permits a cosmetic follow-up to reuse the verdict. Landing requires the evidence commit's sole parent to be the reviewed tip and permits only evidence appends. Remove the shortcut. A changed candidate gets a fresh assessment, or an exempt documentation edit can follow landing. Keep the separate provision for reusing mutation results with matching inputs. [Evidence reuse](.agents/skills/adversarial-review/references/evidence-reuse.md) and [D18](DESIGN.md#d18).
 - **The committed evidence is less detailed than the retention rule requires.** T19 records the candidate digest, seed, mutant IDs and kill count. T24 and T25 also report successful batches. The records lack exact replacements, test IDs and failure excerpts for the cited batches. A second machine therefore cannot inspect which assertion killed each mutant.

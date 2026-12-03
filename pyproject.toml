@@ -39,7 +39,7 @@ xfail_strict = true
 
 [tool.coverage.run]
 branch = true
-# run-gates.sh and CI set these below Python 3.11, where 3.11+ tool tests skip. Empty, they omit nothing.
+# scripts/run-gates.sh and CI set these below Python 3.11, where 3.11+ tool tests skip. Empty, they omit nothing.
 omit = [
   "${COVERAGE_OMIT_BELOW_3_11-}",
   "${COVERAGE_OMIT_CHECK_COVERAGE-}",

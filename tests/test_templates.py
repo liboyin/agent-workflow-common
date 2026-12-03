@@ -93,15 +93,15 @@ def test_the_templates_create_each_local_file_and_no_synced_file():
     paths = {project_path(template) for template in templates()}
     assert paths == {
         'AGENTS.md', 'DESIGN.md', 'tests/README.md', '.agents/review-profile.md', 'tasks/TODO.md',
-        'tasks/open/.gitkeep', 'tasks/closed/.gitkeep', 'run-gates.sh', 'agent-workflow.json',
+        'tasks/open/.gitkeep', 'tasks/closed/.gitkeep', 'scripts/run-gates.sh', 'agent-workflow.json',
     }
     assert not paths & published
 
 
 def test_the_template_gate_script_is_the_default_of_the_tool_reference():
-    """The tool reference shows the default run-gates.sh, and the template must not drift from it."""
+    """The tool reference shows the default scripts/run-gates.sh, and the template must not drift from it."""
     reference = (ROOT / '.agents' / 'README.md').read_text(encoding='utf-8')
     [script] = re.findall(r'```sh\n(#! /bin/bash\n.*?)```', reference, flags=re.DOTALL)
-    template = TEMPLATES / 'run-gates.sh'
+    template = TEMPLATES / 'scripts/run-gates.sh'
     assert template.read_text(encoding='utf-8') == script.replace('<package>', 'my_app')
     assert template.stat().st_mode & 0o111
