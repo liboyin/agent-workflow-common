@@ -111,7 +111,7 @@ def test_ci_passes_for_a_pushed_evidence_commit_with_a_successful_run(release, c
     assert set(results) == {'evidence', 'version', 'pushed', 'ci'}
     calls = release.gh_calls.read_text(encoding='utf-8')
     assert f'--branch {BRANCH} --commit {release.evidence}' in calls
-    assert '--repo example/project --workflow CI.yaml --event push' in calls
+    assert '--repo github.com/example/project --workflow CI.yaml --event push' in calls
 
 
 def test_ci_fails_before_the_branch_is_pushed(release, capsys):
@@ -267,9 +267,9 @@ def test_a_lightweight_remote_tag_fails_although_the_local_tag_is_annotated(rele
     'git@github.com:example/project.git', 'ssh://git@github.com/example/project.git',
 ])
 def test_the_ci_query_names_the_github_repository_of_the_remote(release, url):
-    """Without --repo, gh would choose its own default repository, such as a fork or an upstream."""
+    """Without a host and repository, gh chooses its own, such as a fork or the host that GH_HOST names."""
     git(release.repo, 'remote', 'set-url', 'origin', url)
-    assert release_check.github_repository(release.repo, 'origin') == 'example/project'
+    assert release_check.github_repository(release.repo, 'origin') == 'github.com/example/project'
 
 
 def test_a_remote_that_names_no_github_repository_cannot_be_checked(release, capsys):
@@ -278,7 +278,27 @@ def test_a_remote_that_names_no_github_repository_cannot_be_checked(release, cap
     git(release.repo, 'config', '--unset', f'url.{release.origin}.insteadOf')
     release.push_branch()
     assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 2
-    assert 'names no GitHub repository' in capsys.readouterr().err
+    assert 'the URL of origin names no repository on github.com' in capsys.readouterr().err
+
+
+def test_a_remote_with_several_urls_cannot_be_checked(release, capsys):
+    """ls-remote reads the first URL, so CI from another URL of the same remote would be no evidence."""
+    release.push_branch()
+    git(release.repo, 'config', '--add', 'remote.origin.url', 'https://github.com/other/fork.git')
+    assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 2
+    assert 'origin has 2 URLs' in capsys.readouterr().err
+
+
+def test_a_diagnostic_never_prints_the_remote_url(release, capsys):
+    """A URL can hold a token, which must not reach a release log. The URL is refused before any Git network call."""
+    url = 'https://user:synthetic-secret@example.invalid/project.git'
+    git(release.repo, 'remote', 'set-url', 'origin', url)
+    # Should the check still reach ls-remote, Git meets this rewrite and never leaves the owned directory.
+    git(release.repo, 'config', f'url.{release.origin.parent / "unreachable.git"}.insteadOf', url)
+    assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 2
+    captured = capsys.readouterr()
+    assert 'synthetic-secret' not in captured.err + captured.out
+    assert 'the URL of origin names no repository on github.com' in captured.err
 
 
 @pytest.mark.parametrize('version', ['1.1.0', 'v1.1', 'v1.1.0-rc1'])

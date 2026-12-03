@@ -97,20 +97,24 @@ def remote_refs(repo: Path, remote: str, branch: str, tag: str) -> dict[str, str
 
 
 def github_repository(repo: Path, remote: str) -> str:
-    """Return the ``OWNER/NAME`` of the GitHub repository that the remote's configured URL names.
+    """Return ``github.com/OWNER/NAME`` for the GitHub repository that the remote's one configured URL names.
 
-    ``gh`` chooses its own default repository, which can be a fork or an upstream of the remote. Naming the
-    remote's repository binds the CI result to the commit that ``git ls-remote`` checks there. The configured
-    URL is read before ``url.<base>.insteadOf`` rewrites it.
+    ``gh`` chooses its own default repository, which can be a fork or an upstream of the remote, and its own
+    host, which ``GH_HOST`` can set. A repository with its host binds the CI result to the endpoint whose refs
+    ``git ls-remote`` checks. That endpoint is the remote's first URL, so a remote with several URLs is refused
+    rather than matched to one of them. The configured URL is read before ``url.<base>.insteadOf`` rewrites it.
+    The diagnostics name the remote and never print its URL, which can hold a token.
 
     Raises:
-        CannotCheck: If the remote has no URL, or its URL names no GitHub repository.
+        CannotCheck: If the remote has no URL or several, or its URL names no repository on github.com.
     """
-    url = _git(repo, 'config', '--get', f'remote.{remote}.url')
-    match = _GITHUB_RE.fullmatch(url)
+    urls = _git(repo, 'config', '--get-all', f'remote.{remote}.url').splitlines()
+    if len(urls) != 1:
+        raise CannotCheck(f'{remote} has {len(urls)} URLs; the check needs the one URL that ls-remote reads')
+    match = _GITHUB_RE.fullmatch(urls[0])
     if match is None:
-        raise CannotCheck(f'the URL of {remote}, {url}, names no GitHub repository')
-    return match[1]
+        raise CannotCheck(f'the URL of {remote} names no repository on github.com')
+    return f'github.com/{match[1]}'
 
 
 def ci_run(repo: Path, github: str, branch: str, sha: str) -> Result:
@@ -168,6 +172,8 @@ def check(repo: Path, version: str, stage: str, remote: str = 'origin') -> list[
     evidence = _local(repo, f'refs/heads/{branch}')
     if evidence is None:
         raise CannotCheck(f'there is no local branch {branch}')
+    # The remote's repository is resolved first, so a remote that cannot be checked stops before any network call.
+    github = github_repository(repo, remote) if stage in ('ci', 'land') else ''
     remote_sha = remote_refs(repo, remote, branch, version)
     tag_ref = f'refs/tags/{version}'
     # ls-remote peels only an annotated tag, so a tag without a peeled line is lightweight.
@@ -192,7 +198,7 @@ def check(repo: Path, version: str, stage: str, remote: str = 'origin') -> list[
         results.append(_equal('pushed', remote_sha.get(f'refs/heads/{branch}'), evidence, f'{remote}/{branch}'))
         if tag_pushed:
             results.append(remote_tag_result())
-        results.append(ci_run(repo, github_repository(repo, remote), branch, evidence))
+        results.append(ci_run(repo, github, branch, evidence))
     if stage == 'land':
         main = _local(repo, 'refs/heads/main')
         remote_main = remote_sha.get('refs/heads/main')
