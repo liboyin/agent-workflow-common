@@ -7,7 +7,7 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/run-gates.sh'
 
 
-def run_gates_with_stub(runner, *, env=None, fail_on=None, fail_status=1):
+def run_gates_with_stub(runner, *, env=None, fail_on=None, fail_status=1, relative=False):
     """Run a copy of ``run-gates.sh`` in an owned directory with a stub ``uv`` first on ``PATH``.
 
     Args:
@@ -15,6 +15,7 @@ def run_gates_with_stub(runner, *, env=None, fail_on=None, fail_status=1):
         env: Optional extra environment variables passed to the script.
         fail_on: Optional 1-based invocation number on which the stub exits with ``fail_status``.
         fail_status: Exit status returned when ``fail_on`` is reached.
+        relative: Whether to name the script by a path relative to the runner's directory.
 
     Returns:
         The completed process, the copied repository directory, and parsed invocation tuples
@@ -47,7 +48,7 @@ def run_gates_with_stub(runner, *, env=None, fail_on=None, fail_status=1):
         encoding='utf-8',
     )
     stub.chmod(0o755)
-    result = runner(script, path_dirs=(stub_dir,), env=env)
+    result = runner(script.relative_to(runner.cwd) if relative else script, path_dirs=(stub_dir,), env=env)
     lines = log.read_text(encoding='utf-8').splitlines() if log.exists() else []
     recorded = [tuple(line.split('|', 3)) for line in lines]
     return result, repo, recorded
@@ -96,3 +97,13 @@ def test_run_gates_stops_immediately_when_a_gate_fails(run_shell_script):
     assert result.returncode == 4
     assert len(recorded) == 2
     assert 'run-gates: every gate passed' not in result.stdout
+
+
+def test_an_exported_cdpath_never_moves_the_gates_to_another_checkout(run_shell_script):
+    """Named by a relative path, scripts/.. is relative, and CDPATH would resolve it in a decoy checkout."""
+    decoy = run_shell_script.cwd / 'decoy'
+    (decoy / 'repo/scripts').mkdir(parents=True)
+    result, repo, recorded = run_gates_with_stub(run_shell_script, env={'CDPATH': str(decoy)}, relative=True)
+    assert result.returncode == 0, result.stderr
+    assert recorded
+    assert {cwd for cwd, *_ in recorded} == {str(repo)}

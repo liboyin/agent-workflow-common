@@ -19,7 +19,8 @@
 # This file is synced from agent-workflow-common. Change it there.
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# An exported CDPATH would resolve the relative scripts/.. in another directory.
+CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 upgrade_args=(--upgrade)
 if [ "$#" -gt 0 ]; then

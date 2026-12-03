@@ -16,7 +16,8 @@ set -euo pipefail
 unset VIRTUAL_ENV
 export UV_PROJECT_ENVIRONMENT=.venv
 
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# An exported CDPATH would resolve the relative scripts/.. in another directory.
+CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 newest=3.15
 

@@ -235,6 +235,6 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 
 - The gate command is `scripts/run-gates.sh`. `worktree_gates.py prepare` runs it, and it refuses a tip without it. When the tip still has `run-gates.sh` at the root, the error says where it moved.
 - The release publishes `scripts/update-dependencies.sh`. `sync.py` installs it and removes the old root copy, as it does for any path that a release drops.
-- Each script changes into the parent of its own directory, so it runs from any working directory.
+- Each script changes into the parent of its own directory, with `CDPATH` cleared, so it runs from any working directory.
 - A project MAY add its own scripts to `scripts/`. This repository keeps `scripts/release_check.py` there.
 - The move breaks every project that updates, so the next release is a major version. To update, a project runs `git mv run-gates.sh scripts/`, changes its `cd` line to the parent directory, and points its CI and AGENTS.md at the new path.

@@ -158,7 +158,7 @@ The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Ea
 
 ## Project scripts
 
-A project keeps its scripts in `scripts/`. Each one changes into the root of the repository first, so it runs from any working directory.
+A project keeps its scripts in `scripts/`. Each one changes into the root of the repository first, so it runs from any working directory. It clears `CDPATH` for that `cd`, because an exported `CDPATH` would resolve the relative `scripts/..` elsewhere.
 
 - `scripts/run-gates.sh` is the project's own gate command, which the next section describes.
 - `scripts/update-dependencies.sh` is synced, and [Updating dependencies](#updating-dependencies) describes it.
@@ -172,7 +172,7 @@ A project keeps its scripts in `scripts/`. Each one changes into the root of the
 #! /bin/bash
 # The gates: CI, the main agent and the review procedure run this script and nothing else.
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 .agents/tools/check_coverage.py
 mypy <package>
 ruff check .

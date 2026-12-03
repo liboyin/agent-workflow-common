@@ -1,7 +1,7 @@
 #! /bin/bash
 # The gates: CI, the main agent and the review procedure run this script and nothing else.
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 .agents/tools/check_coverage.py
 mypy my_app
 ruff check .

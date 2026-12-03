@@ -10,7 +10,7 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/update-dependencies.sh'
 
 
-def run_update(runner, *args, lock_status=0):
+def run_update(runner, *args, lock_status=0, env=None, relative=False):
     """Run a copy of the script, from its own owned directory, with a ``uv`` stub first on ``PATH``.
 
     The script changes into the parent of its own directory, so it runs as a copy under ``runner.cwd / 'repo'``
@@ -22,6 +22,8 @@ def run_update(runner, *args, lock_status=0):
         runner: The shared shell-script runner; its working directory holds the copy, stub and log.
         *args: Arguments passed to the script.
         lock_status: Exit status of the stubbed ``uv lock``.
+        env: Optional extra environment variables passed to the script.
+        relative: Whether to name the script by a path relative to the runner's directory.
 
     Returns:
         The completed process, the copied repository directory, and the recorded invocations.
@@ -42,7 +44,7 @@ def run_update(runner, *args, lock_status=0):
         encoding='utf-8',
     )
     stub.chmod(0o755)
-    result = runner(script, *args, path_dirs=(stub_dir,))
+    result = runner(script.relative_to(runner.cwd) if relative else script, *args, path_dirs=(stub_dir,), env=env)
     recorded = log.read_text(encoding='utf-8').splitlines() if log.exists() else []
     return result, repo, recorded
 
@@ -82,3 +84,12 @@ def test_option_argument_is_rejected_before_uv_runs(run_shell_script, option):
     assert result.returncode == 2
     assert recorded == []
     assert result.stderr == f"update-dependencies: expected package names, got option '{option}'\n"
+
+
+def test_an_exported_cdpath_never_moves_the_update_to_another_checkout(run_shell_script):
+    """Named by a relative path, scripts/.. is relative, and CDPATH would resolve it in a decoy checkout."""
+    decoy = run_shell_script.cwd / 'decoy'
+    (decoy / 'repo/scripts').mkdir(parents=True)
+    result, repo, recorded = run_update(run_shell_script, env={'CDPATH': str(decoy)}, relative=True)
+    assert result.returncode == 0, result.stderr
+    assert recorded == [f'{repo}|lock --upgrade', f'{repo}|sync --locked']
