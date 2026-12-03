@@ -92,6 +92,24 @@ import pytest
 
 _DETAILS = []
 _RESULTS = []
+_WORKERS_STARTED = set()
+_WORKER_PROVENANCE = {}
+_WORKER_ERRORS = {}
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_configure_node(node):
+    """Record every xdist worker started by the controller."""
+    _WORKERS_STARTED.add(node.gateway.id)
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node, error):
+    """Collect each xdist worker's provenance and note any worker error."""
+    worker_id = node.gateway.id
+    if error is not None:
+        _WORKER_ERRORS[worker_id] = str(error)
+    _WORKER_PROVENANCE[worker_id] = node.workeroutput.get('mutate_provenance')
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -121,11 +139,8 @@ def pytest_collectreport(report):
         _RESULTS.append(f'ERROR {report.nodeid}')
 
 
-def pytest_sessionfinish(session, exitstatus):
-    """Fail the run if a module escaped the copy; write this run's own evidence file otherwise.
-
-    A file, not stdout: a nested pytest's output can appear in a failure report after this one's.
-    """
+def _inspect_process():
+    """Return ``(scratch_root, escaped_files, copied_module_count, alive_threads)`` for this process."""
     root = Path(os.environ['MUTATE_SCRATCH']).resolve()
     repo = Path(os.environ['MUTATE_REPO']).resolve()
     venv = Path(sys.prefix).resolve() if sys.prefix != sys.base_prefix else None
@@ -138,12 +153,45 @@ def pytest_sessionfinish(session, exitstatus):
         if file.is_relative_to(repo) and (venv is None or not file.is_relative_to(venv))
     ]
     escaped += [str(file) for file in application.values() if not file.is_relative_to(root)]
-    if escaped:
-        raise pytest.UsageError(f'Import escaped scratch: {escaped}')
     alive = [thread.name for thread in threading.enumerate() if thread is not threading.main_thread()]
     copied = sum(file.is_relative_to(root) for file in files.values())
-    lines = [*(f'TEST_RESULT {result}' for result in _RESULTS), *(f'FAILURE_DETAIL {detail}' for detail in _DETAILS)]
-    lines.append(f'ACTUAL_IMPORT_PROVENANCE scratch={root} modules={copied} threads={alive}')
+    return root, escaped, copied, alive
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """Fail the run if a module escaped the copy in any process; write this run's evidence file otherwise.
+
+    Under pytest-xdist, workers return their provenance and failure details through ``workeroutput`` and the
+    controller writes the evidence only after every started worker reports clean provenance.
+    """
+    root, escaped, copied, alive = _inspect_process()
+    if hasattr(session.config, 'workerinput'):
+        session.config.workeroutput['mutate_provenance'] = {
+            'escaped': escaped, 'modules': copied, 'threads': alive, 'details': list(_DETAILS),
+        }
+        return
+    if escaped:
+        raise pytest.UsageError(f'Import escaped scratch: {escaped}')
+    details = list(_DETAILS)
+    worker_note = ''
+    if _WORKERS_STARTED or getattr(session.config.option, 'numprocesses', None):
+        if not _WORKERS_STARTED:
+            raise pytest.UsageError('xdist started no workers; provenance unverified')
+        workers = sorted(_WORKERS_STARTED)
+        for worker_id in workers:
+            if worker_id in _WORKER_ERRORS:
+                raise pytest.UsageError(f'Worker {worker_id} failed: {_WORKER_ERRORS[worker_id]}')
+            info = _WORKER_PROVENANCE.get(worker_id)
+            if not isinstance(info, dict):
+                raise pytest.UsageError(f'Worker {worker_id} reported no provenance')
+            if info['escaped']:
+                raise pytest.UsageError(f'Import escaped scratch in {worker_id}: {info["escaped"]}')
+            details.extend(info['details'])
+            copied += info['modules']
+            alive.extend(f'{worker_id}:{name}' for name in info['threads'])
+        worker_note = f' workers={workers}'
+    lines = [*(f'TEST_RESULT {result}' for result in _RESULTS), *(f'FAILURE_DETAIL {detail}' for detail in details)]
+    lines.append(f'ACTUAL_IMPORT_PROVENANCE scratch={root} modules={copied} threads={alive}{worker_note}')
     Path(os.environ['MUTATE_REPORT']).write_text('\\n'.join(lines) + '\\n', encoding='utf-8')
 '''
 

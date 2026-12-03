@@ -618,6 +618,54 @@ def test_mutate_runs_tests_under_xdist_workers(tmp_path, repo):
     assert status == 0
     assert "FOCUSED ['-n', '2', 'tests/test_calc.py']" in text
     assert 'exit=0 2 passed' in text
+    assert "workers=['gw0', 'gw1']" in text
+
+
+def test_mutate_workers_rejects_an_escaped_import_inside_a_worker(tmp_path, repo):
+    """Under --workers, an application import outside the scratch copy in a worker invalidates the run."""
+    outside = tmp_path / 'outside'
+    (outside / 'sample_app').mkdir(parents=True)
+    (outside / 'sample_app' / '__init__.py').write_text('', encoding='utf-8')
+    (outside / 'sample_app' / 'escaped.py').write_text('VALUE = 1\n', encoding='utf-8')
+    probe = tmp_path / 'test_escape.py'
+    probe.write_text(
+        'import importlib.util, sys\n'
+        'from pathlib import Path\n\n\n'
+        'def test_escaped():\n'
+        f'    target = Path({str(outside / "sample_app/escaped.py")!r})\n'
+        "    spec = importlib.util.spec_from_file_location('sample_app.escaped', target)\n"
+        '    module = importlib.util.module_from_spec(spec)\n'
+        "    sys.modules['sample_app.escaped'] = module\n"
+        '    spec.loader.exec_module(module)\n'
+        '    assert module.VALUE == 1\n',
+        encoding='utf-8',
+    )
+    status, text = focused(
+        tmp_path, repo, '--tests', 'tests/test_escape.py', '--workers', '2',
+        '--add', f'{probe}=tests/test_escape.py',
+    )
+    assert status == 2
+    assert 'provenance was not verified' in text
+
+
+def test_mutate_workers_preserves_worker_failure_details(tmp_path, repo):
+    """Under --workers, assertion details from failing worker tests reach the evidence file."""
+    probe = tmp_path / 'test_fail.py'
+    probe.write_text(
+        'from sample_app.calc import add\n\n\n'
+        'def test_fail():\n'
+        '    assert add(1, 2) == 99\n',
+        encoding='utf-8',
+    )
+    status, text = focused(
+        tmp_path, repo, '--tests', 'tests/test_fail.py', '--workers', '2',
+        '--add', f'{probe}=tests/test_fail.py',
+    )
+    assert status == 1
+    assert 'FAILED tests/test_fail.py::test_fail' in text
+    assert 'BEHAVIORAL tests/test_fail.py::test_fail:' in text
+    assert 'AssertionError' in text
+    assert "workers=['gw0', 'gw1']" in text
 
 
 @pytest.mark.parametrize(('extra', 'expected'), [

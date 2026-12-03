@@ -337,9 +337,10 @@ def prepare(repo: Path, worktree: Path, base: str | None, previous: Path | None 
             strict ancestor of the tip, or the gate worktree is not contained.
         Changed: If the gates changed their worktree, or the previous worktree changed after its preparation.
     """
-    resolved_repo, resolved_worktree = repo.resolve(), worktree.resolve()
-    if resolved_worktree.is_relative_to(resolved_repo) or resolved_repo.is_relative_to(resolved_worktree):
-        raise ValueError(f'reviewer worktree {worktree} must lie outside the repository {resolved_repo}')
+    repo = Path(_toplevel(repo)).resolve()
+    resolved_worktree = worktree.resolve()
+    if resolved_worktree.is_relative_to(repo) or repo.is_relative_to(resolved_worktree):
+        raise ValueError(f'reviewer worktree {worktree} must lie outside the repository {repo}')
     local_only = load_local_only(repo)
     dirty = dirty_paths(repo)
     forgotten = [name for name in dirty if not _is_local(name, local_only)]

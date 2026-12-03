@@ -177,11 +177,17 @@ def test_prepare_accepts_and_prints_a_change_in_a_declared_local_path(work, caps
     assert "['local.txt.bak'] are not committed" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize('location', ['inside', 'same', 'parent'])
+@pytest.mark.parametrize('location', ['inside', 'same', 'parent', 'from-subdir'])
 def test_prepare_refuses_a_reviewer_worktree_inside_or_containing_the_repository(work, capsys, location):
-    """A reviewer worktree must lie outside the source checkout, checked before any gate runs."""
-    target = {'inside': work.repo / 'review', 'same': work.repo, 'parent': work.repo.parent}[location]
-    assert work.run('prepare', str(target)) == 2
+    """A reviewer worktree must lie outside the Git checkout root, checked before any gate runs."""
+    repo_arg = work.repo / 'scripts' if location == 'from-subdir' else work.repo
+    target = {
+        'inside': work.repo / 'review',
+        'same': work.repo,
+        'parent': work.repo.parent,
+        'from-subdir': work.repo / 'review',
+    }[location]
+    assert worktree_gates.main(['--repo', str(repo_arg), 'prepare', str(target)]) == 2
     assert 'must lie outside the repository' in capsys.readouterr().err
     assert work.gate_runs() == []
     assert work.worktrees() == [str(work.repo)]

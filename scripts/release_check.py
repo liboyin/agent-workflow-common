@@ -50,6 +50,7 @@ _UV_LOCK_VERSION_RE = re.compile(
 )
 _README_TAG_RE = re.compile(r'such as `(v\d+\.\d+\.\d+)`')
 _REF_TAG_RE = re.compile(r'--ref (v\d+\.\d+\.\d+)')
+_TODO_UPGRADE_RE = re.compile(r'Update the switched-over projects to `(v\d+\.\d+\.\d+)`')
 _GITHUB_RE = re.compile(r'(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+?)(?:\.git)?/?')
 
 
@@ -239,7 +240,14 @@ def prep_checks(repo: Path, commit: str, version: str, number: str) -> list[Resu
     readme = _git(repo, 'show', f'{commit}:README.md')
     tools_readme = _git(repo, 'show', f'{commit}:.agents/README.md')
     design_ok = bool(re.search(rf'^## \d+\. Decisions for {re.escape(version)}$', design, re.MULTILINE))
-    todo_ok = f'`{version}`' in todo
+    stale_upgrades = [tag for tag in _TODO_UPGRADE_RE.findall(todo) if tag != version]
+    has_history = f'`{version}`' in _TODO_UPGRADE_RE.sub('', todo)
+    todo_ok = has_history and not stale_upgrades
+    todo_detail = (
+        f'tasks/TODO.md still directs upgrades to {stale_upgrades}, not `{version}`'
+        if stale_upgrades
+        else f'tasks/TODO.md {"names" if has_history else "does not name"} `{version}` in its history'
+    )
     readme_tags = _README_TAG_RE.findall(readme)
     tools_tags = _REF_TAG_RE.findall(tools_readme)
     return [
@@ -249,10 +257,7 @@ def prep_checks(repo: Path, commit: str, version: str, number: str) -> list[Resu
             'PASS' if design_ok else 'FAIL', 'design',
             f'DESIGN.md {"has" if design_ok else "lacks"} heading "Decisions for {version}"',
         ),
-        Result(
-            'PASS' if todo_ok else 'FAIL', 'todo',
-            f'tasks/TODO.md {"names" if todo_ok else "does not name"} `{version}`',
-        ),
+        Result('PASS' if todo_ok else 'FAIL', 'todo', todo_detail),
         Result(
             'PASS' if readme_tags and set(readme_tags) == {version} else 'FAIL', 'readme tags',
             f'README.md example tags are {readme_tags or "absent"}, expected [{version}]',

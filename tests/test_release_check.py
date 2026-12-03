@@ -449,7 +449,7 @@ def test_the_tool_runs_as_a_program():
 
 
 def _write_prep_files(worktree, *, pyproject='1.1.0', lock='1.1.0', design='v1.1.0', todo='`v1.1.0`',
-                      readme='such as `v1.1.0`', tools='--ref v1.1.0'):
+                      upgrade='v1.1.0', readme='such as `v1.1.0`', tools='--ref v1.1.0'):
     """Write release-preparation metadata files into ``worktree`` and commit them."""
     (worktree / 'pyproject.toml').write_text(f'[project]\nversion = "{pyproject}"\n', encoding='utf-8')
     (worktree / 'uv.lock').write_text(
@@ -457,7 +457,9 @@ def _write_prep_files(worktree, *, pyproject='1.1.0', lock='1.1.0', design='v1.1
     )
     (worktree / 'DESIGN.md').write_text(f'# Design\n\n## 9. Decisions for {design}\n', encoding='utf-8')
     (worktree / 'tasks').mkdir(exist_ok=True)
-    (worktree / 'tasks/TODO.md').write_text(f'# TODO\n\n{todo} ships.\n', encoding='utf-8')
+    (worktree / 'tasks/TODO.md').write_text(
+        f'# TODO\n\n{todo} ships.\n\n1. Update the switched-over projects to `{upgrade}`.\n', encoding='utf-8',
+    )
     (worktree / 'README.md').write_text(f'# README\n\n`<tag>` is the release, {readme}.\n', encoding='utf-8')
     (worktree / '.agents').mkdir(exist_ok=True)
     (worktree / '.agents/README.md').write_text(f'# Tools\n\n.agents/tools/sync.py PROJECT {tools}\n', encoding='utf-8')
@@ -484,10 +486,12 @@ def test_prep_passes_offline_when_all_release_metadata_matches(release, capsys, 
     ({'lock': '1.0.0'}, 'lock'),
     ({'design': 'v1.0.0'}, 'design'),
     ({'todo': '`v1.0.0`'}, 'todo'),
+    ({'upgrade': 'v1.0.0'}, 'todo'),
     ({'readme': 'such as `v1.0.0`'}, 'readme tags'),
     ({'tools': '--ref v1.0.0'}, 'tools tags'),
     ({'tools': 'no example tags here'}, 'tools tags'),
-], ids=['pyproject', 'uv-lock', 'design-heading', 'todo', 'readme-tag', 'tools-tag', 'missing-tools-tag'])
+], ids=['pyproject', 'uv-lock', 'design-heading', 'todo', 'todo-upgrade', 'readme-tag', 'tools-tag',
+        'missing-tools-tag'])
 def test_prep_fails_when_any_release_metadata_item_drifts(release, capsys, override, failing):
     """Each release-prep check fails independently when its file still carries an older tag or version."""
     _write_prep_files(release.release, **override)
