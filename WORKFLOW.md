@@ -105,9 +105,9 @@ These rules settle conflicts between documents:
 
 # Governance Files
 
-The governance files are AGENTS.md, this file, [STYLE.md](STYLE.md), [tasks/README.md](tasks/README.md), [tests/README.md](tests/README.md), the [review profile](.agents/review-profile.md) and the Markdown files under `.agents/skills/`.
+The governance files are AGENTS.md, this file, [DESIGN.md](DESIGN.md), [STYLE.md](STYLE.md), [.agents/README.md](.agents/README.md), [tasks/README.md](tasks/README.md), [tests/README.md](tests/README.md), the [review profile](.agents/review-profile.md) and the Markdown files under `.agents/skills/`.
 
-- The user MUST review the diff of every rule-changing governance edit before an agent commits it. Draft the edit in the working tree so checks run, then show the diff.
+- The user MUST review every rule-changing governance edit before an agent commits it. Complete the rest of the independent work and draft the edit in the working tree so checks run. Before committing, show each governance file's diff with a clear note summarizing what changed in each file.
 - Purely mechanical updates to tool paths, commands or flags implied by a user-approved change need no separate governance pause.
 - A synced file changes only through a release of `agent-workflow-common`. Propose a change to one as a change there, and keep a project's own rule in a local file.
 - If friction teaches a lesson, put the lesson in the first of these homes that works:

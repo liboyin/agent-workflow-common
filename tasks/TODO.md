@@ -14,7 +14,7 @@ The [v1.0.0 review](../project-reviews.md#findings-and-acceptance-checks) produc
 ## Shared constraints
 
 - Projects receive changes to synced files through a release.
-- WORKFLOW.md, STYLE.md, AGENTS.md, `.agents/review-profile.md` and the skill files are governance files. The user reviews their diff before the commit.
+- The user reviews the diff of every rule-changing edit to a [governance file](../WORKFLOW.md#governance-files) before the commit.
 - The projects in `~/Code` stay read-only. Tests and probes build their repositories under temporary directories.
 
 ## Open tasks
