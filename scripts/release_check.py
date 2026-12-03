@@ -4,10 +4,12 @@
 README.md's "Make a release" names a stage after each manual step. Each stage prints one line for each check,
 as ``PASS``, ``WAIT`` or ``FAIL`` with its evidence, and exits 0 only when every check passes:
 
-- ``ci``: after the release branch is pushed. The local branch ``release/VERSION`` exists, and its tip, the
-  evidence commit, has one parent and sets the version in ``pyproject.toml``. The remote branch points to
-  that commit, and the newest push run of ``CI.yaml`` for it succeeded, in the GitHub repository that the
-  remote's URL names. A remote tag of the version, if any, is annotated and points to that commit.
+- ``ci``: after the release branch is pushed and its draft pull request to ``main`` is opened. The local
+  branch ``release/VERSION`` exists, and its tip, the evidence commit, has one parent and sets the version in
+  ``pyproject.toml``. The remote branch points to that commit. In the GitHub repository that the remote's URL
+  names, the newest pull request from the branch to ``main`` is an open draft, or GitHub merged it as the
+  evidence commit itself, and the newest pull request run of ``CI.yaml`` for that commit succeeded. A remote
+  tag of the version, if any, is annotated and points to that commit.
 - ``land``: before ``worktree_gates.py land``. Every check of ``ci``, and local ``main`` equals remote
   ``main``, is an ancestor of the evidence commit, and no worktree has it checked out.
 - ``tag``: after ``main`` is pushed and the tag is created. Remote ``main`` points to the evidence commit, and
@@ -118,9 +120,13 @@ def github_repository(repo: Path, remote: str) -> str:
 
 
 def ci_run(repo: Path, github: str, branch: str, sha: str) -> Result:
-    """Judge the newest push run of the CI workflow of ``github`` for the evidence commit on the release branch."""
+    """Judge the newest pull request run of the CI workflow of ``github`` for the evidence commit on the release branch.
+
+    A pull request run tests the evidence commit merged into the pull request's base. The landing fast-forwards
+    ``main`` to the evidence commit, so that merge has the tree of the evidence commit.
+    """
     output = _run(
-        ['gh', 'run', 'list', '--repo', github, '--workflow', WORKFLOW, '--event', 'push', '--branch', branch,
+        ['gh', 'run', 'list', '--repo', github, '--workflow', WORKFLOW, '--event', 'pull_request', '--branch', branch,
          '--commit', sha, '--limit', '1', '--json', 'databaseId,headSha,status,conclusion,url'],
         repo,
     )
@@ -129,7 +135,7 @@ def ci_run(repo: Path, github: str, branch: str, sha: str) -> Result:
     except ValueError:
         raise CannotCheck(f'gh run list printed no JSON: {output.strip()!r}') from None
     if not runs:
-        return Result('WAIT', 'ci', f'no push run of {WORKFLOW} for {sha} on {branch} yet')
+        return Result('WAIT', 'ci', f'no pull request run of {WORKFLOW} for {sha} on {branch} yet')
     run = runs[0]
     where = run.get('url', run.get('databaseId'))
     if run.get('headSha') != sha:
@@ -139,6 +145,40 @@ def ci_run(repo: Path, github: str, branch: str, sha: str) -> Result:
     if run.get('conclusion') != 'success':
         return Result('FAIL', 'ci', f'run {where} concluded {run.get("conclusion")}')
     return Result('PASS', 'ci', f'run {where} succeeded')
+
+
+def pull_request(repo: Path, github: str, branch: str, sha: str) -> Result:
+    """Judge the newest pull request from the release branch of ``github`` to ``main``.
+
+    GitHub cannot merge a draft, so an open draft guards the reviewed evidence commit against GitHub's merge
+    methods, which each create a new commit. Once the landing pushes ``main``, GitHub marks the pull request as
+    merged with the evidence commit itself as its merge commit. A pull request from a fork is ignored, because
+    a fork's branch can have the same name.
+    """
+    output = _run(
+        ['gh', 'pr', 'list', '--repo', github, '--head', branch, '--base', 'main', '--state', 'all', '--limit', '20',
+         '--json', 'number,state,isDraft,isCrossRepository,mergeCommit,url'],
+        repo,
+    )
+    try:
+        found = [pr for pr in json.loads(output) if not pr.get('isCrossRepository')]
+    except (ValueError, AttributeError):
+        raise CannotCheck(f'gh pr list printed no list of pull requests: {output.strip()!r}') from None
+    if not found:
+        return Result('FAIL', 'pull request', f'no pull request from {branch} to main; open it with --draft')
+    pr = found[0]
+    where = pr.get('url', pr.get('number'))
+    state = pr.get('state')
+    if state == 'OPEN':
+        if pr.get('isDraft') is True:
+            return Result('PASS', 'pull request', f'{where} is an open draft')
+        return Result('FAIL', 'pull request', f'{where} is ready to merge; make it a draft with gh pr ready --undo')
+    if state == 'MERGED':
+        merged = (pr.get('mergeCommit') or {}).get('oid')
+        if merged == sha:
+            return Result('PASS', 'pull request', f'{where} is merged as {sha}')
+        return Result('FAIL', 'pull request', f'{where} was merged as {merged}, not as {sha}')
+    return Result('FAIL', 'pull request', f'{where} is {state}')
 
 
 def _equal(name: str, actual: str | None, expected: str, what: str) -> Result:
@@ -198,6 +238,7 @@ def check(repo: Path, version: str, stage: str, remote: str = 'origin') -> list[
         results.append(_equal('pushed', remote_sha.get(f'refs/heads/{branch}'), evidence, f'{remote}/{branch}'))
         if tag_pushed:
             results.append(remote_tag_result())
+        results.append(pull_request(repo, github, branch, evidence))
         results.append(ci_run(repo, github, branch, evidence))
     if stage == 'land':
         main = _local(repo, 'refs/heads/main')

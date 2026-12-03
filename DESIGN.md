@@ -220,7 +220,7 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 
 ## 9. Decisions after v4.1.0
 
-<a id="d34"></a>**D34: release branch CI and tagged project installs.** The user approved this on 1 December 2026 ([T40](tasks/closed/T40.md)).
+<a id="d34"></a>**D34: release branch CI and tagged project installs.** The user approved this on 1 December 2026 ([T40](tasks/closed/T40.md)). [D37](#d37) replaces the push trigger with a pull request.
 
 - A push to a release branch runs CI on the evidence commit before `main` moves. The [release procedure](README.md#make-a-release) uses that result to land directly from the release branch.
 - A published tag gives projects a stable source revision under [D1](#d1). The [shared workflow release policy](WORKFLOW.md#shared-workflow-releases) distinguishes normal project installs from release candidate tests.
@@ -238,3 +238,9 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - Each script changes into the parent of its own directory, with `CDPATH` cleared, so it runs from any working directory.
 - A project MAY add its own scripts to `scripts/`. This repository keeps `scripts/release_check.py` there.
 - The move breaks every project that updates, so the next release is a major version. To update, a project runs `git mv run-gates.sh scripts/`, changes its `cd` line to the parent directory, and points its CI and AGENTS.md at the new path.
+
+<a id="d37"></a>**D37: a release runs CI through a pull request, and agents report unexplained departures from common practice.** The user decided both on 3 December 2026 ([T41](tasks/closed/T41.md#pull-request-releases)).
+
+- The release branch opens a pull request to `main`, and its pull request run of CI decides the `ci` stage of `scripts/release_check.py`. CI no longer runs on a push to `release/*`. A pull request shows the release, its checks and its discussion in one place, which is common practice on GitHub.
+- The landing stays local. `worktree_gates.py land` fast-forwards `main` to the reviewed evidence commit, and GitHub marks the pull request as merged when `main` is pushed. GitHub's merge methods each create a new commit, which the tag could not point to as the reviewed commit. The pull request stays a draft, which GitHub cannot merge, and the `ci` stage fails a pull request that is ready to merge. No repository setting blocks every merge method while it allows the direct push of `main`, so the draft is the guard.
+- [WORKFLOW.md](WORKFLOW.md#scope-and-decisions) asks every agent to tell the user when a procedure departs from common practice without a recorded reason. The user noticed such a departure here, a CI trigger on a special branch name where a pull request is the usual path.

@@ -29,7 +29,8 @@ class Release:
         repo: The checkout, which starts on ``main``.
         origin: The bare remote, which holds ``main`` at the base.
         evidence: The tip of the release branch.
-        gh_output: The file whose content the ``gh`` stub prints.
+        gh_output: The file whose content the ``gh`` stub prints for ``gh run``.
+        pr_output: The file whose content the stub prints for ``gh pr``.
         gh_calls: The file to which the stub appends its arguments.
     """
 
@@ -70,14 +71,18 @@ class Release:
         bin_dir = tmp_path / 'bin'
         bin_dir.mkdir()
         self.gh_output, self.gh_calls = tmp_path / 'gh-output', tmp_path / 'gh-calls'
+        self.pr_output = tmp_path / 'pr-output'
         stub = bin_dir / 'gh'
         stub.write_text(
-            f'#!/bin/bash\necho "$*" >> "{self.gh_calls}"\ncat "{self.gh_output}"\nexit "${{GH_STATUS:-0}}"\n',
+            f'#!/bin/bash\necho "$*" >> "{self.gh_calls}"\n'
+            f'if [ "$1" = pr ]; then cat "{self.pr_output}"; else cat "{self.gh_output}"; fi\n'
+            'exit "${GH_STATUS:-0}"\n',
             encoding='utf-8',
         )
         stub.chmod(0o755)
         monkeypatch.setenv('PATH', f'{bin_dir}{os.pathsep}{os.environ["PATH"]}')
         self.ci('completed', 'success')
+        self.pr('OPEN', draft=True)
 
     def write_version(self, version):
         """Write ``pyproject.toml`` with the version into the main checkout."""
@@ -88,6 +93,15 @@ class Release:
         run = {'databaseId': 7, 'headSha': sha or self.evidence, 'status': status, 'conclusion': conclusion,
                'url': 'https://example.invalid/runs/7'}
         self.gh_output.write_text(json.dumps([run]), encoding='utf-8')
+
+    def pr(self, state, draft=False, merged_as=None, fork_first=False):
+        """Make the stub report one pull request from the release branch, after a fork's open draft if asked."""
+        prs = [{'number': 3, 'state': state, 'isDraft': draft, 'isCrossRepository': False,
+                'mergeCommit': {'oid': merged_as} if merged_as else None, 'url': 'https://example.invalid/pull/3'}]
+        if fork_first:
+            prs.insert(0, {'number': 4, 'state': 'OPEN', 'isDraft': True, 'isCrossRepository': True,
+                           'mergeCommit': None, 'url': 'https://example.invalid/pull/4'})
+        self.pr_output.write_text(json.dumps(prs), encoding='utf-8')
 
     def push_branch(self):
         """Push the release branch."""
@@ -117,20 +131,21 @@ def release(tmp_path, monkeypatch):
 
 
 def test_ci_passes_for_a_pushed_evidence_commit_with_a_successful_run(release, capsys):
-    """The newest push run of CI.yaml for the evidence commit on the release branch decides the ci check."""
+    """The newest pull request run of CI.yaml for the evidence commit on the release branch decides the ci check."""
     release.push_branch()
     status, results = release.run('ci', capsys)
     assert status == 0
     assert set(results.values()) == {'PASS'}
-    assert set(results) == {'evidence', 'version', 'pushed', 'ci'}
+    assert set(results) == {'evidence', 'version', 'pushed', 'pull request', 'ci'}
     calls = release.gh_calls.read_text(encoding='utf-8')
     assert f'--branch {BRANCH} --commit {release.evidence}' in calls
-    assert '--repo github.com/example/project --workflow CI.yaml --event push' in calls
+    assert '--repo github.com/example/project --workflow CI.yaml --event pull_request' in calls
 
 
 def test_ci_fails_before_the_branch_is_pushed(release, capsys):
     """CI evidence for a branch that the remote lacks is no evidence for the local tip."""
-    assert release.run('ci', capsys) == (1, {'evidence': 'PASS', 'version': 'PASS', 'pushed': 'FAIL', 'ci': 'PASS'})
+    expected = {'evidence': 'PASS', 'version': 'PASS', 'pushed': 'FAIL', 'pull request': 'PASS', 'ci': 'PASS'}
+    assert release.run('ci', capsys) == (1, expected)
 
 
 def test_ci_fails_when_the_remote_branch_is_another_commit(release, capsys):
@@ -151,11 +166,12 @@ def test_ci_waits_for_a_running_run_and_fails_an_unsuccessful_one(release, capsy
     """An unfinished run waits, and a finished run passes only with success."""
     release.push_branch()
     release.ci(status, conclusion)
-    assert release.run('ci', capsys) == (1, {'evidence': 'PASS', 'version': 'PASS', 'pushed': 'PASS', 'ci': expected})
+    status, results = release.run('ci', capsys)
+    assert (status, results['pushed'], results['pull request'], results['ci']) == (1, 'PASS', 'PASS', expected)
 
 
 def test_ci_waits_when_no_run_exists(release, capsys):
-    """A push whose run has not appeared yet waits."""
+    """A pull request whose run has not appeared yet waits."""
     release.push_branch()
     release.gh_output.write_text('[]', encoding='utf-8')
     assert release.run('ci', capsys)[1]['ci'] == 'WAIT'
@@ -202,7 +218,7 @@ def test_land_passes_once_main_is_free_and_matches_the_remote(release, capsys):
     git(release.repo, 'switch', '-q', '--detach')
     status, results = release.run('land', capsys)
     assert status == 0
-    assert set(results) == {'evidence', 'version', 'pushed', 'ci', 'main', 'fast-forward', 'checkout'}
+    assert set(results) == {'evidence', 'version', 'pushed', 'pull request', 'ci', 'main', 'fast-forward', 'checkout'}
 
 
 def test_land_fails_when_local_main_differs_from_the_remote_or_cannot_fast_forward(release, capsys):
@@ -245,6 +261,7 @@ def test_published_needs_the_remote_tag_at_the_evidence_commit(release, capsys):
     assert release.run('published', capsys)[1]['remote tag'] == 'FAIL'
     git(release.repo, 'push', '-q', 'origin', VERSION)
     assert release.run('published', capsys)[0] == 0
+    release.pr('MERGED', draft=True, merged_as=release.evidence)
     # After publication, every stage sees the remote tag, and ci still passes.
     status, results = release.run('ci', capsys)
     assert (status, results['remote tag']) == (0, 'PASS')
@@ -274,6 +291,38 @@ def test_a_lightweight_remote_tag_fails_although_the_local_tag_is_annotated(rele
     assert f'FAIL remote tag: origin tag {VERSION} is lightweight' in out
     assert 'PASS annotated' in out
     assert release.run('ci', capsys)[1]['remote tag'] == 'FAIL'
+
+
+def test_ci_passes_only_an_open_draft_or_a_pull_request_merged_as_the_evidence_commit(release, capsys):
+    """A draft cannot be merged on GitHub, whose merge methods would replace the reviewed evidence commit."""
+    release.push_branch()
+    for state, draft, merged_as, expected in [
+        ('OPEN', False, None, 'is ready to merge; make it a draft'),
+        ('CLOSED', True, None, 'is CLOSED'),
+        ('MERGED', False, '1' * 40, f'was merged as {"1" * 40}, not as {release.evidence}'),
+        ('MERGED', False, None, f'was merged as None, not as {release.evidence}'),
+    ]:
+        release.pr(state, draft=draft, merged_as=merged_as)
+        assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 1
+        assert f'FAIL pull request: https://example.invalid/pull/3 {expected}' in capsys.readouterr().out
+    release.pr('MERGED', merged_as=release.evidence)
+    assert release.run('ci', capsys) == (0, dict.fromkeys(('evidence', 'version', 'pushed', 'pull request', 'ci'),
+                                                         'PASS'))
+    assert '--head release/v1.1.0 --base main --state all' in release.gh_calls.read_text(encoding='utf-8')
+
+
+def test_ci_fails_without_a_pull_request_from_the_repository_itself(release, capsys):
+    """A fork's pull request from a branch of the same name is not the release's pull request."""
+    release.push_branch()
+    release.pr('OPEN', fork_first=True)
+    assert release.run('ci', capsys)[1]['pull request'] == 'FAIL'
+    release.pr_output.write_text('[]', encoding='utf-8')
+    assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 1
+    assert 'no pull request from release/v1.1.0 to main; open it with --draft' in capsys.readouterr().out
+    for output in ('not json', '{"number": 3}'):
+        release.pr_output.write_text(output, encoding='utf-8')
+        assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 2
+        assert 'gh pr list printed no list of pull requests' in capsys.readouterr().err
 
 
 @pytest.mark.parametrize('url', [
@@ -336,7 +385,7 @@ def test_a_failing_or_missing_gh_stops_the_check(release, capsys, monkeypatch):
     arguments = [VERSION, 'ci', '--repo', str(release.repo)]
     monkeypatch.setenv('GH_STATUS', '4')
     assert release_check.main(arguments) == 2
-    assert 'gh run list failed' in capsys.readouterr().err
+    assert 'gh pr list failed' in capsys.readouterr().err
     monkeypatch.delenv('GH_STATUS')
     release.gh_output.write_text('not json', encoding='utf-8')
     assert release_check.main(arguments) == 2
