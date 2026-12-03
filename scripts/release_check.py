@@ -97,13 +97,13 @@ def remote_refs(repo: Path, remote: str, branch: str, tag: str) -> dict[str, str
 
 
 def github_repository(repo: Path, remote: str) -> str:
-    """Return ``github.com/OWNER/NAME`` for the GitHub repository that the remote's one configured URL names.
+    """Return ``github.com/OWNER/NAME`` for the GitHub repository whose refs ``git ls-remote`` reads.
 
     ``gh`` chooses its own default repository, which can be a fork or an upstream of the remote, and its own
     host, which ``GH_HOST`` can set. A repository with its host binds the CI result to the endpoint whose refs
-    ``git ls-remote`` checks. That endpoint is the remote's first URL, so a remote with several URLs is refused
-    rather than matched to one of them. The configured URL is read before ``url.<base>.insteadOf`` rewrites it.
-    The diagnostics name the remote and never print its URL, which can hold a token.
+    the check reads. ``git ls-remote --get-url`` names that endpoint, after ``url.<base>.insteadOf`` rewrites
+    the configured URL, and without a network call. A remote with several URLs is refused rather than matched
+    to one of them. The diagnostics name the remote and never print its URL, which can hold a token.
 
     Raises:
         CannotCheck: If the remote has no URL or several, or its URL names no repository on github.com.
@@ -111,7 +111,7 @@ def github_repository(repo: Path, remote: str) -> str:
     urls = _git(repo, 'config', '--get-all', f'remote.{remote}.url').splitlines()
     if len(urls) != 1:
         raise CannotCheck(f'{remote} has {len(urls)} URLs; the check needs the one URL that ls-remote reads')
-    match = _GITHUB_RE.fullmatch(urls[0])
+    match = _GITHUB_RE.fullmatch(_git(repo, 'ls-remote', '--get-url', remote))
     if match is None:
         raise CannotCheck(f'the URL of {remote} names no repository on github.com')
     return f'github.com/{match[1]}'

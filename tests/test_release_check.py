@@ -18,7 +18,7 @@ sys.modules[SPEC.name] = release_check
 SPEC.loader.exec_module(release_check)
 
 VERSION = 'v1.1.0'
-GITHUB_URL = 'https://github.com/example/project.git'
+GITHUB_URL = 'ssh://git@github.com/example/project.git'
 BRANCH = f'release/{VERSION}'
 
 
@@ -35,16 +35,26 @@ class Release:
 
     def __init__(self, tmp_path, monkeypatch):
         """Build the checkout, the remote and the stub, and put the stub first on ``PATH``."""
-        self.repo, self.origin = tmp_path / 'repo', tmp_path / 'origin.git'
+        self.repo, self.origin = tmp_path / 'repo', tmp_path / 'hosted/example/project.git'
         self.repo.mkdir()
         git(self.repo, 'init', '-q', '-b', 'main')
         self.write_version('1.0.0')
         git(self.repo, 'add', 'pyproject.toml')
         git(self.repo, 'commit', '-q', '-m', 'base')
         git(tmp_path, 'init', '-q', '--bare', str(self.origin))
-        # The remote names a GitHub repository, which insteadOf rewrites to the owned bare one for Git alone.
+        # The remote is a GitHub URL. A stand-in for ssh serves each path under /example/ from the owned
+        # directory hosted/example/, so Git resolves, pushes and lists the remote with no network.
+        ssh = tmp_path / 'ssh-to-hosted'
+        ssh.write_text(
+            '#!/bin/bash\n'
+            # The last argument is the remote command, such as git-upload-pack '/example/project.git'.
+            f'exec bash -c "$(printf %s "${{@: -1}}" | sed "s|\'/|\'{tmp_path}/hosted/|")"\n',
+            encoding='utf-8',
+        )
+        ssh.chmod(0o755)
+        monkeypatch.setenv('GIT_SSH_COMMAND', str(ssh))
+        monkeypatch.setenv('GIT_SSH_VARIANT', 'simple')
         git(self.repo, 'remote', 'add', 'origin', GITHUB_URL)
-        git(self.repo, 'config', f'url.{self.origin}.insteadOf', GITHUB_URL)
         git(self.repo, 'push', '-q', 'origin', 'main')
         git(self.repo, 'branch', '-q', BRANCH)
         git(self.repo, 'worktree', 'add', '-q', str(tmp_path / 'release'), BRANCH)
@@ -275,10 +285,20 @@ def test_the_ci_query_names_the_github_repository_of_the_remote(release, url):
 def test_a_remote_that_names_no_github_repository_cannot_be_checked(release, capsys):
     """Without a GitHub repository, no CI run can be bound to the remote branch."""
     git(release.repo, 'remote', 'set-url', 'origin', str(release.origin))
-    git(release.repo, 'config', '--unset', f'url.{release.origin}.insteadOf')
     release.push_branch()
     assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 2
     assert 'the URL of origin names no repository on github.com' in capsys.readouterr().err
+
+
+def test_the_ci_query_follows_a_rewrite_of_the_remote_url(release, capsys):
+    """Git lists the refs of the rewritten endpoint, so CI must come from that repository, not the configured one."""
+    (release.origin.parent / 'fork.git').symlink_to(release.origin)
+    git(release.repo, 'config', 'url.ssh://git@github.com/example/fork.git.insteadOf', GITHUB_URL)
+    release.push_branch()
+    assert release.run('ci', capsys)[0] == 0
+    calls = release.gh_calls.read_text(encoding='utf-8')
+    assert '--repo github.com/example/fork ' in calls
+    assert 'example/project' not in calls
 
 
 def test_a_remote_with_several_urls_cannot_be_checked(release, capsys):
@@ -290,11 +310,9 @@ def test_a_remote_with_several_urls_cannot_be_checked(release, capsys):
 
 
 def test_a_diagnostic_never_prints_the_remote_url(release, capsys):
-    """A URL can hold a token, which must not reach a release log. The URL is refused before any Git network call."""
+    """A URL can hold a token, which must not reach a release log. ls-remote --get-url makes no network call."""
     url = 'https://user:synthetic-secret@example.invalid/project.git'
     git(release.repo, 'remote', 'set-url', 'origin', url)
-    # Should the check still reach ls-remote, Git meets this rewrite and never leaves the owned directory.
-    git(release.repo, 'config', f'url.{release.origin.parent / "unreachable.git"}.insteadOf', url)
     assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 2
     captured = capsys.readouterr()
     assert 'synthetic-secret' not in captured.err + captured.out
@@ -319,10 +337,11 @@ def test_a_failing_or_missing_gh_stops_the_check(release, capsys, monkeypatch):
     release.gh_output.write_text('not json', encoding='utf-8')
     assert release_check.main(arguments) == 2
     assert 'printed no JSON' in capsys.readouterr().err
-    # Only git is on PATH, so a real gh of the host can never run.
+    # Only Git and what the ssh stand-in runs are on PATH, so a real gh of the host can never run.
     only_git = release.repo.parent / 'only-git'
     only_git.mkdir()
-    (only_git / 'git').symlink_to(shutil.which('git'))
+    for name in ('git', 'git-upload-pack', 'bash', 'sed'):
+        (only_git / name).symlink_to(shutil.which(name))
     monkeypatch.setenv('PATH', str(only_git))
     assert release_check.main(arguments) == 2
     assert 'cannot run gh' in capsys.readouterr().err
