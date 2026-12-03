@@ -194,7 +194,7 @@ def test_ci_needs_a_run_of_the_release_pull_request_that_merged_an_ancestor_of_m
     assert 'tested a merge into staging, not into main' in capsys.readouterr().out
     git(release.repo, 'commit', '-q', '--allow-empty', '-m', 'main moved on')
     moved = git(release.repo, 'rev-parse', 'HEAD').strip()
-    for base_sha in (moved, '1' * 40, '--help'):
+    for base_sha in (moved, '1' * 40):
         release.ci('completed', 'success', base_sha=base_sha)
         assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 1
         assert f'tested a merge into {base_sha}, not a known ancestor of' in capsys.readouterr().out

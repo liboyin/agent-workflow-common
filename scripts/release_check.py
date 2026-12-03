@@ -152,7 +152,7 @@ def ci_run(repo: Path, github: str, number: int, sha: str) -> Result:
         return Result('FAIL', 'ci', f'run {where} tested a merge into {base.get("ref")}, not into main')
     base_sha = str(base.get('sha'))
     ancestor = subprocess.run(
-        ['git', 'merge-base', '--is-ancestor', '--end-of-options', base_sha, sha], cwd=repo,
+        ['git', 'merge-base', '--is-ancestor', base_sha, sha], cwd=repo,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
     ).returncode == 0
     if not ancestor:
