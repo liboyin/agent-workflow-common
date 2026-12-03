@@ -6,12 +6,12 @@ as ``PASS``, ``WAIT`` or ``FAIL`` with its evidence, and exits 0 only when every
 
 - ``ci``: after the release branch is pushed. The local branch ``release/VERSION`` exists, and its tip, the
   evidence commit, has one parent and sets the version in ``pyproject.toml``. The remote branch points to
-  that commit, and the newest push run of ``CI.yaml`` for it succeeded. No remote tag of the version points
-  elsewhere.
+  that commit, and the newest push run of ``CI.yaml`` for it succeeded, in the GitHub repository that the
+  remote's URL names. A remote tag of the version, if any, is annotated and points to that commit.
 - ``land``: before ``worktree_gates.py land``. Every check of ``ci``, and local ``main`` equals remote
   ``main``, is an ancestor of the evidence commit, and no worktree has it checked out.
 - ``tag``: after ``main`` is pushed and the tag is created. Remote ``main`` points to the evidence commit, and
-  the local tag is annotated and points to it. A remote tag, if any, points to it too.
+  the local tag is annotated and points to it. A remote tag, if any, is annotated and points to it too.
 - ``published``: after the tag is pushed. Every check of ``tag``, and the remote tag exists.
 
 A CI run that has not finished is ``WAIT``: check again later. The exit status is 0 when every check passes,
@@ -37,6 +37,7 @@ STAGES = ('ci', 'land', 'tag', 'published')
 WORKFLOW = 'CI.yaml'
 _VERSION_RE = re.compile(r'v(\d+\.\d+\.\d+)')
 _PYPROJECT_VERSION_RE = re.compile(r'^version\s*=\s*"([^"]*)"', re.MULTILINE)
+_GITHUB_RE = re.compile(r'(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+?)(?:\.git)?/?')
 
 
 class CannotCheck(Exception):
@@ -95,11 +96,28 @@ def remote_refs(repo: Path, remote: str, branch: str, tag: str) -> dict[str, str
     return refs
 
 
-def ci_run(repo: Path, branch: str, sha: str) -> Result:
-    """Judge the newest push run of the CI workflow for the evidence commit on the release branch."""
+def github_repository(repo: Path, remote: str) -> str:
+    """Return the ``OWNER/NAME`` of the GitHub repository that the remote's configured URL names.
+
+    ``gh`` chooses its own default repository, which can be a fork or an upstream of the remote. Naming the
+    remote's repository binds the CI result to the commit that ``git ls-remote`` checks there. The configured
+    URL is read before ``url.<base>.insteadOf`` rewrites it.
+
+    Raises:
+        CannotCheck: If the remote has no URL, or its URL names no GitHub repository.
+    """
+    url = _git(repo, 'config', '--get', f'remote.{remote}.url')
+    match = _GITHUB_RE.fullmatch(url)
+    if match is None:
+        raise CannotCheck(f'the URL of {remote}, {url}, names no GitHub repository')
+    return match[1]
+
+
+def ci_run(repo: Path, github: str, branch: str, sha: str) -> Result:
+    """Judge the newest push run of the CI workflow of ``github`` for the evidence commit on the release branch."""
     output = _run(
-        ['gh', 'run', 'list', '--workflow', WORKFLOW, '--event', 'push', '--branch', branch, '--commit', sha,
-         '--limit', '1', '--json', 'databaseId,headSha,status,conclusion,url'],
+        ['gh', 'run', 'list', '--repo', github, '--workflow', WORKFLOW, '--event', 'push', '--branch', branch,
+         '--commit', sha, '--limit', '1', '--json', 'databaseId,headSha,status,conclusion,url'],
         repo,
     )
     try:
@@ -152,7 +170,16 @@ def check(repo: Path, version: str, stage: str, remote: str = 'origin') -> list[
         raise CannotCheck(f'there is no local branch {branch}')
     remote_sha = remote_refs(repo, remote, branch, version)
     tag_ref = f'refs/tags/{version}'
-    remote_tag = remote_sha.get(f'{tag_ref}^{{}}', remote_sha.get(tag_ref))
+    # ls-remote peels only an annotated tag, so a tag without a peeled line is lightweight.
+    remote_tag = remote_sha.get(f'{tag_ref}^{{}}')
+    tag_pushed = tag_ref in remote_sha
+
+    def remote_tag_result() -> Result:
+        """Judge the remote tag: annotated, and pointing to the evidence commit."""
+        if tag_pushed and remote_tag is None:
+            return Result('FAIL', 'remote tag', f'{remote} tag {version} is lightweight; a release tag is annotated')
+        return _equal('remote tag', remote_tag, evidence, f'{remote} tag {version}')
+
     results = []
     if stage in ('ci', 'land'):
         parents = _git(repo, 'rev-list', '--parents', '-n', '1', evidence).split()[1:]
@@ -163,9 +190,9 @@ def check(repo: Path, version: str, stage: str, remote: str = 'origin') -> list[
         found = _PYPROJECT_VERSION_RE.search(_git(repo, 'show', f'{evidence}:pyproject.toml'))
         results.append(_equal('version', found.group(1) if found else None, match.group(1), 'pyproject.toml version'))
         results.append(_equal('pushed', remote_sha.get(f'refs/heads/{branch}'), evidence, f'{remote}/{branch}'))
-        if remote_tag is not None:
-            results.append(_equal('remote tag', remote_tag, evidence, f'{remote} tag {version}'))
-        results.append(ci_run(repo, branch, evidence))
+        if tag_pushed:
+            results.append(remote_tag_result())
+        results.append(ci_run(repo, github_repository(repo, remote), branch, evidence))
     if stage == 'land':
         main = _local(repo, 'refs/heads/main')
         remote_main = remote_sha.get('refs/heads/main')
@@ -190,8 +217,8 @@ def check(repo: Path, version: str, stage: str, remote: str = 'origin') -> list[
         results.append(Result('PASS' if kind == 'tag' else 'FAIL', 'annotated', f'local {version} is '
                               f'{"an annotated tag" if kind == "tag" else kind or "absent"}'))
         results.append(_equal('tag', _local(repo, tag_ref), evidence, f'local tag {version}'))
-        if stage == 'published' or remote_tag is not None:
-            results.append(_equal('remote tag', remote_tag, evidence, f'{remote} tag {version}'))
+        if stage == 'published' or tag_pushed:
+            results.append(remote_tag_result())
     return results
 
 

@@ -18,6 +18,7 @@ sys.modules[SPEC.name] = release_check
 SPEC.loader.exec_module(release_check)
 
 VERSION = 'v1.1.0'
+GITHUB_URL = 'https://github.com/example/project.git'
 BRANCH = f'release/{VERSION}'
 
 
@@ -41,7 +42,9 @@ class Release:
         git(self.repo, 'add', 'pyproject.toml')
         git(self.repo, 'commit', '-q', '-m', 'base')
         git(tmp_path, 'init', '-q', '--bare', str(self.origin))
-        git(self.repo, 'remote', 'add', 'origin', str(self.origin))
+        # The remote names a GitHub repository, which insteadOf rewrites to the owned bare one for Git alone.
+        git(self.repo, 'remote', 'add', 'origin', GITHUB_URL)
+        git(self.repo, 'config', f'url.{self.origin}.insteadOf', GITHUB_URL)
         git(self.repo, 'push', '-q', 'origin', 'main')
         git(self.repo, 'branch', '-q', BRANCH)
         git(self.repo, 'worktree', 'add', '-q', str(tmp_path / 'release'), BRANCH)
@@ -108,7 +111,7 @@ def test_ci_passes_for_a_pushed_evidence_commit_with_a_successful_run(release, c
     assert set(results) == {'evidence', 'version', 'pushed', 'ci'}
     calls = release.gh_calls.read_text(encoding='utf-8')
     assert f'--branch {BRANCH} --commit {release.evidence}' in calls
-    assert '--workflow CI.yaml --event push' in calls
+    assert '--repo example/project --workflow CI.yaml --event push' in calls
 
 
 def test_ci_fails_before_the_branch_is_pushed(release, capsys):
@@ -243,6 +246,37 @@ def test_a_remote_tag_at_another_commit_fails_every_stage(release, capsys):
     release.land()
     git(release.repo, 'tag', '-a', '-m', 'release', VERSION, release.evidence)
     assert release.run('tag', capsys)[1]['remote tag'] == 'FAIL'
+
+
+def test_a_lightweight_remote_tag_fails_although_the_local_tag_is_annotated(release, capsys):
+    """A release tag is annotated, and the remote one is what projects install."""
+    release.push_branch()
+    release.land()
+    git(release.repo, 'tag', VERSION, release.evidence)
+    git(release.repo, 'push', '-q', 'origin', VERSION)
+    git(release.repo, 'tag', '-f', '-a', '-m', 'release', VERSION, release.evidence)
+    status, results = release.run('published', capsys)
+    assert (status, results['annotated'], results['tag'], results['remote tag']) == (1, 'PASS', 'PASS', 'FAIL')
+    assert release.run('ci', capsys)[1]['remote tag'] == 'FAIL'
+
+
+@pytest.mark.parametrize('url', [
+    'https://github.com/example/project.git', 'https://github.com/example/project',
+    'git@github.com:example/project.git', 'ssh://git@github.com/example/project.git',
+])
+def test_the_ci_query_names_the_github_repository_of_the_remote(release, url):
+    """Without --repo, gh would choose its own default repository, such as a fork or an upstream."""
+    git(release.repo, 'remote', 'set-url', 'origin', url)
+    assert release_check.github_repository(release.repo, 'origin') == 'example/project'
+
+
+def test_a_remote_that_names_no_github_repository_cannot_be_checked(release, capsys):
+    """Without a GitHub repository, no CI run can be bound to the remote branch."""
+    git(release.repo, 'remote', 'set-url', 'origin', str(release.origin))
+    git(release.repo, 'config', '--unset', f'url.{release.origin}.insteadOf')
+    release.push_branch()
+    assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 2
+    assert 'names no GitHub repository' in capsys.readouterr().err
 
 
 @pytest.mark.parametrize('version', ['1.1.0', 'v1.1', 'v1.1.0-rc1'])
