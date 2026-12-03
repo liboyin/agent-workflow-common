@@ -677,27 +677,61 @@ def test_a_configuration_without_the_table_keeps_the_defaults(repo, capsys):
 
 
 @pytest.mark.parametrize(('text', 'message'), [
-    ('{"check_docs": {"changed_lines_only": [', ''),
-    ('{"check_docs": {"changed_lines_only": "DESIGN.md"}}', 'changed_lines_only is not a list of strings'),
-    ('{"check_docs": {"changed_lines_only": [1]}}', 'changed_lines_only is not a list of strings'),
-    ('{"check_docs": {"tasks": 1}}', 'the file, check_docs or check_docs.tasks is not an object'),
-    ('{"check_docs": 1}', 'the file, check_docs or check_docs.tasks is not an object'),
-    ('[]', 'the file, check_docs or check_docs.tasks is not an object'),
-    (tasks_config(exempt='a.md'), 'tasks.exempt is not a list of strings'),
-    (tasks_config(title_separators=[1]), 'tasks.title_separators is not a list of strings'),
-    (tasks_config(title_separators=[]), 'tasks.title_separators is empty'),
-    (tasks_config(id=1), 'tasks.id is not a string'),
-    (tasks_config(id='('), 'tasks.id is not a regular expression: '),
-    ('{"check_docs": {"changed_lines": []}}', 'unknown key changed_lines'),
-    (tasks_config(ids='T'), 'unknown key tasks.ids'),
+    ('{"check_docs": {"changed_lines_only": [', 'agent-workflow.json: '),
+    ('{"check_docs": {"changed_lines_only": "DESIGN.md"}}',
+     'agent-workflow.json: changed_lines_only is not a list of strings'),
+    ('{"check_docs": {"changed_lines_only": [1]}}', 'agent-workflow.json: changed_lines_only is not a list of strings'),
+    ('{"check_docs": {"tasks": 1}}', 'agent-workflow.json: check_docs or check_docs.tasks is not an object'),
+    ('{"check_docs": 1}', 'agent-workflow.json: check_docs or check_docs.tasks is not an object'),
+    ('[]', 'agent-workflow.json is not a JSON object'),
+    (tasks_config(exempt='a.md'), 'agent-workflow.json: tasks.exempt is not a list of strings'),
+    (tasks_config(title_separators=[1]), 'agent-workflow.json: tasks.title_separators is not a list of strings'),
+    (tasks_config(title_separators=[]), 'agent-workflow.json: tasks.title_separators is empty'),
+    (tasks_config(id=1), 'agent-workflow.json: tasks.id is not a string'),
+    (tasks_config(id='('), 'agent-workflow.json: tasks.id is not a regular expression: '),
+    ('{"check_docs": {"changed_lines": []}}', 'agent-workflow.json: unknown key changed_lines'),
+    (tasks_config(ids='T'), 'agent-workflow.json: unknown key tasks.ids'),
 ])
 def test_an_invalid_configuration_stops_the_check(repo, capsys, text, message):
     """A file that is not JSON, an unknown key and a value of the wrong type each give status two."""
     repo.write('agent-workflow.json', text)
     assert testee.main(['--repo', str(repo.root)]) == 2
     captured = capsys.readouterr()
-    assert f'check_docs: cannot check the documentation: agent-workflow.json: {message}' in captured.err
+    assert f'check_docs: cannot check the documentation: {message}' in captured.err
     assert captured.out == ''
+
+
+@pytest.mark.parametrize('kind', ['symlink', 'broken-symlink', 'directory'])
+def test_a_non_regular_configuration_stops_the_check(repo, tmp_path, capsys, kind):
+    """A symlink, broken symlink or directory at agent-workflow.json is refused instead of ignored."""
+    path = repo.root / 'agent-workflow.json'
+    if kind == 'symlink':
+        target = tmp_path / 'outside.json'
+        target.write_text('{}', encoding='utf-8')
+        path.symlink_to(target)
+    elif kind == 'broken-symlink':
+        path.symlink_to(tmp_path / 'absent.json')
+    else:
+        path.mkdir()
+    assert testee.main(['--repo', str(repo.root)]) == 2
+    assert 'agent-workflow.json is a symlink or not a regular file' in capsys.readouterr().err
+
+
+def test_file_reads_and_anchor_extraction_are_cached_per_run(repo, monkeypatch, capsys):
+    """Repeated heading links to one target read and parse that file only once in a run."""
+    repo.write('DESIGN.md', '# Design\n\n## Alpha\n\n## Beta\n')
+    repo.write(
+        'README.md',
+        '# Project\n\nSee [a](DESIGN.md#alpha), [b](DESIGN.md#beta) and [a2](DESIGN.md#alpha).\n',
+    )
+    reads, anchor_parses = [], []
+    orig_read, orig_anchors = testee.read, testee.anchors
+    monkeypatch.setattr(testee, 'read', lambda r, name: (reads.append(name), orig_read(r, name))[1])
+    monkeypatch.setattr(testee, 'anchors', lambda text: (anchor_parses.append(text), orig_anchors(text))[1])
+    assert repo.check(capsys) == (0, [])
+    assert reads.count('DESIGN.md') == 1
+    assert reads.count('README.md') == 1
+    assert len(anchor_parses) == 1
 
 
 def test_the_configuration_does_not_affect_the_reference_report(repo, capsys):

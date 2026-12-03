@@ -89,6 +89,13 @@ def test_checkout_permissions_respects_umask():
     assert common.checkout_permissions('755') == 0o777 & ~mask
 
 
+def test_utf8_locale_selects_platform_locale():
+    """Darwin uses en_US.UTF-8 while Linux uses C.UTF-8, and the default matches sys.platform."""
+    assert common.utf8_locale('darwin') == 'en_US.UTF-8'
+    assert common.utf8_locale('linux') == 'C.UTF-8'
+    assert common.utf8_locale() == ('en_US.UTF-8' if sys.platform == 'darwin' else 'C.UTF-8')
+
+
 def test_run_git_supports_data_and_flags(tmp_path):
     """run_git executes git with optional stdin, no_global and no_prompt."""
     assert common.run_git(tmp_path, 'init', '-q', no_global=True, no_prompt=True).returncode == 0

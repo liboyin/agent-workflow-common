@@ -100,7 +100,7 @@ python3 .agents/tools/sync.py . --ref <tag>
 
 [scripts/release_check.py](scripts/release_check.py) checks the state that each step needs, and changes nothing. Its `--help` text lists each check. It exits 0 when every check passes and 1 when one waits or fails. Run it again after a `WAIT`, and fix a `FAIL` before the step.
 
-1. Prepare the release on a branch named `release/vMAJOR.MINOR.PATCH`. Include the version bump in `pyproject.toml` and `uv.lock`, the update to `tasks/TODO.md`, the release heading in `DESIGN.md` and updated example tags in the candidate.
+1. Prepare the release on a branch named `release/vMAJOR.MINOR.PATCH`. Include the version bump in `pyproject.toml` and `uv.lock`, the update to `tasks/TODO.md`, the release heading in `DESIGN.md` and updated example tags in the candidate. Run `scripts/release_check.py vMAJOR.MINOR.PATCH prep` locally to check those committed files before the review.
 2. Run the gates and complete the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure). Append the verdict and evidence in a single commit on the reviewed tip.
 3. With the user's approval, push the release branch and open a draft pull request to `main` with `gh pr create --draft --repo github.com/liboyin/agent-workflow-common --base main --head release/vMAJOR.MINOR.PATCH`. `--repo` keeps `gh` from choosing another repository, such as one that `GH_REPO` names. The pull request runs CI. Run `scripts/release_check.py vMAJOR.MINOR.PATCH ci` until its checks pass. It checks that the pull request is still a draft, and finds the run of the evidence commit in that pull request. That run must have merged an ancestor of the evidence commit, and [all CI checks](.agents/README.md#check-github-ci) of the run must pass.
    - If CI fails, fix the cause in a new commit above the evidence commit. Prepare with `--previous`, obtain a follow-up verdict, append its evidence in a new evidence commit and push again. The pull request runs CI again, and the new evidence commit replaces the old one in every later step.
@@ -117,10 +117,10 @@ The project uses [uv](https://docs.astral.sh/uv/). `uv sync --locked` creates th
 scripts/run-gates.sh
 ```
 
-- It runs `pytest -n auto` on Python 3.9 and the newest stable Python, plus mypy on 3.9 and 3.11+, ruff on the newest Python, and `check_docs.py` on 3.9. CI runs pytest on every minor version between them.
+- It runs fast checks first: ruff on the newest Python, `check_docs.py` on 3.9, and mypy on 3.9 and 3.11+, followed by `pytest -n auto` on Python 3.9 and the newest stable Python. CI runs pytest on every minor version between them.
 - pytest requires 90% statement coverage and branch coverage of `.agents/tools/` and the review tools ([D28](DESIGN.md#d28)). Below Python 3.11, coverage leaves out `mutate.py` and `check_coverage.py`, whose tests skip there.
 - Tests run in random order. Reproduce an ordering failure with the printed `--randomly-seed=<seed>`.
-- The gate works on the host and in a dev container. It sets its own venvs, `.venv` and `.venv-newest`, whatever `UV_PROJECT_ENVIRONMENT` says. Where uv may not download Python, as with `UV_PYTHON_DOWNLOADS=never`, install Python 3.9 and the newest Python first, or allow the download for the run.
+- The gate works on the host and in a dev container. It sets its own venvs, `.venv` and `.venv-newest`, whatever `UV_PROJECT_ENVIRONMENT` says. In a linked worktree, such as `worktree_gates.py prepare`'s temporary gate checkout, it caches both venvs by `uv.lock`'s SHA-256 under `XDG_CACHE_HOME` when writable, and falls back to `.venv` and `.venv-newest` otherwise. Where uv may not download Python, as with `UV_PYTHON_DOWNLOADS=never`, install Python 3.9 and the newest Python first, or allow the download for the run.
 - Each test owns its Git repositories under a temporary directory. No test reaches the network or the real Codex CLI.
 - `agent-workflow.json` sets `package` to `review_repo`, this repository's shared test fixture, because the standalone scripts here are not an installable package.
 

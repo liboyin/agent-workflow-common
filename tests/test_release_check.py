@@ -354,7 +354,7 @@ def test_ci_fails_without_a_pull_request_from_the_repository_itself(release, cap
     release.pr_output.write_text('[]', encoding='utf-8')
     assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 1
     assert 'no pull request from release/v1.1.0 to main; open it with --draft' in capsys.readouterr().out
-    for output in ('not json', '{"number": 3}'):
+    for output in ('not json', '{"number": 3}', 'null', '123', '[1]'):
         release.pr_output.write_text(output, encoding='utf-8')
         assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 2
         assert 'gh pr list printed no list of pull requests' in capsys.readouterr().err
@@ -444,4 +444,54 @@ def test_the_tool_runs_as_a_program():
     """The script runs from its path and documents its stages."""
     done = subprocess.run([sys.executable, str(SCRIPT), '--help'], capture_output=True, text=True, check=False)
     assert done.returncode == 0
+    assert 'prep' in done.stdout
     assert 'published' in done.stdout
+
+
+def _write_prep_files(worktree, *, pyproject='1.1.0', lock='1.1.0', design='v1.1.0', todo='`v1.1.0`',
+                      readme='such as `v1.1.0`', tools='--ref v1.1.0'):
+    """Write release-preparation metadata files into ``worktree`` and commit them."""
+    (worktree / 'pyproject.toml').write_text(f'[project]\nversion = "{pyproject}"\n', encoding='utf-8')
+    (worktree / 'uv.lock').write_text(
+        f'version = 1\n\n[[package]]\nname = "agent-workflow-common"\nversion = "{lock}"\n', encoding='utf-8',
+    )
+    (worktree / 'DESIGN.md').write_text(f'# Design\n\n## 9. Decisions for {design}\n', encoding='utf-8')
+    (worktree / 'tasks').mkdir(exist_ok=True)
+    (worktree / 'tasks/TODO.md').write_text(f'# TODO\n\n{todo} ships.\n', encoding='utf-8')
+    (worktree / 'README.md').write_text(f'# README\n\n`<tag>` is the release, {readme}.\n', encoding='utf-8')
+    (worktree / '.agents').mkdir(exist_ok=True)
+    (worktree / '.agents/README.md').write_text(f'# Tools\n\n.agents/tools/sync.py PROJECT {tools}\n', encoding='utf-8')
+    git(worktree, 'add', 'pyproject.toml', 'uv.lock', 'DESIGN.md', 'tasks/TODO.md', 'README.md', '.agents/README.md')
+    git(worktree, 'commit', '-q', '-m', 'prep files')
+
+
+def test_prep_passes_offline_when_all_release_metadata_matches(release, capsys, monkeypatch):
+    """The prep stage checks all committed release metadata locally without touching the remote or gh."""
+    _write_prep_files(release.release)
+    # Remove remote URL and gh from PATH to prove prep makes neither remote nor gh calls.
+    git(release.repo, 'remote', 'remove', 'origin')
+    only_git = release.repo.parent / 'prep-only-git'
+    only_git.mkdir()
+    (only_git / 'git').symlink_to(shutil.which('git'))
+    monkeypatch.setenv('PATH', str(only_git))
+    status, results = release.run('prep', capsys)
+    assert status == 0
+    assert results == dict.fromkeys(('version', 'lock', 'design', 'todo', 'readme tags', 'tools tags'), 'PASS')
+
+
+@pytest.mark.parametrize(('override', 'failing'), [
+    ({'pyproject': '1.0.0'}, 'version'),
+    ({'lock': '1.0.0'}, 'lock'),
+    ({'design': 'v1.0.0'}, 'design'),
+    ({'todo': '`v1.0.0`'}, 'todo'),
+    ({'readme': 'such as `v1.0.0`'}, 'readme tags'),
+    ({'tools': '--ref v1.0.0'}, 'tools tags'),
+    ({'tools': 'no example tags here'}, 'tools tags'),
+], ids=['pyproject', 'uv-lock', 'design-heading', 'todo', 'readme-tag', 'tools-tag', 'missing-tools-tag'])
+def test_prep_fails_when_any_release_metadata_item_drifts(release, capsys, override, failing):
+    """Each release-prep check fails independently when its file still carries an older tag or version."""
+    _write_prep_files(release.release, **override)
+    status, results = release.run('prep', capsys)
+    assert status == 1
+    assert results[failing] == 'FAIL'
+    assert all(value == 'PASS' for key, value in results.items() if key != failing)

@@ -393,10 +393,10 @@ def run_tests(
     report = owned / 'report.txt'
     report.unlink(missing_ok=True)
     env = {
-        'PATH': os.environ['PATH'], 'HOME': str(owned), 'TMPDIR': str(owned), 'LC_ALL': 'C.UTF-8',
-        'PYTHONPATH': os.pathsep.join((str(tree), str(scratch.plugin))), 'PYTHONDONTWRITEBYTECODE': '1',
-        'MUTATE_SCRATCH': str(tree), 'MUTATE_REPO': str(scratch.repo), 'MUTATE_REPORT': str(report),
-        'MUTATE_PACKAGE': scratch.package,
+        'PATH': os.environ['PATH'], 'HOME': str(owned), 'TMPDIR': str(owned), 'LC_ALL': common.utf8_locale(),
+        'PYTHONUTF8': '1', 'PYTHONPATH': os.pathsep.join((str(tree), str(scratch.plugin))),
+        'PYTHONDONTWRITEBYTECODE': '1', 'MUTATE_SCRATCH': str(tree), 'MUTATE_REPO': str(scratch.repo),
+        'MUTATE_REPORT': str(report), 'MUTATE_PACKAGE': scratch.package,
     }
     # --no-cov: the repository's coverage threshold applies to the whole suite, not to a selection.
     command = [
@@ -542,17 +542,21 @@ def fresh_run(scratch: Scratch) -> tuple[Path, Path]:
 
 def run_focused(
     tests: list[str], repo: Path, additions: list[tuple[Path, str]], evidence: Path, timeout: float,
+    workers: str | None = None,
 ) -> int:
     """Run tests against the unmutated copy and write the evidence.
+
+    With ``workers`` set, passes ``-n <workers>`` to pytest for parallel execution under pytest-xdist.
 
     Returns:
         Zero when the tests passed, one when a test failed, two when the run is not evidence.
     """
+    selected = ['-n', workers, *tests] if workers else tests
     with scratch_copy(repo, additions) as scratch:
         tree, owned = fresh_run(scratch)
-        run = run_tests(scratch, tree, owned, tests, timeout)
+        run = run_tests(scratch, tree, owned, selected, timeout)
         valid = run.provenance is not None and run.exit_code in (0, 1)
-        lines = [f'FOCUSED {tests} exit={run.exit_code} {run.summary}', f'{run.provenance}', *run.failed[:8]]
+        lines = [f'FOCUSED {selected} exit={run.exit_code} {run.summary}', f'{run.provenance}', *run.failed[:8]]
         lines += [*run.details[:8], *([] if valid else [f'advice: {advice(run)}'])]
         report = '\n  '.join(lines)
         evidence.write_text(f'{scratch.identity}{report}\n', encoding='utf-8')
@@ -659,16 +663,25 @@ def main(argv: list[str] | None = None) -> int:
         '--jobs', type=int, default=DEFAULT_JOBS,
         help=f'number of mutants to run concurrently; default: {DEFAULT_JOBS}',
     )
+    parser.add_argument(
+        '--workers', metavar='N',
+        help='pytest-xdist worker count for --tests runs, such as auto or 4; not used with a mutants file',
+    )
     args = parser.parse_args(argv)
     if (args.mutants is None) == (not args.tests):
         parser.error('give either a mutants file or --tests')
     if args.jobs < 1:
         parser.error('--jobs must be at least 1')
+    if args.workers is not None:
+        if not args.tests:
+            parser.error('--workers applies only with --tests; use --jobs for mutants')
+        if not args.workers.strip() or args.workers.startswith('-'):
+            parser.error('--workers expects a pytest-xdist worker count such as auto or 4')
     repo = args.repo.resolve()
     try:
         additions = parse_additions(args.add)
         if args.tests:
-            return run_focused(args.tests, repo, additions, args.evidence, args.timeout)
+            return run_focused(args.tests, repo, additions, args.evidence, args.timeout, args.workers)
         not_killed = run_mutants(load_mutants(args.mutants), repo, additions, args.evidence, args.timeout, args.jobs)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f'mutate: {error}', file=sys.stderr)

@@ -293,3 +293,35 @@ The user asked on 1 December 2026 to fix every confirmed finding. [T41](tasks/cl
 ### Verification and limits after v4.1.0
 
 The reviewer read the governance and design documents, the tools, the tests, the templates, the configuration, CI and the open tasks. `check_docs.py` passed on 57 files. Through `mutate.py` on CPython 3.15.2, 616 tests passed, with verified provenance. The review did not run `./run-gates.sh`, the Python 3.9 tests, mypy, ruff or hosted CI. It never read a sibling checkout or a `.env` file, and it left the repository clean.
+
+---
+
+## Project review at v5.0.0
+
+Reviewed on 4 December 2026 at `a28ceb8` (`v5.0.0`) on `main` under the [project review skill](.agents/skills/project-review/SKILL.md). The release is healthy with no Blocking findings. The issues are three validation gaps in `worktree_gates.py` and `check_docs.py`, recurring release-metadata drift, and gate and checker speedups.
+
+### Findings at v5.0.0
+
+- **Non-blocking — `worktree_gates.py prepare` accepts a worktree path inside the source repository.** [worktree_gates.py](.agents/skills/adversarial-review/references/worktree_gates.py) documents a path outside the repository, but `prepare` runs the gates and creates a nested worktree inside the checkout, leaving `git status` dirty.
+- **Non-blocking — `worktree_gates.local_only` misses directory entries with a trailing slash.** `_is_local` builds `f'{path}/'` without stripping trailing slashes, so an entry such as `.devcontainer/` never matches `.devcontainer/compose.yaml`.
+- **Non-blocking — `check_docs.py` silently ignores a broken symlink or directory at `agent-workflow.json`.** Unlike the other five tools, `load_config` checks `is_file()` instead of calling `common.load_json_object`, so broken symlinks and directories fall back to defaults with exit 0.
+- **Nit — Stale example tag `v4.1.0` in published `sync.py`.** `sync.py --ref` help text still names `v4.1.0` after [T43](tasks/closed/T43.md) updated the Markdown docs to `v5.0.0`.
+- **Nit — `tasks/TODO.md` and `tasks/open/T7.md` wording drift.** [tasks/TODO.md](tasks/TODO.md) still uses present tense for `v5.0.0`, and [T7](tasks/open/T7.md) still cites T2 to T6 as pending dependencies.
+- **Nit — `gh pr create` in `README.md` assumes an interactive terminal.** Step 3 omits `--title` and `--body` (or `--fill`).
+- **Nit — `scripts/release_check.py` leaves `TypeError` uncaught in `pull_request()`.** Stubbed JSON `null` or `123` raises an uncaught `TypeError` instead of `CannotCheck`.
+- **Nit — Untested `LC_ALL=C.UTF-8` on macOS.** `mutate.py` and three test files hard-code `C.UTF-8`, which macOS does not ship.
+
+### Strategic proposals and dispositions at v5.0.0
+
+1. **Reorder `scripts/run-gates.sh` for fail-fast checks and cache linked-worktree venvs by `uv.lock` hash.** Accepted on 4 December 2026 ([D38](DESIGN.md#d38), [T44](tasks/closed/T44.md)).
+2. **Memoize per-file reads and anchor extraction in `check_docs.py`.** A single run on 60 files made 674 reads and 509 anchor parses. Accepted on 4 December 2026 ([D38](DESIGN.md#d38), [T44](tasks/closed/T44.md)).
+3. **Add opt-in `--workers` xdist parallelism for `mutate.py --tests`.** Accepted on 4 December 2026 ([D38](DESIGN.md#d38), [T44](tasks/closed/T44.md)).
+4. **Use a generic placeholder tag in `sync.py --help` and add a local `prep` stage to `scripts/release_check.py`.** Accepted on 4 December 2026 ([D38](DESIGN.md#d38), [T44](tasks/closed/T44.md)).
+5. **Consider a template bootstrap helper if more projects adopt the workflow.** Delayed on 4 December 2026. Revisit when additional projects adopt the workflow.
+6. **Keep `T7`, `T23` and `T36` deferred and update `T7`'s stale dependency wording.** Accepted on 4 December 2026 ([T44](tasks/closed/T44.md)).
+
+The user asked on 4 December 2026 to fix every finding except the interactive `gh pr create` nit (ignored for now) and to implement proposals 1 to 4 and 6. [T44](tasks/closed/T44.md) implements them.
+
+### Verification and limits at v5.0.0
+
+The review read all governance documents, `DESIGN.md`, `README.md`, `.agents/README.md`, skills, tools, scripts, CI, templates, open tasks and tests. `check_docs.py` passed across 60 files (0.336 s, 674 reads, 509 anchor parses), `ruff` and both `mypy` runs passed, and `mutate.py --tests tests` passed 660 tests in 108.15 s on CPython 3.15.2 with verified provenance. Isolated `/tmp` probes confirmed the four code findings. The review did not run macOS, Python 3.9 to 3.14 pytest legs, or live GitHub and Codex calls, and it left the repository clean.

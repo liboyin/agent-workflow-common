@@ -4,6 +4,10 @@
 README.md's "Make a release" names a stage after each manual step. Each stage prints one line for each check,
 as ``PASS``, ``WAIT`` or ``FAIL`` with its evidence, and exits 0 only when every check passes:
 
+- ``prep``: locally on ``release/VERSION``, before pushing or opening the pull request. Checks the committed
+  metadata of step 1 offline (no network or ``gh``): ``pyproject.toml`` and ``uv.lock`` set the version,
+  ``DESIGN.md`` has a ``Decisions for VERSION`` heading, ``tasks/TODO.md`` names ``VERSION``, and the example
+  tags in ``README.md`` and ``.agents/README.md`` match ``VERSION``.
 - ``ci``: after the release branch is pushed and its draft pull request to ``main`` is opened. The local
   branch ``release/VERSION`` exists, and its tip, the evidence commit, has one parent and sets the version in
   ``pyproject.toml``. The remote branch points to that commit. In the GitHub repository that the remote's URL
@@ -36,10 +40,16 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-STAGES = ('ci', 'land', 'tag', 'published')
+STAGES = ('prep', 'ci', 'land', 'tag', 'published')
 WORKFLOW = 'CI.yaml'
 _VERSION_RE = re.compile(r'v(\d+\.\d+\.\d+)')
 _PYPROJECT_VERSION_RE = re.compile(r'^version\s*=\s*"([^"]*)"', re.MULTILINE)
+_UV_LOCK_VERSION_RE = re.compile(
+    r'^\[\[package\]\]\s*\nname\s*=\s*"agent-workflow-common"\s*\nversion\s*=\s*"([^"]*)"',
+    re.MULTILINE,
+)
+_README_TAG_RE = re.compile(r'such as `(v\d+\.\d+\.\d+)`')
+_REF_TAG_RE = re.compile(r'--ref (v\d+\.\d+\.\d+)')
 _GITHUB_RE = re.compile(r'(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+?)(?:\.git)?/?')
 
 
@@ -178,8 +188,11 @@ def pull_request(repo: Path, github: str, branch: str, sha: str) -> tuple[Result
         repo,
     )
     try:
-        found = [pr for pr in json.loads(output) if not pr.get('isCrossRepository')]
-    except (ValueError, AttributeError):
+        parsed = json.loads(output)
+        if not isinstance(parsed, list):
+            raise TypeError('expected a list')
+        found = [pr for pr in parsed if not pr.get('isCrossRepository')]
+    except (ValueError, TypeError, AttributeError):
         raise CannotCheck(f'gh pr list printed no list of pull requests: {output.strip()!r}') from None
     if not found:
         return Result('FAIL', 'pull request', f'no pull request from {branch} to main; open it with --draft'), None
@@ -217,6 +230,40 @@ def _checked_out(repo: Path, branch: str) -> list[str]:
     return found
 
 
+def prep_checks(repo: Path, commit: str, version: str, number: str) -> list[Result]:
+    """Check the local release-preparation metadata committed at ``commit`` without network or ``gh``."""
+    pyproject = _PYPROJECT_VERSION_RE.search(_git(repo, 'show', f'{commit}:pyproject.toml'))
+    lock = _UV_LOCK_VERSION_RE.search(_git(repo, 'show', f'{commit}:uv.lock'))
+    design = _git(repo, 'show', f'{commit}:DESIGN.md')
+    todo = _git(repo, 'show', f'{commit}:tasks/TODO.md')
+    readme = _git(repo, 'show', f'{commit}:README.md')
+    tools_readme = _git(repo, 'show', f'{commit}:.agents/README.md')
+    design_ok = bool(re.search(rf'^## \d+\. Decisions for {re.escape(version)}$', design, re.MULTILINE))
+    todo_ok = f'`{version}`' in todo
+    readme_tags = _README_TAG_RE.findall(readme)
+    tools_tags = _REF_TAG_RE.findall(tools_readme)
+    return [
+        _equal('version', pyproject.group(1) if pyproject else None, number, 'pyproject.toml version'),
+        _equal('lock', lock.group(1) if lock else None, number, 'uv.lock version'),
+        Result(
+            'PASS' if design_ok else 'FAIL', 'design',
+            f'DESIGN.md {"has" if design_ok else "lacks"} heading "Decisions for {version}"',
+        ),
+        Result(
+            'PASS' if todo_ok else 'FAIL', 'todo',
+            f'tasks/TODO.md {"names" if todo_ok else "does not name"} `{version}`',
+        ),
+        Result(
+            'PASS' if readme_tags and set(readme_tags) == {version} else 'FAIL', 'readme tags',
+            f'README.md example tags are {readme_tags or "absent"}, expected [{version}]',
+        ),
+        Result(
+            'PASS' if tools_tags and set(tools_tags) == {version} else 'FAIL', 'tools tags',
+            f'.agents/README.md example tags are {tools_tags or "absent"}, expected [{version}]',
+        ),
+    ]
+
+
 def check(repo: Path, version: str, stage: str, remote: str = 'origin') -> list[Result]:
     """Run the checks of ``stage`` and every stage that it includes, and return their results in order.
 
@@ -230,6 +277,8 @@ def check(repo: Path, version: str, stage: str, remote: str = 'origin') -> list[
     evidence = _local(repo, f'refs/heads/{branch}')
     if evidence is None:
         raise CannotCheck(f'there is no local branch {branch}')
+    if stage == 'prep':
+        return prep_checks(repo, evidence, version, match.group(1))
     # The remote's repository is resolved first, so a remote that cannot be checked stops before any network call.
     github = github_repository(repo, remote) if stage in ('ci', 'land') else ''
     remote_sha = remote_refs(repo, remote, branch, version)

@@ -48,7 +48,6 @@ path is relative to the root of the repository. A file query includes the links 
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import subprocess
@@ -143,6 +142,27 @@ def read(repo: Path, name: str) -> str:
         raise ValueError(f'{name} is not UTF-8 text') from error
 
 
+class _Cache:
+    """Cache file texts and parsed anchor sets for one documentation check or reference query."""
+
+    def __init__(self, repo: Path) -> None:
+        self.repo = repo
+        self._texts: dict[str, str] = {}
+        self._anchors: dict[str, set[str]] = {}
+
+    def read(self, name: str) -> str:
+        """Return ``read(self.repo, name)``, caching each path's text."""
+        if name not in self._texts:
+            self._texts[name] = read(self.repo, name)
+        return self._texts[name]
+
+    def anchors(self, name: str) -> set[str]:
+        """Return ``anchors(...)`` of ``name``, caching each path's anchor set."""
+        if name not in self._anchors:
+            self._anchors[name] = anchors(self.read(name))
+        return self._anchors[name]
+
+
 def _strings(table: dict[str, object], key: str, default: tuple[str, ...], name: str) -> tuple[str, ...]:
     """Remove the list of strings at ``key`` and return it, or the default if the key is absent.
 
@@ -161,18 +181,14 @@ def load_config(repo: Path) -> Config:
     The other objects of the file belong to other tools, and they are not read.
 
     Raises:
-        ValueError: If the file is not valid JSON, or a key is unknown or has the wrong type.
+        ValueError: If the file is a symlink or not a regular file, is not valid JSON, or a key is unknown
+            or has the wrong type.
     """
-    if not (repo / CONFIG_FILE).is_file():
-        return Config()
-    try:
-        document = json.loads(read(repo, CONFIG_FILE))
-    except json.JSONDecodeError as error:
-        raise ValueError(f'{CONFIG_FILE}: {error}') from error
-    table = document.get('check_docs', {}) if isinstance(document, dict) else None
+    document = common.load_json_object(repo / CONFIG_FILE, missing_ok=True, refuse_symlink=True)
+    table = document.get('check_docs', {})
     tasks = table.pop('tasks', {}) if isinstance(table, dict) else None
     if not isinstance(table, dict) or not isinstance(tasks, dict):
-        raise ValueError(f'{CONFIG_FILE}: the file, check_docs or check_docs.tasks is not an object')
+        raise ValueError(f'{CONFIG_FILE}: check_docs or check_docs.tasks is not an object')
     changed = _strings(table, 'changed_lines_only', (), 'changed_lines_only')
     task_id = tasks.pop('id', Config.task_id)
     separators = _strings(tasks, 'title_separators', Config.title_separators, 'tasks.title_separators')
@@ -348,12 +364,12 @@ def locate(repo: Path, name: str, link: str) -> tuple[Path, str, bool] | None:
     return target, fragment, not path.startswith('/') and target.is_relative_to(repo)
 
 
-def link_problem(repo: Path, name: str, link: str) -> str | None:
+def link_problem(cache: _Cache, name: str, link: str) -> str | None:
     """Return what is wrong with one link destination in the file ``name``, or None.
 
     A destination with a URL scheme is not checked.
     """
-    located = locate(repo, name, link)
+    located = locate(cache.repo, name, link)
     if located is None:
         return None
     link = link[1:-1] if link.startswith('<') else link
@@ -363,12 +379,12 @@ def link_problem(repo: Path, name: str, link: str) -> str | None:
     if not target.exists():
         return f'{link} does not exist'
     if fragment and target.suffix == '.md' and target.is_file():
-        if fragment not in anchors(read(repo, str(target.relative_to(repo)))):
+        if fragment not in cache.anchors(str(target.relative_to(cache.repo))):
             return f'{link} names no heading in its target'
     return None
 
 
-def check_links(repo: Path, files: list[str]) -> list[Problem]:
+def check_links(cache: _Cache, files: list[str]) -> list[Problem]:
     """Return a problem for each relative link that does not resolve inside the repository.
 
     Inline links, link definitions and references to a definition are checked. The destination of a
@@ -376,15 +392,15 @@ def check_links(repo: Path, files: list[str]) -> list[Problem]:
     """
     problems = []
     for name in files:
-        for number, kind, value in links(read(repo, name)):
+        for number, kind, value in links(cache.read(name)):
             if kind == 'undefined':
                 problems.append(Problem(name, number, 'link', f'[{value}] has no link definition'))
-            elif kind != 'reference' and (message := link_problem(repo, name, value)):
+            elif kind != 'reference' and (message := link_problem(cache, name, value)):
                 problems.append(Problem(name, number, 'link', message))
     return problems
 
 
-def references(repo: Path, files: list[str], query: str) -> tuple[str, list[tuple[str, int]]]:
+def references(cache: _Cache, files: list[str], query: str) -> tuple[str, list[tuple[str, int]]]:
     """Return the normalized query, and the file and line of each line that links to its target.
 
     The query is a path from the root of the repository, with an optional ``#fragment``. Without a
@@ -395,23 +411,24 @@ def references(repo: Path, files: list[str], query: str) -> tuple[str, list[tupl
     Raises:
         ValueError: If the query names no file or directory in the repository, or no heading in it.
     """
+    repo = cache.repo
     path, _, fragment = query.partition('#')
     target = (repo / path).resolve()
     if not path or path.startswith('/') or not target.is_relative_to(repo) or not target.exists():
         raise ValueError(f'{query} names no file or directory in the repository')
     name = target.relative_to(repo).as_posix()
-    if fragment and not (target.suffix == '.md' and target.is_file() and fragment in anchors(read(repo, name))):
+    if fragment and not (target.suffix == '.md' and target.is_file() and fragment in cache.anchors(name)):
         raise ValueError(f'{query} names no heading in {name}')
     found = set()
     for source in files:
-        for number, kind, value in links(read(repo, source)):
+        for number, kind, value in links(cache.read(source)):
             located = locate(repo, source, value) if kind in ('inline', 'reference') else None
             if located and located[2] and located[0] == target and fragment in ('', located[1]):
                 found.add((source, number))
     return (f'{name}#{fragment}' if fragment else name), sorted(found)
 
 
-def check_tasks(repo: Path, files: list[str], config: Config) -> list[Problem]:
+def check_tasks(cache: _Cache, files: list[str], config: Config) -> list[Problem]:
     """Return a problem for each inconsistency between the task files and the index in ``tasks/TODO.md``.
 
     A repository without ``tasks/TODO.md`` has no task rules to check. An index line whose file is
@@ -433,7 +450,7 @@ def check_tasks(repo: Path, files: list[str], config: Config) -> list[Problem]:
                 else:
                     problems.append(Problem(name, 1, 'tasks', f'the file name {Path(name).stem} is not a task ID'))
     indexed: Counter[str] = Counter()
-    for number, line in enumerate(read(repo, index_file).splitlines(), start=1):
+    for number, line in enumerate(cache.read(index_file).splitlines(), start=1):
         if (match := index.match(line)) and task_id.fullmatch(match[1]) and task_id.fullmatch(match[2]):
             indexed[match[2]] += 1
             if match[1] != match[2]:
@@ -446,7 +463,7 @@ def check_tasks(repo: Path, files: list[str], config: Config) -> list[Problem]:
         if task in states['closed']:
             problems.append(Problem(name, 1, 'tasks', f'{task} is both open and closed'))
     for task, name in (states['open'] | states['closed']).items():
-        first = read(repo, name).split('\n', 1)[0]
+        first = cache.read(name).split('\n', 1)[0]
         titles = [f'# {task}{separator}' for separator in config.title_separators]
         if not first.startswith(tuple(titles)):
             expected = ' or '.join(f'"{title}"' for title in titles)
@@ -476,7 +493,7 @@ def line_problems(line: str) -> list[tuple[str, str]]:
 
 
 def check_style(
-    repo: Path, files: list[str], added: dict[str, set[int]], untracked: set[str], config: Config,
+    cache: _Cache, files: list[str], added: dict[str, set[int]], untracked: set[str], config: Config,
 ) -> list[Problem]:
     """Return a problem for each violation of a style rule in the lines that are in scope.
 
@@ -488,7 +505,7 @@ def check_style(
         partial = name.startswith(config.changed_lines_only) and name not in untracked
         scope = added.get(name, set()) if partial else None
         previous = 'skip'
-        for number, kind, line in classify(read(repo, name)):
+        for number, kind, line in classify(cache.read(name)):
             if kind in ('item', 'prose') and (scope is None or number in scope):
                 if kind == 'prose' and previous == 'prose':
                     problems.append(Problem(name, number, 'line', 'a paragraph continues on a second source line'))
@@ -519,8 +536,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         repo = Path(git(args.repo, 'rev-parse', '--show-toplevel').strip()).resolve()
         files = markdown_files(repo)
+        cache = _Cache(repo)
         if args.references is not None:
-            target, found = references(repo, files, args.references)
+            target, found = references(cache, files, args.references)
             print(f'References to {target}:')
             for name, number in found:
                 print(f'{name}:{number}')
@@ -528,8 +546,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         config = load_config(repo)
         added, untracked = changed_lines(repo, args.base)
-        problems = check_links(repo, files) + check_tasks(repo, files, config)
-        problems += check_style(repo, files, added, untracked, config)
+        problems = check_links(cache, files) + check_tasks(cache, files, config)
+        problems += check_style(cache, files, added, untracked, config)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         detail: object = (
             os.fsdecode(error.stderr).strip() if isinstance(error, subprocess.CalledProcessError) else error

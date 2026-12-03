@@ -195,7 +195,11 @@ def dirty_paths(repo: Path) -> list[str]:
 
 def _is_local(name: str, local_only: list[str]) -> bool:
     """Return whether ``name`` is a declared local path or lies below one."""
-    return any(name == path or name.startswith(f'{path}/') for path in local_only)
+    for raw in local_only:
+        path = raw.rstrip('/')
+        if path and (name == path or name.startswith(f'{path}/')):
+            return True
+    return False
 
 
 def resolve_range(repo: Path, base: str | None) -> tuple[str, str]:
@@ -328,11 +332,14 @@ def prepare(repo: Path, worktree: Path, base: str | None, previous: Path | None 
         previous: For a follow-up, the reviewer worktree of the previous assessment, or None.
 
     Raises:
-        ValueError: If the source checkout is dirty outside its declared local paths, the range is unusable,
-            the previous worktree was not reviewed or its tip is no strict ancestor of the tip, or the gate
-            worktree is not contained.
+        ValueError: If ``worktree`` lies inside or contains ``repo``, the source checkout is dirty outside its
+            declared local paths, the range is unusable, the previous worktree was not reviewed or its tip is no
+            strict ancestor of the tip, or the gate worktree is not contained.
         Changed: If the gates changed their worktree, or the previous worktree changed after its preparation.
     """
+    resolved_repo, resolved_worktree = repo.resolve(), worktree.resolve()
+    if resolved_worktree.is_relative_to(resolved_repo) or resolved_repo.is_relative_to(resolved_worktree):
+        raise ValueError(f'reviewer worktree {worktree} must lie outside the repository {resolved_repo}')
     local_only = load_local_only(repo)
     dirty = dirty_paths(repo)
     forgotten = [name for name in dirty if not _is_local(name, local_only)]

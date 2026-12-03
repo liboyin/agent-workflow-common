@@ -627,7 +627,8 @@ def run_real_gate(tmp_path, files, addopts, coverage_settings=''):
         'PATH': os.pathsep.join([str(Path(sys.executable).parent), os.defpath]),
         'HOME': str(home),
         'TMPDIR': str(temp),
-        'LC_ALL': 'C.UTF-8',
+        'LC_ALL': 'en_US.UTF-8' if sys.platform == 'darwin' else 'C.UTF-8',
+        'PYTHONUTF8': '1',
         'PYTHONPATH': str(project),
         'COVERAGE_THRESHOLD': '100',
     }

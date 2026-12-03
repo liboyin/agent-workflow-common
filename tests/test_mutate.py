@@ -71,6 +71,8 @@ def test_environment():
     assert 'MONITOR_DIR' not in os.environ
     assert Path(os.environ['HOME']) == owned
     assert Path(tempfile.gettempdir()) == owned
+    assert os.environ['PYTHONUTF8'] == '1'
+    assert os.environ['LC_ALL'] in ('C.UTF-8', 'en_US.UTF-8')
 ''', encoding='utf-8')
     status, evidence = run_batch(tmp_path, repo, (
         'M1', 'adds', CALC, 'a + b', 'a - b', ['tests/test_calc.py', 'tests/test_environment.py'],
@@ -611,10 +613,24 @@ def test_mutate_run_stops_when_the_tool_is_killed_with_its_group(tmp_path, repo,
 
 
 def test_mutate_runs_tests_under_xdist_workers(tmp_path, repo):
-    """A focused run works with xdist workers, which pytest starts inside the run's process group."""
-    status, text = focused(tmp_path, repo, '--tests', 'tests/test_calc.py', '--tests=-n', '--tests=2')
+    """A focused run works with xdist workers via --workers, inside the run's process group."""
+    status, text = focused(tmp_path, repo, '--tests', 'tests/test_calc.py', '--workers', '2')
     assert status == 0
+    assert "FOCUSED ['-n', '2', 'tests/test_calc.py']" in text
     assert 'exit=0 2 passed' in text
+
+
+@pytest.mark.parametrize(('extra', 'expected'), [
+    (['mutants.py', '--workers', '2'], '--workers applies only with --tests'),
+    (['--tests', 'tests/test_calc.py', '--workers', ''], '--workers expects a pytest-xdist worker count'),
+    (['--tests', 'tests/test_calc.py', '--workers=-k'], '--workers expects a pytest-xdist worker count'),
+])
+def test_mutate_rejects_invalid_workers_option(tmp_path, extra, expected, capsys):
+    """--workers is refused for mutant runs, blank values or option-like strings."""
+    with pytest.raises(SystemExit) as raised:
+        mutate.main([*extra, '--evidence', str(tmp_path / 'evidence.md')])
+    assert raised.value.code == 2
+    assert expected in capsys.readouterr().err
 
 
 def test_mutate_counts_a_timeout_as_invalid(tmp_path, repo):

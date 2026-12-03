@@ -3,6 +3,7 @@
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -48,7 +49,7 @@ class ShellScriptRunner:
             'PATH': os.pathsep.join([*map(str, path_dirs), os.defpath]),
             'HOME': str(self.home),
             'TMPDIR': str(self.temp),
-            'LC_ALL': 'C.UTF-8',
+            'LC_ALL': 'en_US.UTF-8' if sys.platform == 'darwin' else 'C.UTF-8',
             **(env or {}),
         }
         return subprocess.run(

@@ -155,8 +155,8 @@ def test_prepare_refuses_an_uncommitted_change_before_any_gate(work, capsys, cha
 
 
 def test_prepare_accepts_and_prints_a_change_in_a_declared_local_path(work, capsys):
-    """A declared path and the paths below it may differ; the preparation names each one, and the rest stays guarded."""
-    config = {'package': 'sample_app', 'worktree_gates': {'local_only': ['.devcontainer', 'local.txt']}}
+    """A declared path (with or without a trailing slash) and paths below it may differ; the rest stays guarded."""
+    config = {'package': 'sample_app', 'worktree_gates': {'local_only': ['.devcontainer/', 'local.txt', '/']}}
     (work.repo / 'agent-workflow.json').write_text(json.dumps(config), encoding='utf-8')
     (work.repo / '.devcontainer').mkdir()
     (work.repo / '.devcontainer/compose.yaml').write_text('a\n', encoding='utf-8')
@@ -175,6 +175,17 @@ def test_prepare_accepts_and_prints_a_change_in_a_declared_local_path(work, caps
     work.reviewer = work.reviewer.with_name('second')
     assert work.prepare() == 2
     assert "['local.txt.bak'] are not committed" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('location', ['inside', 'same', 'parent'])
+def test_prepare_refuses_a_reviewer_worktree_inside_or_containing_the_repository(work, capsys, location):
+    """A reviewer worktree must lie outside the source checkout, checked before any gate runs."""
+    target = {'inside': work.repo / 'review', 'same': work.repo, 'parent': work.repo.parent}[location]
+    assert work.run('prepare', str(target)) == 2
+    assert 'must lie outside the repository' in capsys.readouterr().err
+    assert work.gate_runs() == []
+    assert work.worktrees() == [str(work.repo)]
+    assert git(work.repo, 'status', '--porcelain', '--untracked-files=all') == ''
 
 
 def test_prepare_needs_no_configuration(work):
