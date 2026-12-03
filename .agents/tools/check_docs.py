@@ -13,8 +13,11 @@ and closed, the name of a task file is a task ID, and its title starts with that
 Style: the rules of STYLE.md that need no judgment. Every sentence in prose or a list item has a limit
 of 35 words. Code, tables, headings, block quotes and
 YAML front matter are exempt. In the files that the configuration names as not rewritten as a whole,
-only changed lines are checked: lines that ``git diff <base>`` adds (defaulting to ``HEAD``), and every
-line of an untracked file. Pass ``--base COMMIT`` to check committed edits against a base commit.
+only changed lines are checked: lines that ``git diff <base>`` adds, and every line of an untracked
+file. Pass ``--base COMMIT`` to check committed edits against a base commit. Without it, the base is the
+environment variable ``CHECK_DOCS_BASE`` if it is set and not empty, and otherwise ``HEAD``.
+``worktree_gates.py prepare`` sets that variable to the candidate's base when it runs the gates, so committed
+edits stay in scope without a change to ``run-gates.sh``. A CI job can set it to its own base.
 A line whose only change is the destination of a link does not count as changed, so that a moved file
 does not bring the old text that links to it back into scope.
 
@@ -505,7 +508,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--repo', type=Path, default=Path.cwd(), help='the repository; default: the working directory')
     parser.add_argument(
-        '--base', default='HEAD', help='base revision for changed_lines_only diffs; default: HEAD',
+        '--base', default=os.environ.get('CHECK_DOCS_BASE') or 'HEAD',
+        help='base revision for changed_lines_only diffs; default: $CHECK_DOCS_BASE if set, else HEAD',
     )
     parser.add_argument('--references', metavar='TARGET', help='run no check; list the lines that link to this '
                         'file, directory or FILE#heading, as a path from the root of the repository')

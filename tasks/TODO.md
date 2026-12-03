@@ -1,17 +1,17 @@
 # TODO — Open work
 
-This file holds the recommended order, the constraints that several tasks share, and the index of open tasks. [README.md](README.md) owns how tasks are recorded, bounded and closed.
+This file holds the recommended order, the constraints that several tasks share, the index of open tasks and the index of deferred findings. [README.md](README.md) owns how tasks are recorded, bounded and closed.
 
 ## Recommended order
 
-The [v1.0.0 review](../project-reviews.md#findings-and-acceptance-checks) produced T2 to T12, and the [pre-v2.0.0 review](../project-reviews.md#project-review-before-v200) produced T13 to T17. `v2.0.0` shipped on 28 November 2026. On 29 November 2026, `v3.0.0` shipped with [T17](closed/T17.md), [T19](closed/T19.md) to [T22](closed/T22.md) and [T24](closed/T24.md) to [T27](closed/T27.md), `v3.0.1` shipped with [T32](closed/T32.md), and `v4.0.0` shipped with [T29](closed/T29.md) and [T33](closed/T33.md) to [T35](closed/T35.md). `v4.1.0` ships with [T37](closed/T37.md) and [T38](closed/T38.md), the accepted follow-ups from the [v4.0.0 review](../project-reviews.md#project-review-of-v300-to-v400), and with [T30](closed/T30.md) and [T31](closed/T31.md).
+The [v1.0.0 review](../project-reviews.md#findings-and-acceptance-checks) produced T2 to T12, and the [pre-v2.0.0 review](../project-reviews.md#project-review-before-v200) produced T13 to T17. `v2.0.0` shipped on 28 November 2026. On 29 November 2026, `v3.0.0` shipped with [T17](closed/T17.md), [T19](closed/T19.md) to [T22](closed/T22.md) and [T24](closed/T24.md) to [T27](closed/T27.md), `v3.0.1` shipped with [T32](closed/T32.md), and `v4.0.0` shipped with [T29](closed/T29.md) and [T33](closed/T33.md) to [T35](closed/T35.md). On 30 November 2026, `v4.1.0` shipped with [T30](closed/T30.md), [T31](closed/T31.md) and [T37](closed/T37.md) to [T39](closed/T39.md).
 
-`v4.1.0` also includes [T39](closed/T39.md), which fixes mutation evidence findings from its pre-release review.
+The next release holds [T40](closed/T40.md), and the fixes of the [review after v4.1.0](../project-reviews.md#project-review-after-v410) in [T28](closed/T28.md) and [T41](closed/T41.md).
 
 1. Switch the remaining projects over with the [adoption guide](../README.md#switch-over-a-project-with-its-own-copies). The [switch-over notes of T1](closed/T1.md#switch-over-notes) and its [lessons](closed/T1.md#lessons-of-the-first-switch-over) hold the specifics.
-2. Consider [T28](open/T28.md) and [T36](open/T36.md) for the next release.
+2. Release the changes above, with the [release procedure](../README.md#make-a-release).
 
-[T7](open/T7.md) (upgrades in a clean clone) and [T23](open/T23.md) (revisit the package setting after macOS deployment) wait for their revisit triggers.
+[T7](open/T7.md) (upgrades in a clean clone), [T23](open/T23.md) (revisit the package setting after macOS deployment) and [T36](open/T36.md) (check the values in a worktree record) wait for their revisit triggers.
 
 ## Shared constraints
 
@@ -23,5 +23,17 @@ The [v1.0.0 review](../project-reviews.md#findings-and-acceptance-checks) produc
 
 - [T7](open/T7.md) — Low, deferred. Prepare upgrades in a disposable clean clone.
 - [T23](open/T23.md) — Low, deferred. Revisit the package setting after deployment on the macOS project.
-- [T28](open/T28.md) — Medium, proposed. Check committed prose against the candidate base.
-- [T36](open/T36.md) — Low, proposed. Check the types of the review marks in a worktree record.
+- [T36](open/T36.md) — Low, deferred. Check the values in a worktree record.
+
+## Deferred findings
+
+Each line is a review finding that a record deferred and that no open task holds, with its revisit trigger. [README.md](README.md#defer-a-task-or-accept-it-without-change) says when a line is added and removed.
+
+- `land` still reads repo-local `hook.*.event` configuration on Git 2.56, because `git branch` needs the repository's configuration. [T14](closed/T14.md#review-verdict), finding 1. Trigger: Git adds a flag that disables hooks, or a project uses hooks in its repository configuration.
+- An inherited `GIT_LITERAL_PATHSPECS=1` disables pathspec magic in `sync.py`. [T19](closed/T19.md#review-verdict), review finding 1. Trigger: a project sets it.
+- `tests/check_repo_coverage.py` takes the first `--cov-fail-under` in `pyproject.toml`, even in a comment. [T19](closed/T19.md#review-verdict), review finding 2. Trigger: `pyproject.toml` gains a second occurrence.
+- No committed wrapper test isolates a failure of branch coverage alone in one file. [T19](closed/T19.md#review-verdict), review finding 3. Trigger: the next edit to `tests/test_repo_coverage.py`.
+- `land --remove` removes the caller's path, not the prepared root, and prints no `LANDED` line if that removal fails. [T24](closed/T24.md#review-verdict), review finding 1. Trigger: a removal fails on a subdirectory or a locked worktree.
+- `tests/test_dispatch.py` checks only the opening phrase of the no-rerun instruction. [T24](closed/T24.md#review-verdict), review finding 2. Trigger: a change to the wording of that instruction.
+- The slash rule of `check_docs.py` flags an extensionless path with a hyphen, such as `hooks/pre-commit`, outside backticks. [T25](closed/T25.md#review-verdict), review finding 1. Trigger: a false positive that backticks cannot avoid.
+- `tests/test_common.py` lists the tools by hand instead of discovering the scripts under `.agents/`. [v4.0.0 review](../project-reviews.md#strategic-proposals-and-dispositions-v400-review), proposal 4. Trigger: a new script under `.agents/`.

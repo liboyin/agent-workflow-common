@@ -4,6 +4,7 @@
 #   - pytest with the 90% coverage gate on Python 3.9 and on the newest stable Python;
 #   - mypy on Python 3.9 (for 3.9 tools) and on the newest Python targeting 3.11 (for 3.11+ tools);
 #   - ruff on the newest Python, whose target version comes from requires-python.
+#   - check_docs.py on Python 3.9.
 #
 # Usage: ./run-gates.sh
 # Each Python has its own venv, created by uv from uv.lock: .venv for 3.9 (.python-version), and

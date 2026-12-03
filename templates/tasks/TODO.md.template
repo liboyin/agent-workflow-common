@@ -1,6 +1,6 @@
 # TODO — Open work
 
-This file holds the recommended order, the constraints that several tasks share, and the index of open tasks. [README.md](README.md) owns how tasks are recorded, bounded and closed.
+This file holds the recommended order, the constraints that several tasks share, the index of open tasks and the index of deferred findings. [README.md](README.md) owns how tasks are recorded, bounded and closed.
 
 ## Recommended order
 
@@ -11,3 +11,7 @@ This file holds the recommended order, the constraints that several tasks share,
 <The constraints that several tasks share.>
 
 ## Open tasks
+
+## Deferred findings
+
+<One line for each deferred review finding that no open task holds: the finding, a link to the record that deferred it, and its revisit trigger.>

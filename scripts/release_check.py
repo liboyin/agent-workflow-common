@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Check the state that each step of this repository's release procedure needs, without changing anything.
+
+README.md's "Make a release" names a stage after each manual step. Each stage prints one line for each check,
+as ``PASS``, ``WAIT`` or ``FAIL`` with its evidence, and exits 0 only when every check passes:
+
+- ``ci``: after the release branch is pushed. The local branch ``release/VERSION`` exists, and its tip, the
+  evidence commit, has one parent and sets the version in ``pyproject.toml``. The remote branch points to
+  that commit, and the newest push run of ``CI.yaml`` for it succeeded. No remote tag of the version points
+  elsewhere.
+- ``land``: before ``worktree_gates.py land``. Every check of ``ci``, and local ``main`` equals remote
+  ``main``, is an ancestor of the evidence commit, and no worktree has it checked out.
+- ``tag``: after ``main`` is pushed and the tag is created. Remote ``main`` points to the evidence commit, and
+  the local tag is annotated and points to it. A remote tag, if any, points to it too.
+- ``published``: after the tag is pushed. Every check of ``tag``, and the remote tag exists.
+
+A CI run that has not finished is ``WAIT``: check again later. The exit status is 0 when every check passes,
+1 when one waits or fails, and 2 when the check cannot run, such as for a malformed version, a Git error or
+a missing ``gh`` command.
+
+The tool is local to agent-workflow-common and is not published. It reads the remote with ``git ls-remote``
+and the CI result with ``gh run list``, so it needs the network, Git and an authenticated GitHub CLI. It
+needs Python 3.9 or later and uses only the standard library.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+STAGES = ('ci', 'land', 'tag', 'published')
+WORKFLOW = 'CI.yaml'
+_VERSION_RE = re.compile(r'v(\d+\.\d+\.\d+)')
+_PYPROJECT_VERSION_RE = re.compile(r'^version\s*=\s*"([^"]*)"', re.MULTILINE)
+
+
+class CannotCheck(Exception):
+    """A failure that stops the check before it can judge the release, such as a Git or ``gh`` error."""
+
+
+@dataclass(frozen=True)
+class Result:
+    """The outcome of one check: ``PASS``, ``WAIT`` or ``FAIL``, its name and its evidence."""
+
+    status: str
+    name: str
+    detail: str
+
+
+def _run(command: list[str], cwd: Path) -> str:
+    """Run a command and return its standard output.
+
+    Raises:
+        CannotCheck: If the command is missing or exits non-zero.
+    """
+    try:
+        done = subprocess.run(command, cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    except OSError as error:
+        raise CannotCheck(f'cannot run {command[0]}: {error}') from None
+    if done.returncode != 0:
+        raise CannotCheck(f'{" ".join(command[:3])} failed: {done.stderr.strip()}')
+    return done.stdout
+
+
+def _git(repo: Path, *args: str) -> str:
+    """Run git in the repository and return its stripped output."""
+    return _run(['git', *args], repo).strip()
+
+
+def _local(repo: Path, ref: str) -> str | None:
+    """Return the commit that a local ref points to, peeling a tag, or None if the ref does not exist."""
+    done = subprocess.run(
+        ['git', 'rev-parse', '--verify', '--quiet', '--end-of-options', f'{ref}^{{commit}}'],
+        cwd=repo, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+    )
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def remote_refs(repo: Path, remote: str, branch: str, tag: str) -> dict[str, str]:
+    """Return the remote's ``main``, release branch and tag, mapping each ref name to its object.
+
+    A peeled tag appears as ``refs/tags/<tag>^{}``, mapped to the commit that the tag points to.
+    """
+    names = ['refs/heads/main', f'refs/heads/{branch}', f'refs/tags/{tag}', f'refs/tags/{tag}^{{}}']
+    output = _git(repo, 'ls-remote', remote, *names)
+    refs = {}
+    for line in output.splitlines():
+        sha, name = line.split('\t', 1)
+        refs[name] = sha
+    return refs
+
+
+def ci_run(repo: Path, branch: str, sha: str) -> Result:
+    """Judge the newest push run of the CI workflow for the evidence commit on the release branch."""
+    output = _run(
+        ['gh', 'run', 'list', '--workflow', WORKFLOW, '--event', 'push', '--branch', branch, '--commit', sha,
+         '--limit', '1', '--json', 'databaseId,headSha,status,conclusion,url'],
+        repo,
+    )
+    try:
+        runs = json.loads(output)
+    except ValueError:
+        raise CannotCheck(f'gh run list printed no JSON: {output.strip()!r}') from None
+    if not runs:
+        return Result('WAIT', 'ci', f'no push run of {WORKFLOW} for {sha} on {branch} yet')
+    run = runs[0]
+    where = run.get('url', run.get('databaseId'))
+    if run.get('headSha') != sha:
+        return Result('FAIL', 'ci', f'the newest run {where} tested {run.get("headSha")}, not {sha}')
+    if run.get('status') != 'completed':
+        return Result('WAIT', 'ci', f'run {where} is {run.get("status")}')
+    if run.get('conclusion') != 'success':
+        return Result('FAIL', 'ci', f'run {where} concluded {run.get("conclusion")}')
+    return Result('PASS', 'ci', f'run {where} succeeded')
+
+
+def _equal(name: str, actual: str | None, expected: str, what: str) -> Result:
+    """Return PASS if ``actual`` is ``expected``, and FAIL naming ``what`` otherwise."""
+    if actual == expected:
+        return Result('PASS', name, f'{what} is {expected}')
+    return Result('FAIL', name, f'{what} is {actual or "absent"}, not {expected}')
+
+
+def _checked_out(repo: Path, branch: str) -> list[str]:
+    """Return the worktrees that have the local branch checked out."""
+    paths, found = '', []
+    for line in _git(repo, 'worktree', 'list', '--porcelain').splitlines():
+        if line.startswith('worktree '):
+            paths = line.split(' ', 1)[1]
+        elif line == f'branch refs/heads/{branch}':
+            found.append(paths)
+    return found
+
+
+def check(repo: Path, version: str, stage: str, remote: str = 'origin') -> list[Result]:
+    """Run the checks of ``stage`` and every stage that it includes, and return their results in order.
+
+    Raises:
+        CannotCheck: If the version is malformed, or Git or ``gh`` cannot answer.
+    """
+    match = _VERSION_RE.fullmatch(version)
+    if match is None:
+        raise CannotCheck(f'{version} is not a version such as v1.2.3')
+    branch = f'release/{version}'
+    evidence = _local(repo, f'refs/heads/{branch}')
+    if evidence is None:
+        raise CannotCheck(f'there is no local branch {branch}')
+    remote_sha = remote_refs(repo, remote, branch, version)
+    tag_ref = f'refs/tags/{version}'
+    remote_tag = remote_sha.get(f'{tag_ref}^{{}}', remote_sha.get(tag_ref))
+    results = []
+    if stage in ('ci', 'land'):
+        parents = _git(repo, 'rev-list', '--parents', '-n', '1', evidence).split()[1:]
+        results.append(
+            Result('PASS' if len(parents) == 1 else 'FAIL', 'evidence', f'{branch} is at {evidence}, with '
+                   f'{len(parents)} parent{"" if len(parents) == 1 else "s"}'),
+        )
+        found = _PYPROJECT_VERSION_RE.search(_git(repo, 'show', f'{evidence}:pyproject.toml'))
+        results.append(_equal('version', found.group(1) if found else None, match.group(1), 'pyproject.toml version'))
+        results.append(_equal('pushed', remote_sha.get(f'refs/heads/{branch}'), evidence, f'{remote}/{branch}'))
+        if remote_tag is not None:
+            results.append(_equal('remote tag', remote_tag, evidence, f'{remote} tag {version}'))
+        results.append(ci_run(repo, branch, evidence))
+    if stage == 'land':
+        main = _local(repo, 'refs/heads/main')
+        remote_main = remote_sha.get('refs/heads/main')
+        if remote_main is None:
+            results.append(Result('FAIL', 'main', f'{remote} has no branch main'))
+        else:
+            results.append(_equal('main', main, remote_main, 'local main'))
+        if main is not None:
+            ancestor = subprocess.run(
+                ['git', 'merge-base', '--is-ancestor', main, evidence], cwd=repo, stdin=subprocess.DEVNULL,
+            ).returncode == 0
+            results.append(Result('PASS' if ancestor else 'FAIL', 'fast-forward', f'main {main} is '
+                                  f'{"" if ancestor else "not "}an ancestor of {evidence}'))
+        users = _checked_out(repo, 'main')
+        results.append(Result('FAIL' if users else 'PASS', 'checkout', f'main is checked out in {users}'
+                              if users else 'no worktree has main checked out'))
+    if stage in ('tag', 'published'):
+        results.append(_equal('main', remote_sha.get('refs/heads/main'), evidence, f'{remote}/main'))
+        kind = subprocess.run(
+            ['git', 'cat-file', '-t', tag_ref], cwd=repo, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        ).stdout.strip()
+        results.append(Result('PASS' if kind == 'tag' else 'FAIL', 'annotated', f'local {version} is '
+                              f'{"an annotated tag" if kind == "tag" else kind or "absent"}'))
+        results.append(_equal('tag', _local(repo, tag_ref), evidence, f'local tag {version}'))
+        if stage == 'published' or remote_tag is not None:
+            results.append(_equal('remote tag', remote_tag, evidence, f'{remote} tag {version}'))
+    return results
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Check one stage of a release and print each result.
+
+    Args:
+        argv: CLI arguments, defaulting to the process arguments.
+
+    Returns:
+        Zero when every check passes, one when a check waits or fails, and two when the check cannot run.
+    """
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('version', help='the release, such as v1.2.3')
+    parser.add_argument('stage', choices=STAGES, help='the step of the release procedure to check')
+    parser.add_argument('--repo', type=Path, default=Path.cwd(), help='the repository; default: the working directory')
+    parser.add_argument('--remote', default='origin', help='the remote; default: origin')
+    args = parser.parse_args(argv)
+    try:
+        results = check(args.repo, args.version, args.stage, args.remote)
+    except CannotCheck as error:
+        print(f'release_check: cannot check the release: {error}', file=sys.stderr)
+        return 2
+    for result in results:
+        print(f'{result.status} {result.name}: {result.detail}')
+    ready = all(result.status == 'PASS' for result in results)
+    print(f'release_check: {args.version} {args.stage}: {"ready" if ready else "not ready"}')
+    return 0 if ready else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

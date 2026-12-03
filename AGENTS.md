@@ -17,13 +17,14 @@ This repository publishes the shared agent workflow that its projects install at
 - [.agents/README.md](.agents/README.md) is published too. It describes the tools to the projects.
 - [templates/](templates/) holds a minimal version of each local file of a project. It is not published. [tests/test_templates.py](tests/test_templates.py) builds a project from it, and [README.md](README.md#adopt-the-workflow) says how to use it.
 - [project-reviews.md](project-reviews.md) records whole-repository reviews before releases.
-- `.claude/settings.json` and `.claude/skills` are local convenience files for Claude Code and are never published.
+- [scripts/release_check.py](scripts/release_check.py) checks the state that each step of a [release](README.md#make-a-release) needs. It is not published.
+- The `.claude/skills` symlink is a local convenience for Claude Code and is never published.
 
 **Public interfaces.** The published files in [release.json](release.json), the CLIs of `.agents/tools/*.py`, `mutate.py` and `worktree_gates.py`, the `agent-workflow.json` schema, and the contract of `update-dependencies.sh`.
 
 **Python versions.**
 
-- Host tools (`.agents/tools/common.py`, `sync.py`, `check_docs.py`, `dispatch.py` and `worktree_gates.py`) MUST run on Python 3.9 with only the standard library ([D24](DESIGN.md#d24)).
+- Host tools (`.agents/tools/common.py`, `sync.py`, `check_docs.py`, `dispatch.py`, `worktree_gates.py` and `scripts/release_check.py`) MUST run on Python 3.9 with only the standard library ([D24](DESIGN.md#d24)).
 - Project-Python tools (`check_coverage.py` and `mutate.py`) MAY require a newer version. [.agents/README.md](.agents/README.md#python-versions) lists the minimum of each file and records POSIX-only support ([D25](DESIGN.md#d25)).
 - A test of a 3.11+ file skips below that minimum, and the skip states the reason.
 - Confirm with the user any change to a minimum version.

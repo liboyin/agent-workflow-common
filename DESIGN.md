@@ -224,3 +224,9 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 
 - A push to a release branch runs CI on the evidence commit before `main` moves. The [release procedure](README.md#make-a-release) uses that result to land directly from the release branch.
 - A published tag gives projects a stable source revision under [D1](#d1). The [shared workflow release policy](WORKFLOW.md#shared-workflow-releases) distinguishes normal project installs from release candidate tests.
+
+<a id="d35"></a>**D35: a checked release, indexed deferrals and the candidate base in the gates.** The user accepted proposals 1 and 3 of the [review after v4.1.0](project-reviews.md#project-review-after-v410) and asked for T28 on 1 December 2026. On 3 December 2026, the user withdrew proposal 2, a project review mandated before each release, as too rigid ([T28](tasks/closed/T28.md) and [T41](tasks/closed/T41.md)).
+
+- **A script checks each step of a release.** `scripts/release_check.py` is local to this repository and only reads. It checks the release branch, the version, the CI run of the evidence commit, `main` and the tag, at the stage that the [release procedure](README.md#make-a-release) names. It needs the network and `gh`, so the gates test it with a stub and a local remote.
+- **TODO indexes the deferred findings.** A finding that a record defers, and that no open task holds, gets one line with its revisit trigger. A change checks the index for triggers that it fires.
+- **`prepare` passes the candidate's base to `check_docs.py`.** It sets `CHECK_DOCS_BASE`, which is the default of `--base`. A project's `run-gates.sh` needs no change. A project with `changed_lines_only` sets the variable in CI for the same range. An environment variable keeps the local script of each project unchanged, which an option in `templates/run-gates.sh` would not.

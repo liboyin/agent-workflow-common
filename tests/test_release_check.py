@@ -1,0 +1,279 @@
+"""Exercise scripts/release_check.py with an owned repository, an owned bare remote and a stub of ``gh``."""
+
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from review_repo import git
+
+SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/release_check.py'
+SPEC = importlib.util.spec_from_file_location('release_check', SCRIPT)
+release_check = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = release_check
+SPEC.loader.exec_module(release_check)
+
+VERSION = 'v1.1.0'
+BRANCH = f'release/{VERSION}'
+
+
+class Release:
+    """A checkout whose release branch holds a reviewed tip and an evidence commit, with a bare ``origin``.
+
+    Attributes:
+        repo: The checkout, which starts on ``main``.
+        origin: The bare remote, which holds ``main`` at the base.
+        evidence: The tip of the release branch.
+        gh_output: The file whose content the ``gh`` stub prints.
+        gh_calls: The file to which the stub appends its arguments.
+    """
+
+    def __init__(self, tmp_path, monkeypatch):
+        """Build the checkout, the remote and the stub, and put the stub first on ``PATH``."""
+        self.repo, self.origin = tmp_path / 'repo', tmp_path / 'origin.git'
+        self.repo.mkdir()
+        git(self.repo, 'init', '-q', '-b', 'main')
+        self.write_version('1.0.0')
+        git(self.repo, 'add', 'pyproject.toml')
+        git(self.repo, 'commit', '-q', '-m', 'base')
+        git(tmp_path, 'init', '-q', '--bare', str(self.origin))
+        git(self.repo, 'remote', 'add', 'origin', str(self.origin))
+        git(self.repo, 'push', '-q', 'origin', 'main')
+        git(self.repo, 'branch', '-q', BRANCH)
+        git(self.repo, 'worktree', 'add', '-q', str(tmp_path / 'release'), BRANCH)
+        self.release = tmp_path / 'release'
+        (self.release / 'pyproject.toml').write_text('[project]\nversion = "1.1.0"\n', encoding='utf-8')
+        git(self.release, 'commit', '-q', '-am', 'reviewed tip')
+        git(self.release, 'commit', '-q', '--allow-empty', '-m', 'evidence')
+        self.evidence = git(self.repo, 'rev-parse', BRANCH).strip()
+        bin_dir = tmp_path / 'bin'
+        bin_dir.mkdir()
+        self.gh_output, self.gh_calls = tmp_path / 'gh-output', tmp_path / 'gh-calls'
+        stub = bin_dir / 'gh'
+        stub.write_text(
+            f'#!/bin/bash\necho "$*" >> "{self.gh_calls}"\ncat "{self.gh_output}"\nexit "${{GH_STATUS:-0}}"\n',
+            encoding='utf-8',
+        )
+        stub.chmod(0o755)
+        monkeypatch.setenv('PATH', f'{bin_dir}{os.pathsep}{os.environ["PATH"]}')
+        self.ci('completed', 'success')
+
+    def write_version(self, version):
+        """Write ``pyproject.toml`` with the version into the main checkout."""
+        (self.repo / 'pyproject.toml').write_text(f'[project]\nversion = "{version}"\n', encoding='utf-8')
+
+    def ci(self, status, conclusion, sha=None):
+        """Make the stub report one run with the status and the conclusion, for ``sha`` or the evidence commit."""
+        run = {'databaseId': 7, 'headSha': sha or self.evidence, 'status': status, 'conclusion': conclusion,
+               'url': 'https://example.invalid/runs/7'}
+        self.gh_output.write_text(json.dumps([run]), encoding='utf-8')
+
+    def push_branch(self):
+        """Push the release branch."""
+        git(self.repo, 'push', '-q', 'origin', BRANCH)
+
+    def land(self):
+        """Do what the landing does: move the main checkout off main, fast-forward main and push it."""
+        git(self.repo, 'switch', '-q', '--detach')
+        git(self.repo, 'branch', '-q', '-f', 'main', self.evidence)
+        git(self.repo, 'push', '-q', 'origin', 'main')
+
+    def run(self, stage, capsys, version=VERSION):
+        """Run the tool on the checkout; return the status and a mapping of each check's name to its status."""
+        status = release_check.main([version, stage, '--repo', str(self.repo)])
+        out = capsys.readouterr().out.splitlines()
+        results = {}
+        for line in out[:-1]:
+            word, rest = line.split(' ', 1)
+            results[rest.split(':', 1)[0]] = word
+        return status, results
+
+
+@pytest.fixture
+def release(tmp_path, monkeypatch):
+    """Provide a release whose branch is not yet pushed and whose CI run succeeded."""
+    return Release(tmp_path, monkeypatch)
+
+
+def test_ci_passes_for_a_pushed_evidence_commit_with_a_successful_run(release, capsys):
+    """The newest push run of CI.yaml for the evidence commit on the release branch decides the ci check."""
+    release.push_branch()
+    status, results = release.run('ci', capsys)
+    assert status == 0
+    assert set(results.values()) == {'PASS'}
+    assert set(results) == {'evidence', 'version', 'pushed', 'ci'}
+    calls = release.gh_calls.read_text(encoding='utf-8')
+    assert f'--branch {BRANCH} --commit {release.evidence}' in calls
+    assert '--workflow CI.yaml --event push' in calls
+
+
+def test_ci_fails_before_the_branch_is_pushed(release, capsys):
+    """CI evidence for a branch that the remote lacks is no evidence for the local tip."""
+    assert release.run('ci', capsys) == (1, {'evidence': 'PASS', 'version': 'PASS', 'pushed': 'FAIL', 'ci': 'PASS'})
+
+
+def test_ci_fails_when_the_remote_branch_is_another_commit(release, capsys):
+    """A local commit above the pushed tip is not the commit that CI tested."""
+    release.push_branch()
+    git(release.release, 'commit', '-q', '--allow-empty', '-m', 'unpushed')
+    release.evidence = git(release.repo, 'rev-parse', BRANCH).strip()
+    release.ci('completed', 'success')
+    assert release.run('ci', capsys)[1]['pushed'] == 'FAIL'
+
+
+@pytest.mark.parametrize(
+    ('status', 'conclusion', 'expected'),
+    [('in_progress', '', 'WAIT'), ('queued', '', 'WAIT'), ('completed', 'failure', 'FAIL'),
+     ('completed', 'cancelled', 'FAIL')],
+)
+def test_ci_waits_for_a_running_run_and_fails_an_unsuccessful_one(release, capsys, status, conclusion, expected):
+    """An unfinished run waits, and a finished run passes only with success."""
+    release.push_branch()
+    release.ci(status, conclusion)
+    assert release.run('ci', capsys) == (1, {'evidence': 'PASS', 'version': 'PASS', 'pushed': 'PASS', 'ci': expected})
+
+
+def test_ci_waits_when_no_run_exists(release, capsys):
+    """A push whose run has not appeared yet waits."""
+    release.push_branch()
+    release.gh_output.write_text('[]', encoding='utf-8')
+    assert release.run('ci', capsys)[1]['ci'] == 'WAIT'
+
+
+def test_ci_fails_a_run_of_another_commit(release, capsys):
+    """A run that tested another commit gives no evidence for the evidence commit."""
+    release.push_branch()
+    release.ci('completed', 'success', sha='0' * 40)
+    assert release.run('ci', capsys)[1]['ci'] == 'FAIL'
+
+
+def test_ci_fails_a_version_that_pyproject_does_not_set(release, capsys):
+    """The release candidate bundles the version bump, and an unknown branch cannot be checked."""
+    release.push_branch()
+    assert release.run('ci', capsys, version='v1.1.1')[0] == 2
+    git(release.repo, 'branch', '-q', 'release/v1.1.1', BRANCH)
+    git(release.repo, 'push', '-q', 'origin', 'release/v1.1.1')
+    status, results = release.run('ci', capsys, version='v1.1.1')
+    assert (status, results['version']) == (1, 'FAIL')
+
+
+def test_ci_fails_an_evidence_commit_that_is_a_merge(release, capsys):
+    """The landing needs an evidence commit whose sole parent is the reviewed tip."""
+    git(release.repo, 'switch', '-q', '-c', 'side')
+    git(release.repo, 'commit', '-q', '--allow-empty', '-m', 'side')
+    git(release.release, 'merge', '-q', '--no-ff', '-m', 'merge evidence', 'side')
+    release.evidence = git(release.repo, 'rev-parse', BRANCH).strip()
+    release.push_branch()
+    release.ci('completed', 'success')
+    assert release.run('ci', capsys)[1]['evidence'] == 'FAIL'
+
+
+def test_land_fails_while_the_main_checkout_has_main(release, capsys):
+    """Git refuses to move a branch that a worktree has checked out, so land needs main free."""
+    release.push_branch()
+    status, results = release.run('land', capsys)
+    assert (status, results['checkout'], results['main'], results['fast-forward']) == (1, 'FAIL', 'PASS', 'PASS')
+
+
+def test_land_passes_once_main_is_free_and_matches_the_remote(release, capsys):
+    """Land repeats the ci checks and adds the state of main."""
+    release.push_branch()
+    git(release.repo, 'switch', '-q', '--detach')
+    status, results = release.run('land', capsys)
+    assert status == 0
+    assert set(results) == {'evidence', 'version', 'pushed', 'ci', 'main', 'fast-forward', 'checkout'}
+
+
+def test_land_fails_when_local_main_differs_from_the_remote_or_cannot_fast_forward(release, capsys):
+    """Local main must be the remote base that the release fast-forwards."""
+    release.push_branch()
+    git(release.repo, 'commit', '-q', '--allow-empty', '-m', 'unpushed on main')
+    git(release.repo, 'switch', '-q', '--detach')
+    status, results = release.run('land', capsys)
+    assert (status, results['main'], results['fast-forward']) == (1, 'FAIL', 'FAIL')
+
+
+def test_land_fails_when_the_remote_has_no_main(release, capsys):
+    """A remote without main has no reviewed base to fast-forward."""
+    release.push_branch()
+    git(release.repo, 'push', '-q', 'origin', '--delete', 'main')
+    git(release.repo, 'switch', '-q', '--detach')
+    assert release.run('land', capsys)[1]['main'] == 'FAIL'
+
+
+def test_tag_needs_main_pushed_and_an_annotated_tag_at_the_evidence_commit(release, capsys):
+    """Each tag check fails on its own, and only an annotated tag at the evidence commit passes."""
+    release.push_branch()
+    status, results = release.run('tag', capsys)
+    assert (status, results) == (1, {'main': 'FAIL', 'annotated': 'FAIL', 'tag': 'FAIL'})
+    release.land()
+    git(release.repo, 'tag', VERSION, release.evidence)
+    assert release.run('tag', capsys) == (1, {'main': 'PASS', 'annotated': 'FAIL', 'tag': 'PASS'})
+    git(release.repo, 'tag', '-d', VERSION)
+    git(release.repo, 'tag', '-a', '-m', 'release', VERSION, 'main~1')
+    assert release.run('tag', capsys) == (1, {'main': 'PASS', 'annotated': 'PASS', 'tag': 'FAIL'})
+    git(release.repo, 'tag', '-f', '-a', '-m', 'release', VERSION, release.evidence)
+    assert release.run('tag', capsys) == (0, {'main': 'PASS', 'annotated': 'PASS', 'tag': 'PASS'})
+
+
+def test_published_needs_the_remote_tag_at_the_evidence_commit(release, capsys):
+    """Published needs the pushed tag, and a published release still passes ci."""
+    release.push_branch()
+    release.land()
+    git(release.repo, 'tag', '-a', '-m', 'release', VERSION, release.evidence)
+    assert release.run('published', capsys)[1]['remote tag'] == 'FAIL'
+    git(release.repo, 'push', '-q', 'origin', VERSION)
+    assert release.run('published', capsys)[0] == 0
+    # After publication, every stage sees the remote tag, and ci still passes.
+    status, results = release.run('ci', capsys)
+    assert (status, results['remote tag']) == (0, 'PASS')
+
+
+def test_a_remote_tag_at_another_commit_fails_every_stage(release, capsys):
+    """A tag must not move once pushed, so a remote tag elsewhere fails the release."""
+    release.push_branch()
+    git(release.repo, 'tag', '-a', '-m', 'wrong', VERSION, 'main')
+    git(release.repo, 'push', '-q', 'origin', VERSION)
+    git(release.repo, 'tag', '-d', VERSION)
+    assert release.run('ci', capsys)[1]['remote tag'] == 'FAIL'
+    release.land()
+    git(release.repo, 'tag', '-a', '-m', 'release', VERSION, release.evidence)
+    assert release.run('tag', capsys)[1]['remote tag'] == 'FAIL'
+
+
+@pytest.mark.parametrize('version', ['1.1.0', 'v1.1', 'v1.1.0-rc1'])
+def test_a_malformed_version_cannot_be_checked(release, capsys, version):
+    """Only vMAJOR.MINOR.PATCH names a release."""
+    assert release_check.main([version, 'ci', '--repo', str(release.repo)]) == 2
+    assert 'is not a version such as v1.2.3' in capsys.readouterr().err
+
+
+def test_a_failing_or_missing_gh_stops_the_check(release, capsys, monkeypatch):
+    """A gh failure is no CI result, so the check cannot run."""
+    release.push_branch()
+    arguments = [VERSION, 'ci', '--repo', str(release.repo)]
+    monkeypatch.setenv('GH_STATUS', '4')
+    assert release_check.main(arguments) == 2
+    assert 'gh run list failed' in capsys.readouterr().err
+    monkeypatch.delenv('GH_STATUS')
+    release.gh_output.write_text('not json', encoding='utf-8')
+    assert release_check.main(arguments) == 2
+    assert 'printed no JSON' in capsys.readouterr().err
+    # Only git is on PATH, so a real gh of the host can never run.
+    only_git = release.repo.parent / 'only-git'
+    only_git.mkdir()
+    (only_git / 'git').symlink_to(shutil.which('git'))
+    monkeypatch.setenv('PATH', str(only_git))
+    assert release_check.main(arguments) == 2
+    assert 'cannot run gh' in capsys.readouterr().err
+
+
+def test_the_tool_runs_as_a_program():
+    """The script runs from its path and documents its stages."""
+    done = subprocess.run([sys.executable, str(SCRIPT), '--help'], capture_output=True, text=True, check=False)
+    assert done.returncode == 0
+    assert 'published' in done.stdout

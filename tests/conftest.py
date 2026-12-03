@@ -82,8 +82,13 @@ def isolate_git():
 
 @pytest.fixture(autouse=True)
 def isolated_git(monkeypatch, tmp_path):
-    """Run every tooling test, and the code under test, without inherited Git configuration."""
+    """Run every tooling test, and the code under test, without inherited Git configuration or a gate's base.
+
+    ``worktree_gates.py prepare`` sets ``CHECK_DOCS_BASE`` for this repository's own gates. It names a commit of
+    this repository, which no owned test repository holds.
+    """
     apply_git_isolation(monkeypatch, tmp_path)
+    monkeypatch.delenv('CHECK_DOCS_BASE', raising=False)
 
 
 @pytest.fixture

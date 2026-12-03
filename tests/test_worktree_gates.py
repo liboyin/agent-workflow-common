@@ -231,6 +231,30 @@ def test_the_gates_measure_the_package_of_the_gate_worktree(work_factory, tmp_pa
     assert found.read_text(encoding='utf-8').strip() == str(Path(directory) / 'sample_app')
 
 
+CHECK_DOCS = Path(__file__).resolve().parents[1] / '.agents/tools/check_docs.py'
+
+
+@pytest.mark.parametrize(('committed', 'status'), [('Committed; bad.', 1), ('Committed and good.', 0)])
+def test_the_gates_style_check_every_line_that_the_range_commits(repo, work_factory, capfd, committed, status):
+    """CHECK_DOCS_BASE carries the base into check_docs.py, so a clean tip still has its committed lines checked.
+
+    The legacy line on main stays out of scope, because ``changed_lines_only`` names its file.
+    """
+    (repo / 'agent-workflow.json').write_text(
+        json.dumps({'package': 'sample_app', 'check_docs': {'changed_lines_only': ['DESIGN.md']}}), encoding='utf-8',
+    )
+    (repo / 'DESIGN.md').write_text('# Design\n\nLegacy; text.\n', encoding='utf-8')
+    git(repo, 'add', 'agent-workflow.json', 'DESIGN.md')
+    git(repo, 'commit', '-q', '-m', 'legacy')
+    work = work_factory(f'{shlex.quote(sys.executable)} {shlex.quote(str(CHECK_DOCS))}')
+    (repo / 'DESIGN.md').write_text(f'# Design\n\nLegacy; text.\n\n{committed}\n', encoding='utf-8')
+    git(repo, 'commit', '-q', '-am', 'three')
+    assert work.prepare() == status
+    out = capfd.readouterr().out
+    assert ('DESIGN.md:5: semicolon' in out) == (status == 1)
+    assert 'DESIGN.md:3' not in out
+
+
 @pytest.mark.parametrize('target', ['../outside/calc.py', '/etc/hostname'])
 def test_a_symlink_that_leaves_the_tree_stops_the_preparation_before_any_gate(work, capsys, target):
     """A link out of the tree, absolute or relative, stops the gates."""

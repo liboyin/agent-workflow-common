@@ -478,6 +478,24 @@ def test_base_checks_committed_changes_in_partial_files(repo, capsys):
     assert output == ['DESIGN.md:5: semicolon: a semicolon chains clauses; write two sentences']
 
 
+def test_the_environment_supplies_the_default_base_and_the_option_overrides_it(repo, capsys, monkeypatch):
+    """CHECK_DOCS_BASE, which prepare sets, brings committed edits into scope; --base still wins over it."""
+    repo.write('agent-workflow.json', PARTIAL_CONFIG)
+    repo.write('DESIGN.md', '# Design\n\nOld; text.\n')
+    repo.commit()
+    base = repo.git('rev-parse', 'HEAD').strip()
+    repo.write('DESIGN.md', '# Design\n\nOld; text.\n\nCommitted; bad.\n')
+    repo.commit()
+    monkeypatch.setenv('CHECK_DOCS_BASE', base)
+    status, lines = repo.check(capsys)
+    assert status == 1
+    assert [line.split(': ')[0] for line in lines] == ['DESIGN.md:5']
+    assert testee.main(['--repo', str(repo.root), '--base', 'HEAD']) == 0
+    capsys.readouterr()
+    monkeypatch.setenv('CHECK_DOCS_BASE', '')
+    assert repo.check(capsys) == (0, [])
+
+
 @pytest.mark.parametrize('base', ['no-such-revision', '--cached', 'HEAD..HEAD', 'HEAD...HEAD'])
 def test_invalid_base_stops_with_exit_2(repo, capsys, base):
     """A non-commit --base value, including diff options or ranges, stops cleanly with exit 2."""

@@ -11,8 +11,9 @@ gives the reviewer a fresh worktree at the same commit:
 2. It creates a gate worktree at the tip in a temporary directory. It refuses a gitlink and a symlink that
    resolves outside the worktree, before any gate runs.
 3. It runs ``./run-gates.sh`` there, with ``PYTHONPATH`` set to the worktree, so ``check_coverage.py``
-   measures that checkout. A gate that moves ``HEAD`` or leaves a change that ``git status`` shows fails
-   the preparation, even when it exits 0. The gate worktree is then removed, with every ignored output.
+   measures that checkout. ``CHECK_DOCS_BASE`` names the base, so ``check_docs.py`` checks the style of
+   every line that the range changes. A gate that moves ``HEAD`` or leaves a change that ``git status``
+   shows fails the preparation, even when it exits 0. The gate worktree is then removed, with every ignored output.
 4. It creates the reviewer worktree at the tip. Its record, in the worktree's own Git directory, holds the
    worktree's root, the base and the tip.
 
@@ -270,16 +271,21 @@ def _write(worktree: Path, record: dict[str, object]) -> None:
     _record_path(worktree).write_text(json.dumps(record), encoding='utf-8')
 
 
-def run_gates(worktree: Path) -> bool:
-    """Run ``./run-gates.sh`` in the worktree, with ``PYTHONPATH`` set to it; return whether it passed."""
-    env = {**os.environ, 'PYTHONPATH': str(worktree)}
+def run_gates(worktree: Path, base: str) -> bool:
+    """Run ``./run-gates.sh`` in the worktree and return whether it passed.
+
+    ``PYTHONPATH`` names the worktree, and ``CHECK_DOCS_BASE`` names the base of the candidate, so that a
+    ``changed_lines_only`` file is style-checked on every line that the range changes, not only on uncommitted
+    lines, of which a clean worktree has none.
+    """
+    env = {**os.environ, 'PYTHONPATH': str(worktree), 'CHECK_DOCS_BASE': base}
     status = subprocess.run(['./run-gates.sh'], cwd=worktree, env=env, stdin=subprocess.DEVNULL).returncode
     print(f"{'PASSED' if status == 0 else 'FAILED'} ./run-gates.sh", flush=True)
     return status == 0
 
 
-def gate(repo: Path, tip: str) -> bool:
-    """Run the gates in a temporary worktree at ``tip``, which is then removed; return whether they passed.
+def gate(repo: Path, base: str, tip: str) -> bool:
+    """Run the gates for ``base..tip`` in a temporary worktree at ``tip``, then remove it; return whether they passed.
 
     Raises:
         ValueError: If the worktree is not contained, as ``check_contained`` checks.
@@ -290,7 +296,7 @@ def gate(repo: Path, tip: str) -> bool:
         _add_worktree(repo, worktree, tip)
         try:
             check_contained(worktree, tip)
-            if not run_gates(worktree):
+            if not run_gates(worktree, base):
                 return False
             changed = changes(worktree, tip)
             if changed:
@@ -333,7 +339,7 @@ def prepare(repo: Path, worktree: Path, base: str | None, previous: Path | None 
         raise ValueError(
             f'the base changed from {earlier.base} to {base}; prepare without --previous for a full assessment',
         )
-    if not gate(repo, tip):
+    if not gate(repo, base, tip):
         return None
     _add_worktree(repo, worktree, tip)
     review = Review(_toplevel(worktree), base, tip, None if earlier is None else earlier.tip)

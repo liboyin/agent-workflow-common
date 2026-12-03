@@ -38,7 +38,9 @@ def run_gates_with_stub(runner, *, env=None, fail_on=None, fail_status=1):
     )
     stub.write_text(
         '#!/bin/bash\n'
-        'printf "%s|%s|%s|%s\\n" "$PWD" "${VIRTUAL_ENV-<unset>}" "${UV_PROJECT_ENVIRONMENT-<unset>}" "$*" '
+        # %q keeps the boundary of each argument, so an empty one survives shlex.split as ''.
+        'printf -v args "%q " "$@"\n'
+        'printf "%s|%s|%s|%s\\n" "$PWD" "${VIRTUAL_ENV-<unset>}" "${UV_PROJECT_ENVIRONMENT-<unset>}" "$args" '
         f'>> {shlex.quote(str(log))}\n'
         f'{fail_block}',
         encoding='utf-8',
@@ -80,6 +82,9 @@ def test_run_gates_isolates_virtual_environments_from_caller(run_shell_script):
         assert python, f'missing --python selector in uv args: {args}'
         assert env_by_python.setdefault(python, uv_env) == uv_env
     assert len(env_by_python) == 2
+    # .venv belongs to the default Python of .python-version, and .venv-newest to the other one.
+    default = (SCRIPT.parent / '.python-version').read_text(encoding='utf-8').strip()
+    assert env_by_python[default] == '.venv'
     assert set(env_by_python.values()) == {'.venv', '.venv-newest'}
 
 

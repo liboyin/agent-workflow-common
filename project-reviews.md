@@ -217,7 +217,7 @@ Reviewed on 29 November 2026 at `06a3b7f` on `main`, thirteen commits after `v2.
 |---|---|---|
 | Before tagging | [T26: Stop timed-out mutation processes](tasks/closed/T26.md) | A bounded child cannot write after the timeout returns. |
 | Before tagging | [T27: Correct the installer safety contract](tasks/closed/T27.md) | The first-install guidance describes Git-visible changes and the working-tree manifest accurately. |
-| Next | [T28: Check committed prose against the candidate base](tasks/open/T28.md) | The prepared gate catches a newly committed violation in a legacy document. |
+| Next | [T28: Check committed prose against the candidate base](tasks/closed/T28.md) | The prepared gate catches a newly committed violation in a legacy document. |
 | Next | [T29: Keep reviewer tools from writing bytecode](tasks/closed/T29.md) | The normal scratch command leaves the reviewer tree eligible for cleanup. |
 | Next | [T30: Align review instructions and mutation evidence](tasks/closed/T30.md) | A reader can follow the landing procedure and trace a reported kill to its failing test. |
 | Optional | [T31: Share the coverage calculation](tasks/closed/T31.md) | Both gates enforce the same file and total thresholds on Python versions they support. |
@@ -257,3 +257,39 @@ Reviewed on 30 November 2026 across `v3.0.0` (`74a04c8`) to `v4.0.0` (`f5404b1`)
 ### Verification and limits for v4.0.0
 
 The review inspected the full `v3.0.0..v4.0.0` diff (10 commits, 28 files), tag annotations, `ba7a1da`, all touched tools, tests, templates and governance documents, with an independent read-only subagent. `.agents/tools/check_docs.py` passed across 53 files with 0 problems and left no bytecode under `.agents/tools/`. Running `tests/test_common.py`, `tests/test_worktree_gates.py`, `tests/test_check_coverage.py` and `tests/test_templates.py` through `mutate.py --repo . --tests` on CPython 3.15 passed 194 tests with verified provenance, and three scratch probes verified `core.filemode=false` before `prepare`, `_read()` edge cases and end-to-end T29 reviewer worktree cleanup. Both recorded mutation candidate digests (`93ae799` and `5449dc9`) matched independent recomputations from Git trees. The review did not run `./run-gates.sh`, Python 3.9 pytest or a live Codex dispatch, and never accessed sibling project checkouts or `.env` files.
+
+## Project review before v4.1.0
+
+This section was reconstructed on 1 December 2026 from committed records, because the review itself was never recorded here. It reviewed `v4.0.0..98c5c8d` on 30 November 2026, before `v4.1.0` was tagged.
+
+- **What the records hold:** [T39](tasks/closed/T39.md) fixed two Non-blocking findings on mutation evidence. The [T31 replay](tasks/closed/T31.md#historical-replay) had dropped a newline and indentation from two excerpts, and `mutate.py` normalized the symlink targets that its digest hashed.
+- **What is lost:** T39 covers only the findings on mutation evidence. Any other finding, proposal, disposition and limit of this review lived only in the session that ran it.
+- **Cause:** nothing required the session to record the review. The [review after v4.1.0](#project-review-after-v410) found this. The user decided on 3 December 2026 not to mandate a project review before each release.
+
+## Project review after v4.1.0
+
+Reviewed on 1 December 2026 at `524d266` on `main`, which is `v4.1.0` and five commits. One Claude Opus 5.5 subagent reviewed the whole repository under the [project review skill](.agents/skills/project-review/SKILL.md). The code and the new release procedure were sound, and no finding was Blocking. The findings were about record keeping.
+
+### Findings after v4.1.0
+
+- **Non-blocking — The pre-release review of v4.1.0 was never recorded.** T31, T39 and TODO cited it, but this file had no section for it, and the release procedure had no step to record it. The [section above](#project-review-before-v410) now holds what the records keep.
+- **Non-blocking — T36 did not hold the finding that the v4.0.0 review deferred into it.** An empty or multiline `base` in a worktree record passes `verify()`. TODO also asked to consider T36 for the next release, against the deferral.
+- **Non-blocking — T28's gap was real.** A scratch probe with `changed_lines_only: ["DESIGN.md"]` and a committed semicolon passed `check_docs.py` without `--base` (exit 0) and failed with it (exit 1). `prepare` and CI ran it without `--base`.
+- **Nit — The release procedure gave no path for failed release-branch CI.**
+- **Nit — AGENTS.md named `.claude/settings.json`, which an earlier commit removed.**
+- **Nit — TODO was stale after v4.1.0.** It still said that `v4.1.0` ships, and it left out T40.
+- **Nit — Small drift.** The header of `run-gates.sh` left out `check_docs.py`. `tests/README.md` left out `COVERAGE_OMIT_CHECK_COVERAGE`. `dispatch.py` had wrong blank lines. The heading of the release policy in WORKFLOW.md broke the file's pattern of bold labels.
+- **Nit — Two reviewer worktrees of v4.1.0 were still registered.**
+
+### Strategic proposals and dispositions after v4.1.0
+
+1. **A read-only script checks each step of a release.** Accepted on 1 December 2026. [T41](tasks/closed/T41.md) adds `scripts/release_check.py`.
+2. **The release procedure runs and records a project review.** Accepted on 1 December 2026, then withdrawn on 3 December 2026 as too rigid. The procedure mandates no project review.
+3. **TODO indexes the deferred findings.** Accepted on 1 December 2026. T41 adds the index and its rules.
+4. **Open tasks.** The user asked for T28, which [T28](tasks/closed/T28.md) closes. T36 now holds both deferred checks of a worktree record. T7 and T23 keep waiting for their triggers.
+
+The user asked on 1 December 2026 to fix every confirmed finding. [T41](tasks/closed/T41.md) fixes them. The main agent removed both reviewer worktrees with `worktree_gates.py remove` after checking that they were clean.
+
+### Verification and limits after v4.1.0
+
+The reviewer read the governance and design documents, the tools, the tests, the templates, the configuration, CI and the open tasks. `check_docs.py` passed on 57 files. Through `mutate.py` on CPython 3.15.2, 616 tests passed, with verified provenance. The review did not run `./run-gates.sh`, the Python 3.9 tests, mypy, ruff or hosted CI. It never read a sibling checkout or a `.env` file, and it left the repository clean.

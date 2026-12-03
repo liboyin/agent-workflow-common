@@ -20,7 +20,7 @@ package = false
 [tool.mypy]
 # Python version is passed on the CLI (3.9 for host tools, 3.11 for 3.11+ tools).
 mypy_path = ".agents/tools"
-files = [".agents/tools", ".agents/skills/adversarial-review/references"]
+files = [".agents/tools", ".agents/skills/adversarial-review/references", "scripts"]
 # The 3.11+ tools check only in the 3.11 run, which names them.
 exclude = ["check_coverage\\.py$", "references/mutate\\.py$"]
 check_untyped_defs = true
@@ -32,7 +32,7 @@ warn_unused_ignores = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--strict-markers --cov=.agents/tools --cov=.agents/skills/adversarial-review/references --cov-report=term-missing --cov-fail-under=90"
+addopts = "--strict-markers --cov=.agents/tools --cov=.agents/skills/adversarial-review/references --cov=scripts --cov-report=term-missing --cov-fail-under=90"
 # Any warning fails its test. A test that expects one asserts it with pytest.warns.
 filterwarnings = ["error"]
 xfail_strict = true
