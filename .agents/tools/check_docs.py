@@ -223,7 +223,9 @@ def changed_lines(repo: Path, base: str = 'HEAD') -> tuple[dict[str, set[int]], 
         if line.startswith('diff --git '):
             in_hunk = False
         elif not in_hunk and line.startswith('+++ b/'):
-            current = added.setdefault(line[len('+++ b/'):], set())
+            # Git ends the name with a tab when the name holds a space.
+            name = line[len('+++ b/'):]
+            current = added.setdefault(name[:-1] if ' ' in name and name.endswith('\t') else name, set())
         elif match := _HUNK.match(line):
             in_hunk, number, removed = True, int(match[1]), Counter()
         elif in_hunk and line.startswith('-'):

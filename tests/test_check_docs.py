@@ -496,6 +496,20 @@ def test_the_environment_supplies_the_default_base_and_the_option_overrides_it(r
     assert repo.check(capsys) == (0, [])
 
 
+def test_base_checks_committed_changes_in_a_file_whose_name_holds_a_space(repo, capsys):
+    """Git ends such a name with a tab in its diff header, which must not hide the file's changed lines."""
+    repo.write('agent-workflow.json', json.dumps({'check_docs': {'changed_lines_only': ['docs/']}}))
+    repo.write('docs/with space.md', '# Notes\n\nOld; text.\n')
+    repo.commit()
+    base = repo.git('rev-parse', 'HEAD').strip()
+    repo.write('docs/with space.md', '# Notes\n\nOld; text.\n\nCommitted; bad.\n')
+    repo.commit()
+    status = testee.main(['--repo', str(repo.root), '--base', base])
+    output = capsys.readouterr().out.splitlines()[:-1]
+    assert status == 1
+    assert [line.split(': ')[0] for line in output] == ['docs/with space.md:5']
+
+
 @pytest.mark.parametrize('base', ['no-such-revision', '--cached', 'HEAD..HEAD', 'HEAD...HEAD'])
 def test_invalid_base_stops_with_exit_2(repo, capsys, base):
     """A non-commit --base value, including diff options or ranges, stops cleanly with exit 2."""
