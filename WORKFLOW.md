@@ -60,6 +60,7 @@ These rules settle conflicts between documents:
 - You MAY make a non-material assumption if repository evidence supports it and it preserves the requested outcome. Name each one in the handoff, with its evidence and its effect.
 - Accepted decisions and the user's authorization persist. Do not ask again about a settled choice.
 - Record a superseding decision and its reasoning before you commit the affected change.
+- If a procedure that you follow or write departs from common practice without a recorded reason, tell the user. Name the common practice, and propose a change or ask for the reason to be recorded.
 
 **Several machines.** Every project that uses this workflow, agent-workflow-common included, may be developed on several machines and in several harnesses. They share only the Git repository. No agent memory, session or scratch directory carries over from one to another.
 
