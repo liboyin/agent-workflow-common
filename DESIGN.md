@@ -218,7 +218,7 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - **`KILLED` is mechanical, and a durable record traces each accepted kill.** `mutate.py` says so in its description and its report. The completion record keeps each accepted kill's replacement, failing test and failure excerpt. The records from T2 to T35 lack these details, and their evidence files were temporary.
 - **`common.py` owns the coverage arithmetic.** `coverage_shortfalls` applies the threshold to each file and the total, on Python 3.9. `check_coverage.py` keeps its package discovery and `COVERAGE_THRESHOLD`, and `tests/check_repo_coverage.py` keeps the threshold of `pyproject.toml` ([D28](#d28)).
 
-## 9. Decisions after v4.1.0
+## 9. Decisions for v5.0.0
 
 <a id="d34"></a>**D34: release branch CI and tagged project installs.** The user approved this on 1 December 2026 ([T40](tasks/closed/T40.md)). [D37](#d37) replaces the push trigger with a pull request.
 

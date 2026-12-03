@@ -4,12 +4,10 @@ This file holds the recommended order, the constraints that several tasks share,
 
 ## Recommended order
 
-The [v1.0.0 review](../project-reviews.md#findings-and-acceptance-checks) produced T2 to T12, and the [pre-v2.0.0 review](../project-reviews.md#project-review-before-v200) produced T13 to T17. `v2.0.0` shipped on 28 November 2026. On 29 November 2026, `v3.0.0` shipped with [T17](closed/T17.md), [T19](closed/T19.md) to [T22](closed/T22.md) and [T24](closed/T24.md) to [T27](closed/T27.md), `v3.0.1` shipped with [T32](closed/T32.md), and `v4.0.0` shipped with [T29](closed/T29.md) and [T33](closed/T33.md) to [T35](closed/T35.md). On 30 November 2026, `v4.1.0` shipped with [T30](closed/T30.md), [T31](closed/T31.md) and [T37](closed/T37.md) to [T39](closed/T39.md).
-
-The next release holds [T40](closed/T40.md), and the fixes of the [review after v4.1.0](../project-reviews.md#project-review-after-v410) in [T28](closed/T28.md) and [T41](closed/T41.md), and [T42](closed/T42.md), which moves the project scripts to `scripts/`. T42 breaks the layout of every project, so the release is `v5.0.0`.
+The [v1.0.0 review](../project-reviews.md#findings-and-acceptance-checks) produced T2 to T12, and the [pre-v2.0.0 review](../project-reviews.md#project-review-before-v200) produced T13 to T17. `v2.0.0` shipped on 28 November 2026. On 29 November 2026, `v3.0.0` shipped with [T17](closed/T17.md), [T19](closed/T19.md) to [T22](closed/T22.md) and [T24](closed/T24.md) to [T27](closed/T27.md), `v3.0.1` shipped with [T32](closed/T32.md), and `v4.0.0` shipped with [T29](closed/T29.md) and [T33](closed/T33.md) to [T35](closed/T35.md). On 30 November 2026, `v4.1.0` shipped with [T30](closed/T30.md), [T31](closed/T31.md) and [T37](closed/T37.md) to [T39](closed/T39.md). `v5.0.0` ships with [T40](closed/T40.md), with the fixes of the [review after v4.1.0](../project-reviews.md#project-review-after-v410) in [T28](closed/T28.md) and [T41](closed/T41.md), and with [T42](closed/T42.md), which moves the project scripts to `scripts/` and breaks the layout of every project. [T43](closed/T43.md) prepares it.
 
 1. Switch the remaining projects over with the [adoption guide](../README.md#switch-over-a-project-with-its-own-copies). The [switch-over notes of T1](closed/T1.md#switch-over-notes) and its [lessons](closed/T1.md#lessons-of-the-first-switch-over) hold the specifics.
-2. Release the changes above, with the [release procedure](../README.md#make-a-release).
+2. Update the switched-over projects to `v5.0.0`, with the update steps in the tag's message.
 
 [T7](open/T7.md) (upgrades in a clean clone), [T23](open/T23.md) (revisit the package setting after macOS deployment) and [T36](open/T36.md) (check the values in a worktree record) wait for their revisit triggers.
 
