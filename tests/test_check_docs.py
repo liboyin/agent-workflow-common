@@ -478,6 +478,31 @@ def test_base_checks_committed_changes_in_partial_files(repo, capsys):
     assert output == ['DESIGN.md:5: semicolon: a semicolon chains clauses; write two sentences']
 
 
+def test_a_touched_old_line_says_how_to_fix_it(repo, capsys):
+    """A flagged line in a file checked on changed lines only names the remedy, once for each file."""
+    repo.write('agent-workflow.json', PARTIAL_CONFIG)
+    repo.write('DESIGN.md', '# Design\n\nOld; text.\n\nMore; text.\n')
+    repo.write('README.md', '# Readme\n')
+    repo.commit()
+    repo.write('DESIGN.md', '# Design\n\nOld; text, touched.\n\nMore; text, touched.\n')
+    repo.write('README.md', '# Readme\n\nNew; text.\n')
+    assert testee.main(['--repo', str(repo.root)]) == 1
+    hints = capsys.readouterr().err.splitlines()
+    assert hints == [
+        'check_docs: DESIGN.md predates the style rules, so a line that a change touches is checked whole. '
+        'Split or rewrite each flagged paragraph in this change (STYLE.md, Scope).',
+    ]
+
+
+def test_a_new_file_under_a_partial_path_gets_no_hint(repo, capsys):
+    """An untracked file is checked whole because it is new, so the hint about old text does not apply."""
+    repo.write('agent-workflow.json', PARTIAL_CONFIG)
+    repo.commit()
+    repo.write('DESIGN.md', '# Design\n\nNew; text.\n')
+    assert testee.main(['--repo', str(repo.root)]) == 1
+    assert capsys.readouterr().err == ''
+
+
 def test_the_environment_supplies_the_default_base_and_the_option_overrides_it(repo, capsys, monkeypatch):
     """CHECK_DOCS_BASE, which prepare sets, brings committed edits into scope; --base still wins over it."""
     repo.write('agent-workflow.json', PARTIAL_CONFIG)
