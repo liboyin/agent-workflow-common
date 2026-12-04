@@ -943,7 +943,7 @@ def test_land_refuses_a_worktree_that_no_reviewer_assessed(work, capsys, marks):
 
 
 def test_land_never_changes_a_checkout_of_the_branch(work, capsys):
-    """Git refuses a branch that a worktree has checked out, so an ignored file there, maybe the only copy, stays."""
+    """Landing refuses a branch that a worktree has checked out, so an ignored file there, maybe one copy, stays."""
     group = Group(work)
     (work.repo / 'local.env').write_text('reviewed default\n', encoding='utf-8')
     git(work.repo, 'add', 'local.env')
@@ -954,9 +954,9 @@ def test_land_never_changes_a_checkout_of_the_branch(work, capsys):
     git(work.repo, 'worktree', 'add', '-q', str(holder), 'main')
     (holder / '.gitignore').write_text('local.env\n', encoding='utf-8')
     (holder / 'local.env').write_text('only copy\n', encoding='utf-8')
-    assert group.land(commit, *Group.RECORDS) == 2
+    assert group.land(commit, *Group.RECORDS) == 1
     err = capsys.readouterr().err
-    assert f"cannot force update the branch 'main' used by worktree at '{holder}'" in err
+    assert f'main is checked out in {holder}; switch that checkout to another branch' in err
     assert group.main() == work.base
     assert (holder / 'local.env').read_text(encoding='utf-8') == 'only copy\n'
 
