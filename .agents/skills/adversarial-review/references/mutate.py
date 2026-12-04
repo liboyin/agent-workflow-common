@@ -22,7 +22,9 @@ why each test failed and lists live threads.
 
 A mutant reads KILLED when a selected test failed in its body, none errored, no failure was a
 SyntaxError, ImportError or NameError, and provenance was verified. Any other failing run is INVALID,
-and the evidence says why and what to change.
+and the evidence says why and what to change. A mutant whose old text does not occur exactly once in its
+file reads STALE and does not run, usually because a fix rewrote that line; the other mutants still run,
+and the run exits 1, so a stale mutant is never evidence.
 
 KILLED is a mechanical result, not yet accepted evidence. Another exception that the mutated code
 itself raises, such as a TypeError, also reads KILLED. Read each kill's BEHAVIORAL line, the test and
@@ -620,16 +622,18 @@ def run_mutants(
     """Run the baseline and every mutant, each in a new copy of the candidate; return how many were not killed.
 
     Up to ``jobs`` mutants execute concurrently in separate scratch copies while evidence is appended
-    in deterministic mutant order.
+    in deterministic mutant order. A mutant whose old text does not occur exactly once is STALE: it is
+    reported in its place, counts as not killed, and the other mutants still run.
 
     Raises:
-        ValueError: If ``jobs`` is below 1, a mutant's target is not a regular file or its old text
-            does not occur exactly once, the baseline fails, or a copy cannot be made safely.
+        ValueError: If ``jobs`` is below 1, a mutant's target is not a regular file, the baseline
+            fails, or a copy cannot be made safely.
     """
     if jobs < 1:
         raise ValueError(f'--jobs must be at least 1, got {jobs}')
     with scratch_copy(repo, additions) as scratch:
         candidate: dict[str, tuple[str, int]] = {}
+        stale: dict[str, str] = {}
         for mutant in mutants:
             state = _target_state(mutation_target(scratch.candidate, mutant.path))
             if state is None:
@@ -637,8 +641,14 @@ def run_mutants(
             candidate[mutant.path] = state
             count = state[0].count(mutant.old)
             if count != 1:
-                raise ValueError(f'{mutant.name}: the old text occurs {count} times in {mutant.path}')
-        selected = sorted({test for mutant in mutants for test in mutant.tests})
+                # Usually a fix rewrote the line; the mutant needs new text, and the rest are still worth a run.
+                stale[mutant.name] = f'the old text occurs {count} times in {mutant.path}'
+        selected = sorted({test for mutant in mutants if mutant.name not in stale for test in mutant.tests})
+        if not selected:
+            evidence.write_text(f'{scratch.identity}BASELINE none: every mutant is stale\n', encoding='utf-8')
+            for mutant in mutants:
+                _report(evidence, f'{mutant.name} [STALE] {mutant.invariant}\n  {stale[mutant.name]}')
+            return len(mutants)
         tree, owned = fresh_run(scratch)
         try:
             baseline = run_tests(scratch, tree, owned, selected, timeout, exitfirst=True)
@@ -656,7 +666,9 @@ def run_mutants(
             f'{scratch.identity}BASELINE {selected}: {baseline.summary}\n  {baseline.provenance}\n', encoding='utf-8',
         )
 
-        def execute(mutant: Mutant) -> tuple[Mutant, Run]:
+        def execute(mutant: Mutant) -> tuple[Mutant, Run | None]:
+            if mutant.name in stale:
+                return mutant, None
             original, mode = candidate[mutant.path]
             run_tree, run_owned = fresh_run(scratch)
             try:
@@ -670,22 +682,30 @@ def run_mutants(
         with contextlib.ExitStack() as stack:
             if workers > 1:
                 pool = stack.enter_context(concurrent.futures.ThreadPoolExecutor(max_workers=workers))
-                outcomes: Iterator[tuple[Mutant, Run]] = pool.map(execute, mutants)
+                outcomes: Iterator[tuple[Mutant, Run | None]] = pool.map(execute, mutants)
             else:
                 outcomes = (execute(mutant) for mutant in mutants)
             for mutant, run in outcomes:
+                if run is None:
+                    not_killed += 1
+                    _report(evidence, f'{mutant.name} [STALE] {mutant.invariant}\n  {stale[mutant.name]}')
+                    continue
                 result = verdict(run)
                 not_killed += result != 'KILLED'
-                report = '\n  '.join((
+                _report(evidence, '\n  '.join((
                     f'{mutant.name} [{result}] {mutant.invariant}',
                     f'mutant: {mutant.path}: {mutant.old!r} -> {mutant.new!r}',
                     f'tests: {mutant.tests} exit={run.exit_code} {run.summary}', f'{run.provenance}', *run.failed[:8],
                     *run.details[:8], *([f'advice: {advice(run)}'] if result == 'INVALID' else []),
-                ))
-                with evidence.open('a', encoding='utf-8') as handle:
-                    handle.write(report + '\n')
-                print(report, flush=True)
+                )))
     return not_killed
+
+
+def _report(evidence: Path, report: str) -> None:
+    """Append one mutant's report to the evidence file and print it."""
+    with evidence.open('a', encoding='utf-8') as handle:
+        handle.write(report + '\n')
+    print(report, flush=True)
 
 
 def main(argv: list[str] | None = None) -> int:

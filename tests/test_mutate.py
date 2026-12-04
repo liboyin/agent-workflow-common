@@ -726,12 +726,25 @@ def test_mutate_counts_a_timeout_as_invalid(tmp_path, repo):
 
 
 @pytest.mark.parametrize(('old', 'count'), [('absent text', 0), ('a', 3)])
-def test_mutate_refuses_old_text_that_is_not_unique(tmp_path, repo, capsys, old, count):
-    """A mutant whose old text does not occur exactly once stops the batch before anything runs."""
-    status, evidence = run_batch(tmp_path, repo, ('M1', 'adds', CALC, old, 'x', TESTS))
-    assert status == 2
-    assert f'occurs {count} times' in capsys.readouterr().err
-    assert not evidence.exists()
+def test_mutate_reports_a_stale_mutant_and_runs_the_rest(tmp_path, repo, old, count):
+    """A mutant whose old text does not occur exactly once is STALE; the others run, and the batch fails."""
+    status, evidence = run_batch(
+        tmp_path, repo, ('M1', 'stale', CALC, old, 'x', TESTS), ('M2', 'adds', CALC, 'a + b', 'a - b', TESTS),
+    )
+    text = evidence.read_text(encoding='utf-8')
+    assert status == 1
+    assert f'M1 [STALE] stale\n  the old text occurs {count} times in {CALC}' in text
+    assert 'M2 [KILLED] adds' in text
+    assert text.index('M1 [STALE]') < text.index('M2 [KILLED]')
+
+
+def test_mutate_with_only_stale_mutants_runs_nothing_and_fails(tmp_path, repo):
+    """With nothing to run there is no baseline, and every mutant counts as not killed."""
+    status, evidence = run_batch(tmp_path, repo, ('M1', 'stale', CALC, 'absent text', 'x', TESTS))
+    text = evidence.read_text(encoding='utf-8')
+    assert status == 1
+    assert 'BASELINE none: every mutant is stale' in text
+    assert 'M1 [STALE] stale' in text
 
 
 @pytest.mark.parametrize('kind', ['absolute', 'climbing', 'symlink', 'below a symlink'])
