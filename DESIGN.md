@@ -270,3 +270,13 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - After an install, `sync.py` lists the tracked files that still name a removed file. The project's first update to `v5.1.0` left a moved script in `.dockerignore`, where no check would find it.
 - A relative `--source` path is resolved from the caller's directory, because Git fetches from the sync's own temporary repository.
 - `worktree_gates.py land` refuses a branch that a worktree has checked out, before Git does, and names the remedy.
+
+## 12. Decisions for the next release
+
+<a id="d41"></a>**D41: friction from a project's first grouped task under `v5.2.0`.** The user accepted four proposals on 4 December 2026, after youtube-collector's group of T40 to T42 ([T48](tasks/closed/T48.md) to [T51](tasks/closed/T51.md)).
+
+- DESIGN.md stays a governance file ([D39](#d39)), because its decisions authorize product changes. Recording that an accepted decision is implemented, without changing what it requires, is not a rule-changing edit, so a closing needs no governance pause for it.
+- `close_task.py` takes over the mechanical steps of a closing: the move, the index line and the links. The group fixed broken links by hand at each of its three closings.
+- `check_docs.py` names the remedy when a style rule flags an old line that a change touched, instead of a new rule in a governance file. An error message is the earlier home that WORKFLOW.md's lesson order prefers.
+- `mutate.py` reports a stale mutant and runs the rest. Each review fix in the group made one mutant stale, and the old refusal stopped the whole batch.
+
