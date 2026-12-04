@@ -104,14 +104,10 @@ def test_run_git_supports_data_and_flags(tmp_path):
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOLS_THAT_IMPORT_COMMON = [
-    '.agents/tools/sync.py',
-    '.agents/tools/check_docs.py',
-    '.agents/tools/dispatch.py',
-    '.agents/tools/check_coverage.py',
-    '.agents/skills/adversarial-review/references/worktree_gates.py',
-    '.agents/skills/adversarial-review/references/mutate.py',
-]
+# Every script under .agents, found rather than listed, so that a new tool is covered at once.
+TOOLS_THAT_IMPORT_COMMON = sorted(
+    path.relative_to(ROOT).as_posix() for path in (ROOT / '.agents').rglob('*.py') if path.name != 'common.py'
+)
 NEEDS_PYTHON_3_11 = {'check_coverage.py', 'mutate.py'}
 
 

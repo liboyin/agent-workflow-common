@@ -1,0 +1,158 @@
+"""Exercise close_task.py with owned Git repositories."""
+
+import importlib.util
+import os
+import runpy
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+TOOLS = Path(__file__).resolve().parents[1] / '.agents' / 'tools'
+SCRIPT = TOOLS / 'close_task.py'
+SPEC = importlib.util.spec_from_file_location('close_task', SCRIPT)
+assert SPEC is not None and SPEC.loader is not None
+testee = importlib.util.module_from_spec(SPEC)
+sys.modules['close_task'] = testee
+SPEC.loader.exec_module(testee)
+check_docs = testee.check_docs
+
+
+class Repo:
+    """An owned repository with a task backlog."""
+
+    def __init__(self, root):
+        """Create the repository with an index, two open tasks, a closed one and a document that links to them."""
+        self.root = root
+        root.mkdir()
+        self.git('init', '-q', '-b', 'main')
+        self.git('config', 'user.name', 'Close test')
+        self.git('config', 'user.email', 'test@example.invalid')
+        self.write('tasks/TODO.md', (
+            '# TODO\n\n## Open tasks\n\n- [T1](open/T1.md) — High. First.\n- [T2](open/T2.md) — Low. Second.\n'
+        ))
+        self.write('tasks/open/T1.md', (
+            '# T1: First\n\n**Priority:** High.\n\n'
+            'See [T2](T2.md#origin), [T0](../closed/T0.md), [the design](../../DESIGN.md) and [a site](https://example.com).\n'
+            '\n```text\n[not a link](T2.md)\n```\n\nIn code: `[T2](T2.md)`.\n\n[defined]: T2.md\n'
+        ))
+        self.write('tasks/open/T2.md', '# T2: Second\n\n**Priority:** Low.\n\n## Origin\n\nAfter [T1](T1.md).\n')
+        self.write('tasks/closed/T0.md', '# T0: Zero\n\n**Outcome:** done. Led to [T1](../open/T1.md).\n')
+        self.write('DESIGN.md', '# Design\n\n[T1](tasks/open/T1.md) and [T1 again](<tasks/open/T1.md#t1-first>).\n')
+        self.write('README.md', '# Readme\n\nNothing about tasks.\n')
+        self.git('add', '.')
+        self.git('commit', '-q', '-m', 'state')
+
+    def git(self, *arguments):
+        """Run git in this repository and return its output."""
+        return subprocess.run(['git', *arguments], cwd=self.root, check=True, capture_output=True, text=True).stdout
+
+    def write(self, name, text):
+        """Write a file, creating its directories."""
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+
+    def read(self, name):
+        """Read a file."""
+        return (self.root / name).read_text(encoding='utf-8')
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    """Provide an owned repository under a Git configuration that reads nothing from the host."""
+    for name in tuple(os.environ):
+        if name.startswith('GIT_'):
+            monkeypatch.delenv(name)
+    home = tmp_path / 'home'
+    home.mkdir()
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(home))
+    monkeypatch.setenv('GIT_CONFIG_NOSYSTEM', '1')
+    monkeypatch.setenv('GIT_CONFIG_GLOBAL', os.devnull)
+    monkeypatch.setenv('GIT_CEILING_DIRECTORIES', str(tmp_path))
+    return Repo(tmp_path / 'repo')
+
+
+def test_close_moves_the_file_drops_its_index_line_and_fixes_every_link(repo, capsys):
+    """After the move, every link resolves again, and check_docs finds nothing broken."""
+    assert testee.main(['T1', '--repo', str(repo.root)]) == 0
+    out = capsys.readouterr().out
+    assert not (repo.root / 'tasks/open/T1.md').exists()
+    assert repo.git('diff', '--cached', '--name-status', '-M').startswith('R100\ttasks/open/T1.md\ttasks/closed/T1.md')
+    assert repo.read('tasks/TODO.md') == '# TODO\n\n## Open tasks\n\n- [T2](open/T2.md) — Low. Second.\n'
+    record = repo.read('tasks/closed/T1.md')
+    assert '[T2](../open/T2.md#origin), [T0](T0.md), [the design](../../DESIGN.md)' in record
+    assert '[a site](https://example.com)' in record
+    assert '[not a link](T2.md)' in record and '`[T2](T2.md)`' in record
+    assert '[defined]: ../open/T2.md' in record
+    assert repo.read('tasks/open/T2.md').endswith('After [T1](../closed/T1.md).\n')
+    assert repo.read('tasks/closed/T0.md').endswith('Led to [T1](T1.md).\n')
+    assert repo.read('DESIGN.md') == (
+        '# Design\n\n[T1](tasks/closed/T1.md) and [T1 again](<tasks/closed/T1.md#t1-first>).\n'
+    )
+    assert repo.read('README.md') == '# Readme\n\nNothing about tasks.\n'
+    assert 'removed the index line from tasks/TODO.md' in out
+    assert 'rewrote 3 links in tasks/closed/T1.md' in out
+    assert 'rewrote 2 links in DESIGN.md' in out
+    assert 'left to you: replace the priority line' in out
+    problems = check_docs.check_links(check_docs._Cache(repo.root), check_docs.markdown_files(repo.root))
+    assert problems == []
+
+
+def test_an_encoded_destination_stays_encoded(repo):
+    """A percent-encoded link keeps its encoding when it is rewritten."""
+    repo.write('tasks/open/T2.md', '# T2: Second\n\nSee [the note](my%20note.md).\n')
+    repo.write('tasks/open/my note.md', '# Note\n')
+    repo.git('add', '.')
+    repo.git('commit', '-q', '-m', 'note')
+    assert testee.main(['T2', '--repo', str(repo.root)]) == 0
+    assert repo.read('tasks/closed/T2.md').endswith('See [the note](../open/my%20note.md).\n')
+
+
+@pytest.mark.parametrize(('task', 'arrange', 'message'), [
+    ('X1', None, 'X1 is not a task ID'),
+    ('T9', None, 'tasks/open/T9.md does not exist'),
+    ('T1', 'closed', 'tasks/closed/T1.md already exists'),
+])
+def test_close_refuses_and_changes_nothing(repo, capsys, task, arrange, message):
+    """A refusal leaves every file as it was."""
+    if arrange == 'closed':
+        repo.write('tasks/closed/T1.md', '# T1: First\n')
+    before = {path: path.read_bytes() for path in repo.root.rglob('*.md')}
+    assert testee.main([task, '--repo', str(repo.root)]) == 2
+    assert message in capsys.readouterr().err
+    assert {path: path.read_bytes() for path in repo.root.rglob('*.md')} == before
+
+
+def test_a_failed_move_is_reported(repo, capsys, monkeypatch):
+    """Git's own message names the cause."""
+    real_git = check_docs.git
+
+    def git(root, *arguments):
+        if arguments[0] == 'mv':
+            raise subprocess.CalledProcessError(128, 'git', stderr=b'fatal: bad source')
+        return real_git(root, *arguments)
+
+    monkeypatch.setattr(check_docs, 'git', git)
+    assert testee.main(['T1', '--repo', str(repo.root)]) == 2
+    assert 'close_task: fatal: bad source' in capsys.readouterr().err
+
+
+def test_a_task_without_an_index_line_still_closes(repo, capsys):
+    """The index line is removed only if it is there."""
+    repo.write('tasks/TODO.md', '# TODO\n')
+    repo.git('add', '.')
+    repo.git('commit', '-q', '-m', 'no index')
+    assert testee.main(['T2', '--repo', str(repo.root)]) == 0
+    assert 'index line' not in capsys.readouterr().out
+    assert repo.read('tasks/TODO.md') == '# TODO\n'
+
+
+def test_close_task_runs_as_a_program(repo, capsys, monkeypatch):
+    """The script's entry point closes a task too."""
+    monkeypatch.setattr(sys, 'argv', [str(SCRIPT), 'T2', '--repo', str(repo.root)])
+    with pytest.raises(SystemExit) as raised:
+        runpy.run_path(str(SCRIPT), run_name='__main__')
+    assert raised.value.code == 0

@@ -11,6 +11,7 @@
     ".agents/skills/project-review/SKILL.md",
     ".agents/tools/check_coverage.py",
     ".agents/tools/check_docs.py",
+    ".agents/tools/close_task.py",
     ".agents/tools/common.py",
     ".agents/tools/dispatch.py",
     ".agents/tools/sync.py",
