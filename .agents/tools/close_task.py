@@ -39,7 +39,7 @@ finally:
 
 OPEN, CLOSED = 'tasks/open', 'tasks/closed'
 # A code span opens and closes with backtick runs of the same length, as in CommonMark.
-_CODE_SPAN = re.compile(r'(`+).*?\1')
+_CODE_SPAN = re.compile(r'(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)')
 
 
 def _rewrite_destination(destination: str, old_dir: str, new_dir: str, moved: bool, old: str, new: str) -> str:

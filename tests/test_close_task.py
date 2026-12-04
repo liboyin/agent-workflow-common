@@ -159,14 +159,16 @@ def test_a_link_whose_label_holds_code_is_rewritten(repo):
     """Code in a label does not hide the link, while a link inside code stays as it is (finding 3)."""
     repo.write('README.md', (
         '# Readme\n\nSee [`T1`](tasks/open/T1.md), not `[T1](tasks/open/T1.md)` '
-        'or ``[`T1`](tasks/open/T1.md)``.\n'
+        'or ``[`T1`](tasks/open/T1.md)``, or ```a``[T1](tasks/open/T1.md)```.\n'
+        '\nAn unmatched ``` run, then [T1](tasks/open/T1.md).\n'
     ))
     repo.git('add', '.')
     repo.git('commit', '-q', '-m', 'code label')
     assert testee.main(['T1', '--repo', str(repo.root)]) == 0
     assert repo.read('README.md') == (
         '# Readme\n\nSee [`T1`](tasks/closed/T1.md), not `[T1](tasks/open/T1.md)` '
-        'or ``[`T1`](tasks/open/T1.md)``.\n'
+        'or ``[`T1`](tasks/open/T1.md)``, or ```a``[T1](tasks/open/T1.md)```.\n'
+        '\nAn unmatched ``` run, then [T1](tasks/closed/T1.md).\n'
     )
 
 
