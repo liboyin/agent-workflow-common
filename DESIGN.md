@@ -245,7 +245,7 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - The landing stays local. `worktree_gates.py land` fast-forwards `main` to the reviewed evidence commit, and GitHub marks the pull request as merged when `main` is pushed. GitHub's merge methods each create a new commit, which the tag could not point to as the reviewed commit. The pull request stays a draft, which GitHub cannot merge, and the `ci` stage fails a pull request that is ready to merge. No repository setting blocks every merge method while it allows the direct push of `main`, so the draft is the guard.
 - [WORKFLOW.md](WORKFLOW.md#scope-and-decisions) asks every agent to tell the user when a procedure departs from common practice without a recorded reason. The user noticed such a departure here, a CI trigger on a special branch name where a pull request is the usual path.
 
-## 10. Decisions after v5.0.0
+## 10. Decisions for v5.1.0
 
 <a id="d38"></a>**D38: post-v5.0.0 hardening, release-prep checks and faster gates and tools.** The user accepted proposals 1 to 4 and 6 of the [v5.0.0 review](project-reviews.md#project-review-at-v500) on 4 December 2026 ([T44](tasks/closed/T44.md)). Proposal 5 (a template bootstrap helper) is delayed until more projects adopt the workflow.
 

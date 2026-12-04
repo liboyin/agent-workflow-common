@@ -668,6 +668,31 @@ def test_mutate_workers_preserves_worker_failure_details(tmp_path, repo):
     assert "workers=['gw0', 'gw1']" in text
 
 
+def test_mutate_workers_handles_abrupt_worker_exit_without_internal_error(tmp_path, repo):
+    """An abruptly exiting xdist worker invalidates the run cleanly without raising AttributeError in the hook."""
+    probe = tmp_path / 'test_crash.py'
+    probe.write_text('import os\n\n\ndef test_crash():\n    os._exit(1)\n', encoding='utf-8')
+    captured = []
+    orig_communicate = subprocess.Popen.communicate
+
+    def spy_communicate(self, *args, **kwargs):
+        out, err = orig_communicate(self, *args, **kwargs)
+        if isinstance(out, str):
+            captured.append(out + (err or ''))
+        return out, err
+
+    with patch.object(subprocess.Popen, 'communicate', spy_communicate):
+        status, text = focused(
+            tmp_path, repo, '--tests', 'tests/test_crash.py', '--workers', '2',
+            '--add', f'{probe}=tests/test_crash.py',
+        )
+    assert status == 2
+    assert 'provenance was not verified' in text
+    combined = '\n'.join(captured)
+    assert 'AttributeError' not in combined
+    assert 'INTERNALERROR' not in combined
+
+
 @pytest.mark.parametrize(('extra', 'expected'), [
     (['mutants.py', '--workers', '2'], '--workers applies only with --tests'),
     (['--tests', 'tests/test_calc.py', '--workers', ''], '--workers expects a pytest-xdist worker count'),

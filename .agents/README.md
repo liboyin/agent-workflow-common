@@ -75,8 +75,8 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 
 ```sh
 .agents/tools/sync.py --check                 # the gate: run from the project's root
-.agents/tools/sync.py PROJECT --ref v5.0.0    # install a release from GitHub
-.agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v5.0.0  # install a tag from that checkout
+.agents/tools/sync.py PROJECT --ref v5.1.0    # install a release from GitHub
+.agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v5.1.0  # install a tag from that checkout
 ```
 
 The [shared workflow release policy](../WORKFLOW.md#shared-workflow-releases) covers project installs. To test an unreleased candidate in a disposable checkout, pass `--source ../agent-workflow-common` without `--ref`. The installer uses the source checkout's committed `HEAD` and reports that choice.
@@ -173,11 +173,11 @@ A project keeps its scripts in `scripts/`. Each one changes into the root of the
 # The gates: CI, the main agent and the review procedure run this script and nothing else.
 set -euo pipefail
 CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-.agents/tools/check_coverage.py
-mypy <package>
-ruff check .
-.agents/tools/check_docs.py
 .agents/tools/sync.py --check
+.agents/tools/check_docs.py
+ruff check .
+mypy <package>
+.agents/tools/check_coverage.py
 ```
 
 - Replace `<package>` with the `package` key of `agent-workflow.json`.

@@ -109,6 +109,7 @@ def pytest_testnodedown(node, error):
     worker_id = node.gateway.id
     if error is not None:
         _WORKER_ERRORS[worker_id] = str(error)
+        return
     _WORKER_PROVENANCE[worker_id] = node.workeroutput.get('mutate_provenance')
 
 
