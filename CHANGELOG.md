@@ -7,6 +7,7 @@ This file lists the changes of each release and the update steps that a project 
 - `### Changes` lists what changed.
 - `### Update steps` lists every change that a project makes to its own files to complete the update. This includes a local file that a new rule needs, and each reference to a moved file.
 - If a release needs nothing beyond the sync, its update steps say so.
+- If a project skips releases, it syncs once, to the destination tag. It then follows the update steps of every release after its installed one, except their steps to sync and to commit, and commits the update once.
 - After an install, `sync.py` prints every section after the previously installed version, up to the new one. An install of an untagged commit also prints `## Unreleased`.
 
 The sections before `v5.2.0` restate the messages of their tags.
@@ -39,7 +40,7 @@ The sections before `v5.2.0` restate the messages of their tags.
 
 ### Update steps
 
-1. If the project is at `v4.x`, complete the update steps of `v5.0.0` too.
+1. If the project is at `v4.x`, follow the update steps of `v5.0.0` too, as the introduction says for a skipped release.
 2. Run `.agents/tools/sync.py . --ref v5.1.0` on a work branch.
 3. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change.
 

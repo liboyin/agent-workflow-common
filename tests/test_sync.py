@@ -924,9 +924,10 @@ def test_an_upgrade_without_newer_sections_prints_no_changelog(source, project, 
     ('v2.0.0', 'v2.0.0-3-gabc1234', ['v3.0.0', 'Unreleased']),
     ('v3.0.0', 'v1.0.0', []),
     ('abc1234', 'v3.0.0', []),
+    ('abc1234', 'v3.0.0-1-gdef5678', ['Unreleased']),
 ])
 def test_update_notes_select_the_sections_between_the_versions(previous, installed, expected):
-    """Only an untagged install shows the unreleased section, last. An unknown previous version selects nothing."""
+    """Only an untagged install shows the unreleased section, last. A previous commit ID selects no release."""
     notes = sync.update_notes(CHANGELOG, previous, installed)
     assert [note.splitlines()[0] for note in notes] == [f'## {version}' for version in expected]
 
@@ -982,3 +983,28 @@ def test_a_removed_file_at_the_root_is_named_once(source, project, capsys):
     out = capsys.readouterr().out
     assert 'sync: these tracked files still name WORKFLOW.md, which the release removed. Update each' in out
     assert '  AGENTS.md\n' in out
+
+
+def test_a_reference_report_prints_a_name_that_is_not_ascii_as_it_is(source, project, capsys):
+    """Git quotes such a name in its plain output, so the report reads it NUL-delimited."""
+    assert install(project, source, '--ref', 'v1') == 0
+    (project / 'déploiement.yml').write_text('docs/old.md\n', encoding='utf-8')
+    commit_all(project)
+    commit_release(source, {'WORKFLOW.md': V1['WORKFLOW.md']}, 'v2')
+    capsys.readouterr()
+    assert install(project, source, '--ref', 'v2') == 0
+    assert '  déploiement.yml\n' in capsys.readouterr().out
+
+
+def test_an_upgrade_from_a_commit_id_prints_the_unreleased_steps_and_a_note(source, project, capsys):
+    """A previous install of an untagged commit without tags names no release, so only the unreleased steps print."""
+    commit_with_changelog(source, V1, None)
+    git(source, 'tag', '-d', 'v1')
+    assert install(project, source) == 0
+    commit_all(project)
+    commit_with_changelog(source, {**V1, 'WORKFLOW.md': (b'# Next\n', 0o644)}, None)
+    capsys.readouterr()
+    assert install(project, source) == 0
+    out = capsys.readouterr().out
+    assert 'names no release, so read the sections of CHANGELOG.md' in out
+    assert '## Unreleased' in out and '## v3.0.0' not in out

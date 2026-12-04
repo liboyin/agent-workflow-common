@@ -171,16 +171,16 @@ def update_notes(changelog: str, previous: str, installed: str) -> list[str]:
 
     An installed version that is not exactly a tag, such as a ``git describe`` of an unreleased commit,
     sets no upper bound, and its ``## Unreleased`` section comes last, so the steps in preparation are included.
+    A previous version that names no release, such as a commit ID, selects only that section.
     """
-    low = _version_key(previous)
+    unreleased = (sys.maxsize,) * 3
+    low = _version_key(previous) or tuple(number - 1 for number in unreleased)
     high = _version_key(installed) if _VERSION.fullmatch(installed) else None
-    if low is None:
-        return []
     headings = list(_SECTION.finditer(changelog))
     sections = []
     for index, heading in enumerate(headings):
         # An unreleased section sorts after every release, so a tag's upper bound leaves it out.
-        key = _version_key(heading[1]) or (sys.maxsize,) * 3
+        key = _version_key(heading[1]) or unreleased
         if key > low and (high is None or key <= high):
             end = headings[index + 1].start() if index + 1 < len(headings) else len(changelog)
             sections.append((key, changelog[heading.start():end].strip()))
@@ -196,12 +196,14 @@ def references(project: Path, removed: list[str], managed: list[str]) -> dict[st
     excluded = [f':(exclude,literal){name}' for name in [*managed, CONFIG_FILE]]
     found = {}
     for name in removed:
+        # -z prints each name as it is, where Git would otherwise quote a name that is not ASCII.
         done = common.run_git(
-            project, 'grep', '-l', '-I', '-F', '-e', PurePosixPath(name).name, '--', '.', *excluded, check=False,
+            project, 'grep', '-l', '-z', '-I', '-F', '-e', PurePosixPath(name).name, '--', '.', *excluded,
+            check=False,
         )
         if done.returncode not in (0, 1):
             raise Refusal(f'git grep failed: {os.fsdecode(done.stderr).strip()}')
-        hits = sorted(os.fsdecode(line) for line in done.stdout.splitlines() if line)
+        hits = sorted(os.fsdecode(item) for item in done.stdout.split(b'\0') if item)
         if hits:
             found[name] = hits
     return found
@@ -503,6 +505,9 @@ def report(project: Path, release: Release, previous: str | None, removed: list[
             print(f'  {hit}')
     if previous is None or release.changelog is None:
         return
+    if _version_key(previous) is None:
+        print(f'sync: the previous version {previous} names no release, so read the sections of {CHANGELOG_FILE} '
+              'that apply to it at the installed commit')
     notes = update_notes(release.changelog, previous, release.version)
     if not notes:
         return
