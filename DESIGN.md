@@ -256,3 +256,17 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - **Portable UTF-8 locale and `worktree_gates.py` guards.** `common.utf8_locale()` selects `en_US.UTF-8` on macOS (`darwin`) and `C.UTF-8` on Linux, paired with `PYTHONUTF8=1`. `worktree_gates.py prepare` refuses reviewer worktree paths inside or containing the source repository before running gates, and `_is_local` strips trailing slashes from `worktree_gates.local_only` entries.
 
 <a id="d39"></a>**D39: expanded governance file list and per-file pre-commit summary.** The user decided on 4 December 2026 to include `DESIGN.md` and `.agents/README.md` among the [governance files](WORKFLOW.md#governance-files). Before committing a rule-changing governance edit, the agent finishes the rest of the independent work and drafts the edit in the working tree so checks run. It then presents each governance file's diff with a clear note summarizing what changed in each file.
+
+## 11. Decisions for v5.2.0
+
+<a id="d40"></a>**D40: a changelog holds the update steps, and the tools report what a sync leaves to the project.** The user asked for this on 4 December 2026, after a project's update from `v4.1.0` to `v5.1.0` ([T46](tasks/closed/T46.md) and [T47](tasks/closed/T47.md)).
+
+- Update steps lived only in tag messages. A project that skipped a release had to find and read each tag, and a tag message cannot be corrected or reviewed after it is pushed.
+- [CHANGELOG.md](CHANGELOG.md) holds the changes and the update steps of each release, in a reviewed commit. The tag message summarizes the release and points to its section.
+- `sync.py` reads the file from the release that it installs and prints the sections after the previously installed version. The file is not published, because a project needs only the sections of its own update.
+- Each change adds its lines under `## Unreleased` in the same commit, and its boundary states the entry. The task that creates a requirement knows it best, and the review then checks the entry against the diff. The release renames the section.
+- `scripts/release_check.py prep` checks that the release has a section with update steps, and that no `## Unreleased` section is left. The update steps name each change to a project's own files, such as a section that a new rule needs.
+- An install of an untagged commit, which tests a release candidate, also prints `## Unreleased`.
+- After an install, `sync.py` lists the tracked files that still name a removed file. The project's first update to `v5.1.0` left a moved script in `.dockerignore`, where no check would find it.
+- A relative `--source` path is resolved from the caller's directory, because Git fetches from the sync's own temporary repository.
+- `worktree_gates.py land` refuses a branch that a worktree has checked out, before Git does, and names the remedy.

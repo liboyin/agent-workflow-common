@@ -6,8 +6,9 @@ as ``PASS``, ``WAIT`` or ``FAIL`` with its evidence, and exits 0 only when every
 
 - ``prep``: locally on ``release/VERSION``, before pushing or opening the pull request. Checks the committed
   metadata of step 1 offline (no network or ``gh``): ``pyproject.toml`` and ``uv.lock`` set the version,
-  ``DESIGN.md`` has a ``Decisions for VERSION`` heading, ``tasks/TODO.md`` names ``VERSION``, and the example
-  tags in ``README.md`` and ``.agents/README.md`` match ``VERSION``.
+  ``DESIGN.md`` has a ``Decisions for VERSION`` heading, ``tasks/TODO.md`` names ``VERSION``, the example
+  tags in ``README.md`` and ``.agents/README.md`` match ``VERSION``, and ``CHANGELOG.md`` has a ``## VERSION``
+  section with an ``### Update steps`` heading and no ``## Unreleased`` section.
 - ``ci``: after the release branch is pushed and its draft pull request to ``main`` is opened. The local
   branch ``release/VERSION`` exists, and its tip, the evidence commit, has one parent and sets the version in
   ``pyproject.toml``. The remote branch points to that commit. In the GitHub repository that the remote's URL
@@ -239,6 +240,8 @@ def prep_checks(repo: Path, commit: str, version: str, number: str) -> list[Resu
     todo = _git(repo, 'show', f'{commit}:tasks/TODO.md')
     readme = _git(repo, 'show', f'{commit}:README.md')
     tools_readme = _git(repo, 'show', f'{commit}:.agents/README.md')
+    has_changelog = bool(_git(repo, 'ls-tree', commit, '--', 'CHANGELOG.md'))
+    changelog = _git(repo, 'show', f'{commit}:CHANGELOG.md') if has_changelog else ''
     design_ok = bool(re.search(rf'^## \d+\. Decisions for {re.escape(version)}$', design, re.MULTILINE))
     stale_upgrades = [tag for tag in _TODO_UPGRADE_RE.findall(todo) if tag != version]
     has_history = f'`{version}`' in _TODO_UPGRADE_RE.sub('', todo)
@@ -248,6 +251,16 @@ def prep_checks(repo: Path, commit: str, version: str, number: str) -> list[Resu
         if stale_upgrades
         else f'tasks/TODO.md {"names" if has_history else "does not name"} `{version}` in its history'
     )
+    section = re.search(rf'^## {re.escape(version)}[ \t]*\n(.*?)(?=^## |\Z)', changelog, re.MULTILINE | re.DOTALL)
+    steps = section is not None and re.search(r'^### Update steps[ \t]*$', section.group(1), re.MULTILINE) is not None
+    unreleased = re.search(r'^## Unreleased[ \t]*$', changelog, re.MULTILINE) is not None
+    if unreleased:
+        changelog_detail = 'CHANGELOG.md still has a "## Unreleased" section; rename it to the version'
+    elif steps:
+        changelog_detail = f'CHANGELOG.md has a {version} section with update steps'
+    else:
+        changelog_detail = f'CHANGELOG.md lacks a "## {version}" section with an "### Update steps" heading'
+    steps = steps and not unreleased
     readme_tags = _README_TAG_RE.findall(readme)
     tools_tags = _REF_TAG_RE.findall(tools_readme)
     return [
@@ -266,6 +279,7 @@ def prep_checks(repo: Path, commit: str, version: str, number: str) -> list[Resu
             'PASS' if tools_tags and set(tools_tags) == {version} else 'FAIL', 'tools tags',
             f'.agents/README.md example tags are {tools_tags or "absent"}, expected [{version}]',
         ),
+        Result('PASS' if steps else 'FAIL', 'changelog', changelog_detail),
     ]
 
 

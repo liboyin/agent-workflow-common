@@ -836,3 +836,149 @@ def test_git_runs_without_a_terminal_prompt(source, project):
     assert calls
     assert all(call.kwargs['env']['GIT_TERMINAL_PROMPT'] == '0' for call in calls)
     assert all(call.kwargs['stdin'] is subprocess.DEVNULL for call in calls)
+
+
+def test_install_resolves_a_relative_local_source_with_a_tag(source, project, monkeypatch):
+    """Git fetches in the sync's own repository, so a relative path is resolved from the caller's directory first."""
+    monkeypatch.chdir(source.parent)
+    assert sync.main([str(project), '--source', source.name, '--ref', 'v1']) == 0
+    assert config(project)['sync']['version'] == 'v1'
+
+
+CHANGELOG = '''# Changelog
+
+Introduction.
+
+## Unreleased
+
+### Update steps
+
+1. Step in preparation.
+
+## v3.0.0
+
+### Update steps
+
+1. Step of v3.
+
+## v2.0.0
+
+### Update steps
+
+1. Step of v2.
+
+## v1.0.0
+
+### Update steps
+
+None beyond the sync.
+'''
+
+
+def commit_with_changelog(source, files, tag, text=CHANGELOG):
+    """Commit a release whose source also holds a changelog that the release does not publish."""
+    (source / 'CHANGELOG.md').write_text(text, encoding='utf-8')
+    git(source, 'add', 'CHANGELOG.md')
+    commit_release(source, files, tag, keep=('README.md', 'CHANGELOG.md'))
+
+
+def test_an_upgrade_prints_the_changelog_since_the_previous_version(source, project, capsys):
+    """Only the sections after the installed version, up to the new tag, are printed, oldest first."""
+    assert install(project, source, '--ref', 'v1') == 0
+    commit_all(project)
+    commit_with_changelog(source, V1, 'v2.0.0')
+    git(source, 'tag', '-a', '-m', 'Release v1.0.0', 'v1.0.0', 'v1')
+    capsys.readouterr()
+    assert install(project, source, '--ref', 'v1.0.0') == 0
+    assert 'CHANGELOG.md' not in capsys.readouterr().out  # the v1 tag has no changelog
+    commit_all(project)
+    assert install(project, source, '--ref', 'v2.0.0') == 0
+    out = capsys.readouterr().out
+    assert 'sync: the CHANGELOG.md of v2.0.0 since v1.0.0 follows' in out
+    assert '## v2.0.0' in out and '1. Step of v2.' in out
+    assert '## v1.0.0' not in out and '## v3.0.0' not in out and '## Unreleased' not in out
+    assert not (project / 'CHANGELOG.md').exists()
+
+
+def test_a_first_install_prints_no_changelog(source, project, capsys):
+    """A project without a previous version follows the adoption guide, not update steps."""
+    commit_with_changelog(source, V1, 'v2.0.0')
+    assert install(project, source, '--ref', 'v2.0.0') == 0
+    assert 'CHANGELOG.md' not in capsys.readouterr().out
+
+
+def test_an_upgrade_without_newer_sections_prints_no_changelog(source, project, capsys):
+    """A release whose changelog holds nothing after the installed version adds no notes."""
+    commit_with_changelog(source, V1, 'v2.0.0', text='# Changelog\n')
+    git(source, 'tag', '-a', '-m', 'Release v1.0.0', 'v1.0.0', 'v1')
+    assert install(project, source, '--ref', 'v1.0.0') == 0
+    commit_all(project)
+    capsys.readouterr()
+    assert install(project, source, '--ref', 'v2.0.0') == 0
+    assert 'CHANGELOG.md' not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(('previous', 'installed', 'expected'), [
+    ('v1.0.0', 'v3.0.0', ['v2.0.0', 'v3.0.0']),
+    ('v1.0.0', 'v2.0.0', ['v2.0.0']),
+    ('v2.0.0', 'v2.0.0-3-gabc1234', ['v3.0.0', 'Unreleased']),
+    ('v3.0.0', 'v1.0.0', []),
+    ('abc1234', 'v3.0.0', []),
+])
+def test_update_notes_select_the_sections_between_the_versions(previous, installed, expected):
+    """Only an untagged install shows the unreleased section, last. An unknown previous version selects nothing."""
+    notes = sync.update_notes(CHANGELOG, previous, installed)
+    assert [note.splitlines()[0] for note in notes] == [f'## {version}' for version in expected]
+
+
+def test_an_upgrade_lists_the_tracked_files_that_still_name_a_removed_file(source, project, capsys):
+    """A project's own file that names a dropped file is listed. Synced files and the configuration are not."""
+    assert install(project, source, '--ref', 'v1') == 0
+    (project / 'Dockerfile').write_text('COPY docs/old.md /x\n', encoding='utf-8')
+    (project / 'notes.md').write_text('nothing relevant\n', encoding='utf-8')
+    commit_all(project)
+    commit_release(source, {'WORKFLOW.md': (b'see old.md\n', 0o644), 'tools/run.py': V1['tools/run.py']}, 'v2')
+    capsys.readouterr()
+    assert install(project, source, '--ref', 'v2') == 0
+    out = capsys.readouterr().out
+    assert 'sync: these tracked files still name old.md, which the release removed at docs/old.md.' in out
+    assert '  Dockerfile\n' in out
+    assert 'notes.md' not in out and '  WORKFLOW.md' not in out and '  agent-workflow.json' not in out
+
+
+def test_an_upgrade_without_remaining_references_lists_none(source, project, capsys):
+    """A removed file that nothing names produces no list."""
+    assert install(project, source, '--ref', 'v1') == 0
+    commit_all(project)
+    commit_release(source, {'WORKFLOW.md': V1['WORKFLOW.md']}, 'v2')
+    capsys.readouterr()
+    assert install(project, source, '--ref', 'v2') == 0
+    assert 'still name' not in capsys.readouterr().out
+
+
+def test_references_refuse_a_directory_outside_git(tmp_path):
+    """A failed search is a refusal, not an empty result."""
+    with pytest.raises(sync.Refusal, match='git grep failed'):
+        sync.references(tmp_path, ['docs/old.md'], [])
+
+
+def test_a_failed_reference_search_keeps_the_install_successful(source, project, capsys, monkeypatch):
+    """The install has already happened, so the search reports its failure and the exit status stays zero."""
+    def refuse(*args):
+        raise sync.Refusal('git grep failed: broken')
+    monkeypatch.setattr(sync, 'references', refuse)
+    assert install(project, source, '--ref', 'v1') == 0
+    assert 'could not search for references to the removed files: git grep failed: broken' in capsys.readouterr().err
+
+
+def test_a_removed_file_at_the_root_is_named_once(source, project, capsys):
+    """A removed file at the project's root needs no separate path in the report."""
+    assert install(project, source, '--ref', 'v1') == 0
+    (project / 'AGENTS.md').write_text('Read WORKFLOW.md.\n', encoding='utf-8')
+    commit_all(project)
+    commit_release(source, {'tools/run.py': V1['tools/run.py']}, 'v2')
+    capsys.readouterr()
+    assert install(project, source, '--ref', 'v2') == 0
+    out = capsys.readouterr().out
+    assert 'sync: these tracked files still name WORKFLOW.md, which the release removed. Update each' in out
+    assert '  AGENTS.md\n' in out

@@ -11,6 +11,7 @@ This file names the review focus areas and the scratch-copy safety rules of `age
 - Content in a synced file that is specific to one project. Every project receives the same bytes.
 - Python 3.9 compatibility, and the standard-library rule for the tools that a project runs on the host.
 - Tests that can pass for the wrong reason, such as a stub that never runs or a fixture that hides the real behavior.
+- The changelog entry: a published change without a line under `## Unreleased`, or a change that a project must make to its own files without an update step.
 
 ## Risk appetite
 

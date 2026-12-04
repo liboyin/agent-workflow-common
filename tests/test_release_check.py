@@ -448,8 +448,12 @@ def test_the_tool_runs_as_a_program():
     assert 'published' in done.stdout
 
 
+CHANGELOG = '# Changelog\n\n## v1.1.0\n\n### Update steps\n\nNone beyond the sync.\n\n## v1.0.0\n\n### Changes\n'
+STEPS_ELSEWHERE = '# Changelog\n\n## v1.1.0\n\n### Changes\n\n## v1.0.0\n\n### Update steps\n'
+
+
 def _write_prep_files(worktree, *, pyproject='1.1.0', lock='1.1.0', design='v1.1.0', todo='`v1.1.0`',
-                      upgrade='v1.1.0', readme='such as `v1.1.0`', tools='--ref v1.1.0'):
+                      upgrade='v1.1.0', readme='such as `v1.1.0`', tools='--ref v1.1.0', changelog=CHANGELOG):
     """Write release-preparation metadata files into ``worktree`` and commit them."""
     (worktree / 'pyproject.toml').write_text(f'[project]\nversion = "{pyproject}"\n', encoding='utf-8')
     (worktree / 'uv.lock').write_text(
@@ -463,7 +467,11 @@ def _write_prep_files(worktree, *, pyproject='1.1.0', lock='1.1.0', design='v1.1
     (worktree / 'README.md').write_text(f'# README\n\n`<tag>` is the release, {readme}.\n', encoding='utf-8')
     (worktree / '.agents').mkdir(exist_ok=True)
     (worktree / '.agents/README.md').write_text(f'# Tools\n\n.agents/tools/sync.py PROJECT {tools}\n', encoding='utf-8')
-    git(worktree, 'add', 'pyproject.toml', 'uv.lock', 'DESIGN.md', 'tasks/TODO.md', 'README.md', '.agents/README.md')
+    names = ['pyproject.toml', 'uv.lock', 'DESIGN.md', 'tasks/TODO.md', 'README.md', '.agents/README.md']
+    if changelog is not None:
+        (worktree / 'CHANGELOG.md').write_text(changelog, encoding='utf-8')
+        names.append('CHANGELOG.md')
+    git(worktree, 'add', *names)
     git(worktree, 'commit', '-q', '-m', 'prep files')
 
 
@@ -478,7 +486,9 @@ def test_prep_passes_offline_when_all_release_metadata_matches(release, capsys, 
     monkeypatch.setenv('PATH', str(only_git))
     status, results = release.run('prep', capsys)
     assert status == 0
-    assert results == dict.fromkeys(('version', 'lock', 'design', 'todo', 'readme tags', 'tools tags'), 'PASS')
+    assert results == dict.fromkeys(
+        ('version', 'lock', 'design', 'todo', 'readme tags', 'tools tags', 'changelog'), 'PASS',
+    )
 
 
 @pytest.mark.parametrize(('override', 'failing'), [
@@ -490,8 +500,12 @@ def test_prep_passes_offline_when_all_release_metadata_matches(release, capsys, 
     ({'readme': 'such as `v1.0.0`'}, 'readme tags'),
     ({'tools': '--ref v1.0.0'}, 'tools tags'),
     ({'tools': 'no example tags here'}, 'tools tags'),
+    ({'changelog': None}, 'changelog'),
+    ({'changelog': '# Changelog\n\n## v1.0.0\n\n### Update steps\n'}, 'changelog'),
+    ({'changelog': STEPS_ELSEWHERE}, 'changelog'),
+    ({'changelog': CHANGELOG.replace('# Changelog\n', '# Changelog\n\n## Unreleased\n\n### Changes\n')}, 'changelog'),
 ], ids=['pyproject', 'uv-lock', 'design-heading', 'todo', 'todo-upgrade', 'readme-tag', 'tools-tag',
-        'missing-tools-tag'])
+        'missing-tools-tag', 'no-changelog', 'no-changelog-section', 'no-update-steps', 'unreleased-left'])
 def test_prep_fails_when_any_release_metadata_item_drifts(release, capsys, override, failing):
     """Each release-prep check fails independently when its file still carries an older tag or version."""
     _write_prep_files(release.release, **override)

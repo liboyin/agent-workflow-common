@@ -1,0 +1,140 @@
+# Changelog
+
+This file lists the changes of each release and the update steps that a project follows to install it. [DESIGN.md](DESIGN.md#d40) records why it exists. It is not published, but `sync.py` reads it from the release that it installs.
+
+- Each release has one section, `## vMAJOR.MINOR.PATCH`, newest first.
+- A change that lands between releases adds its lines to an `## Unreleased` section at the top. [AGENTS.md](AGENTS.md#this-repository) says which changes need them. The release renames that section to its version.
+- `### Changes` lists what changed.
+- `### Update steps` lists every change that a project makes to its own files to complete the update. This includes a local file that a new rule needs, and each reference to a moved file.
+- If a release needs nothing beyond the sync, its update steps say so.
+- After an install, `sync.py` prints every section after the previously installed version, up to the new one. An install of an untagged commit also prints `## Unreleased`.
+
+The sections before `v5.2.0` restate the messages of their tags.
+
+## v5.2.0
+
+### Changes
+
+- This changelog holds the changes and the update steps of each release. Each change adds its lines under `## Unreleased`. `scripts/release_check.py prep` checks that the release has a section with update steps and no `## Unreleased` section ([D40](DESIGN.md#d40), [T46](tasks/closed/T46.md)).
+- `sync.py` prints the changelog sections after the previously installed version. It also lists the tracked files that still name a file that the release removed.
+- `sync.py --source` accepts a path relative to the current directory together with `--ref`.
+- `worktree_gates.py land` refuses a branch that a worktree has checked out, and says to switch that checkout to another branch ([T47](tasks/closed/T47.md)).
+
+### Update steps
+
+1. Run `.agents/tools/sync.py . --ref v5.2.0` on a work branch.
+2. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change.
+
+`sync.py` prints the changelog only from the version after this one, because the installed copy of `sync.py` runs the update. Read this file at the destination tag until then.
+
+## v5.1.0
+
+### Changes
+
+- WORKFLOW.md adds DESIGN.md and `.agents/README.md` to the governance files. Before a commit, the main agent finishes the other independent work and shows each governance file's diff with a summary ([D39](DESIGN.md#d39)).
+- `mutate.py` runs focused tests in parallel with `--workers N`, handles an abrupt exit of an xdist worker, and runs its subprocesses with a UTF-8 locale.
+- `worktree_gates.py` resolves the repository's Git root, and refuses a reviewer worktree inside the repository or around it.
+- `check_docs.py` caches the targets and anchors that it parses, and refuses a symlinked JSON configuration.
+- The default gate script runs the fast checks before pytest.
+
+### Update steps
+
+1. If the project is at `v4.x`, complete the update steps of `v5.0.0` too.
+2. Run `.agents/tools/sync.py . --ref v5.1.0` on a work branch.
+3. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change.
+
+## v5.0.0
+
+### Changes
+
+- Breaking: a project keeps its scripts in `scripts/` ([D36](DESIGN.md#d36)). The gate command is `scripts/run-gates.sh`. `worktree_gates.py prepare` runs it, and refuses a tip without it.
+- The release publishes `scripts/update-dependencies.sh`. `sync.py` installs it and removes the old copy at the root.
+- `prepare` passes the candidate's base to `check_docs.py` through `CHECK_DOCS_BASE`.
+- `tasks/README.md` asks to group related findings into one task. TODO indexes the deferred findings with their revisit triggers.
+- WORKFLOW.md asks agents to tell the user when a procedure departs from common practice without a recorded reason ([D37](DESIGN.md#d37)).
+
+### Update steps
+
+1. Run `.agents/tools/sync.py . --ref v5.0.0` on a work branch.
+2. Run `git mv run-gates.sh scripts/`.
+3. Change the script's `cd` line to the parent directory, with `CDPATH` cleared: `CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."`.
+4. Point CI and AGENTS.md at `scripts/run-gates.sh`.
+5. Search the project for `run-gates.sh` and `update-dependencies.sh`, and update each reference outside the completion records. Look in the README, build files such as `.dockerignore`, CI and container files.
+6. Add a `## Deferred findings` section to `tasks/TODO.md`.
+7. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change.
+
+## v4.1.0
+
+### Changes
+
+- The installed coverage gate and this repository's gate share one calculation of statement and branch coverage.
+- A verdict covers only the tip that it assessed. A completion record traces each accepted kill of a mutant.
+- `mutate.py` hashes the raw targets of symlinks.
+
+### Update steps
+
+1. Run `.agents/tools/sync.py . --ref v4.1.0` on a work branch.
+2. Run `./run-gates.sh`, and commit the update as one change.
+
+## v4.0.0
+
+### Changes
+
+- Breaking: the default threshold of `check_coverage.py` rises from 80% to 90%. A project with a file below 90% fails the gate after the update.
+- The tools write no bytecode beside themselves, so a tool run in a reviewer worktree no longer makes the worktree unremovable.
+- `worktree_gates.py` refuses a damaged worktree record, names it and keeps the worktree.
+
+### Update steps
+
+1. Run `.agents/tools/sync.py . --ref v4.0.0` on a work branch.
+2. If a file is below 90%, raise its coverage, or set `COVERAGE_THRESHOLD`. A project that lowers the threshold also lowers its own `--cov-fail-under`.
+3. Run `./run-gates.sh`, and commit the update as one change.
+
+## v3.0.1
+
+### Changes
+
+- With `core.filemode` off, `worktree_gates.py` no longer accepts a worktree whose executable modes differ from the gated tip.
+
+### Update steps
+
+None beyond the sync.
+
+## v3.0.0
+
+### Changes
+
+- Breaking: `.agents/tools/check_coverage.py`, in Python 3.11 or later, replaces `.agents/tools/check-coverage.sh`.
+- The release publishes `.agents/tools/common.py` and the project-review skill.
+- `mutate.py` runs mutants in parallel, stops at the first failure, and cleans up its processes.
+
+### Update steps
+
+1. Run `.agents/tools/sync.py . --ref v3.0.0` on a work branch.
+2. In `./run-gates.sh`, replace `check-coverage.sh` with `.agents/tools/check_coverage.py`.
+3. Search the project for `check-coverage.sh`, and update each reference outside the completion records.
+4. Run `./run-gates.sh`, and commit the update as one change.
+
+## v2.0.0
+
+### Changes
+
+- Breaking: a review assesses a committed range from a base to a tip. `snapshot.py` and the review of uncommitted work are gone.
+- Breaking: the project owns `./run-gates.sh`, the one gate command.
+- `worktree_gates.py` prepares, starts, finishes, lands and removes reviewer worktrees.
+
+### Update steps
+
+1. Run `.agents/tools/sync.py . --ref v2.0.0` on a work branch.
+2. Write `./run-gates.sh` from the template, and point CI at it.
+3. Run `./run-gates.sh`, and commit the update as one change.
+
+## v1.0.0
+
+### Changes
+
+- The first release: the shared rules, the review and grouped-task skills, and the shared tools.
+
+### Update steps
+
+A project adopts the workflow with the [adoption guide](README.md#adopt-the-workflow).

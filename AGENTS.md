@@ -13,6 +13,7 @@ This repository publishes the shared agent workflow that its projects install at
 **Documents.**
 
 - [DESIGN.md](DESIGN.md) owns the release model, the layout that a project installs, and the user's accepted decisions.
+- [CHANGELOG.md](CHANGELOG.md) owns the changes and the update steps of each release. It is not published, but `sync.py` reads it from the release that it installs.
 - [release.json](release.json) lists the published files. Each one lives here at the path that a project installs it at.
 - [.agents/README.md](.agents/README.md) is published too. It describes the tools to the projects.
 - [templates/](templates/) holds a minimal version of each local file of a project. It is not published. [tests/test_templates.py](tests/test_templates.py) builds a project from it, and [README.md](README.md#adopt-the-workflow) says how to use it.
@@ -56,6 +57,8 @@ This repository publishes the shared agent workflow that its projects install at
 **Releases and tags.**
 
 - [README.md](README.md#make-a-release) describes the release procedure.
+- If a change alters a published file or a public interface, or makes a project change its own files, its commit adds lines under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md). Each step that a project must take goes under `### Update steps`.
+- The boundary of each change states its changelog entry, or why it needs none. The reviewer checks the entry against the diff.
 - A release is an annotated tag `vMAJOR.MINOR.PATCH` on `main`. Its message summarizes the release.
 - A project installs a release by its tag, so a tag MUST NOT move once it is pushed.
 - Ask the user before you create a tag, and before every push.
