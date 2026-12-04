@@ -178,12 +178,9 @@ def update_notes(changelog: str, previous: str, installed: str) -> list[str]:
         return []
     headings = list(_SECTION.finditer(changelog))
     sections = []
-    tagged = _VERSION.fullmatch(installed) is not None
     for index, heading in enumerate(headings):
-        # An unreleased section sorts after every release, and only an untagged install shows it.
+        # An unreleased section sorts after every release, so a tag's upper bound leaves it out.
         key = _version_key(heading[1]) or (sys.maxsize,) * 3
-        if key == (sys.maxsize,) * 3 and tagged:
-            continue
         if key > low and (high is None or key <= high):
             end = headings[index + 1].start() if index + 1 < len(headings) else len(changelog)
             sections.append((key, changelog[heading.start():end].strip()))
