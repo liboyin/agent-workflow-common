@@ -738,6 +738,28 @@ def test_mutate_reports_a_stale_mutant_and_runs_the_rest(tmp_path, repo, old, co
     assert text.index('M1 [STALE]') < text.index('M2 [KILLED]')
 
 
+def test_a_stale_mutant_does_not_hide_a_runnable_one_of_the_same_name(tmp_path, repo):
+    """Staleness belongs to an entry, not a name (review of T51, finding 4)."""
+    status, evidence = run_batch(
+        tmp_path, repo, ('M1', 'stale', CALC, 'absent text', 'x', TESTS), ('M1', 'adds', CALC, 'a + b', 'a - b', TESTS),
+    )
+    text = evidence.read_text(encoding='utf-8')
+    assert status == 1
+    assert 'M1 [STALE] stale' in text
+    assert 'M1 [KILLED] adds' in text
+
+
+def test_a_mutant_without_tests_still_runs_beside_a_stale_one(tmp_path, repo):
+    """An empty selection lets pytest choose its tests, as before; it is no sign that every mutant is stale."""
+    status, evidence = run_batch(
+        tmp_path, repo, ('M1', 'stale', CALC, 'absent text', 'x', TESTS), ('M2', 'adds', CALC, 'a + b', 'a - b', []),
+    )
+    text = evidence.read_text(encoding='utf-8')
+    assert status == 1
+    assert 'every mutant is stale' not in text
+    assert 'M2 [KILLED] adds' in text
+
+
 def test_mutate_with_only_stale_mutants_runs_nothing_and_fails(tmp_path, repo):
     """With nothing to run there is no baseline, and every mutant counts as not killed."""
     status, evidence = run_batch(tmp_path, repo, ('M1', 'stale', CALC, 'absent text', 'x', TESTS))

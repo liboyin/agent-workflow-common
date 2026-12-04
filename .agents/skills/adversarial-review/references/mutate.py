@@ -633,8 +633,9 @@ def run_mutants(
         raise ValueError(f'--jobs must be at least 1, got {jobs}')
     with scratch_copy(repo, additions) as scratch:
         candidate: dict[str, tuple[str, int]] = {}
-        stale: dict[str, str] = {}
-        for mutant in mutants:
+        # Keyed by position, so that two entries with the same name are judged apart.
+        stale: dict[int, str] = {}
+        for position, mutant in enumerate(mutants):
             state = _target_state(mutation_target(scratch.candidate, mutant.path))
             if state is None:
                 raise ValueError(f'{mutant.name}: {mutant.path} is not a regular file in the copy')
@@ -642,13 +643,15 @@ def run_mutants(
             count = state[0].count(mutant.old)
             if count != 1:
                 # Usually a fix rewrote the line; the mutant needs new text, and the rest are still worth a run.
-                stale[mutant.name] = f'the old text occurs {count} times in {mutant.path}'
-        selected = sorted({test for mutant in mutants if mutant.name not in stale for test in mutant.tests})
-        if not selected:
+                stale[position] = f'the old text occurs {count} times in {mutant.path}'
+        if len(stale) == len(mutants):
             evidence.write_text(f'{scratch.identity}BASELINE none: every mutant is stale\n', encoding='utf-8')
-            for mutant in mutants:
-                _report(evidence, f'{mutant.name} [STALE] {mutant.invariant}\n  {stale[mutant.name]}')
+            for position, mutant in enumerate(mutants):
+                _report(evidence, f'{mutant.name} [STALE] {mutant.invariant}\n  {stale[position]}')
             return len(mutants)
+        selected = sorted({
+            test for position, mutant in enumerate(mutants) if position not in stale for test in mutant.tests
+        })
         tree, owned = fresh_run(scratch)
         try:
             baseline = run_tests(scratch, tree, owned, selected, timeout, exitfirst=True)
@@ -666,14 +669,17 @@ def run_mutants(
             f'{scratch.identity}BASELINE {selected}: {baseline.summary}\n  {baseline.provenance}\n', encoding='utf-8',
         )
 
-        def execute(mutant: Mutant) -> tuple[Mutant, Run | None]:
-            if mutant.name in stale:
-                return mutant, None
+        def execute(entry: tuple[int, Mutant]) -> tuple[int, Mutant, Run | None]:
+            position, mutant = entry
+            if position in stale:
+                return position, mutant, None
             original, mode = candidate[mutant.path]
             run_tree, run_owned = fresh_run(scratch)
             try:
                 replace_text(run_tree, mutant.path, original.replace(mutant.old, mutant.new), mode)
-                return mutant, run_tests(scratch, run_tree, run_owned, mutant.tests, timeout, exitfirst=True)
+                return position, mutant, run_tests(
+                    scratch, run_tree, run_owned, mutant.tests, timeout, exitfirst=True,
+                )
             finally:
                 shutil.rmtree(run_tree.parent, ignore_errors=True)
 
@@ -682,13 +688,13 @@ def run_mutants(
         with contextlib.ExitStack() as stack:
             if workers > 1:
                 pool = stack.enter_context(concurrent.futures.ThreadPoolExecutor(max_workers=workers))
-                outcomes: Iterator[tuple[Mutant, Run | None]] = pool.map(execute, mutants)
+                outcomes: Iterator[tuple[int, Mutant, Run | None]] = pool.map(execute, enumerate(mutants))
             else:
-                outcomes = (execute(mutant) for mutant in mutants)
-            for mutant, run in outcomes:
+                outcomes = (execute(entry) for entry in enumerate(mutants))
+            for position, mutant, run in outcomes:
                 if run is None:
                     not_killed += 1
-                    _report(evidence, f'{mutant.name} [STALE] {mutant.invariant}\n  {stale[mutant.name]}')
+                    _report(evidence, f'{mutant.name} [STALE] {mutant.invariant}\n  {stale[position]}')
                     continue
                 result = verdict(run)
                 not_killed += result != 'KILLED'

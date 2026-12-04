@@ -489,7 +489,7 @@ def test_a_touched_old_line_says_how_to_fix_it(repo, capsys):
     assert testee.main(['--repo', str(repo.root)]) == 1
     hints = capsys.readouterr().err.splitlines()
     assert hints == [
-        'check_docs: DESIGN.md predates the style rules, so a line that a change touches is checked whole. '
+        'check_docs: DESIGN.md is checked on changed lines only, and a line that a change touches is checked whole. '
         'Split or rewrite each flagged paragraph in this change (STYLE.md, Scope).',
     ]
 

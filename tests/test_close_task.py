@@ -126,8 +126,10 @@ def test_close_refuses_and_changes_nothing(repo, capsys, task, arrange, message)
     assert {path: path.read_bytes() for path in repo.root.rglob('*.md')} == before
 
 
-def test_a_failed_move_is_reported(repo, capsys, monkeypatch):
-    """Git's own message names the cause."""
+def test_a_failed_move_is_reported_and_edits_nothing(repo, capsys, monkeypatch):
+    """Git's own message names the cause, and uncommitted text in the index survives (review of T49, finding 1)."""
+    repo.write('tasks/TODO.md', repo.read('tasks/TODO.md') + '- [T3](open/T3.md) — Low. Drafted, not yet added.\n')
+    before = repo.read('tasks/TODO.md')
     real_git = check_docs.git
 
     def git(root, *arguments):
@@ -138,6 +140,44 @@ def test_a_failed_move_is_reported(repo, capsys, monkeypatch):
     monkeypatch.setattr(check_docs, 'git', git)
     assert testee.main(['T1', '--repo', str(repo.root)]) == 2
     assert 'close_task: fatal: bad source' in capsys.readouterr().err
+    assert repo.read('tasks/TODO.md') == before
+
+
+def test_an_index_behind_a_symlink_is_refused_before_anything_moves(repo, capsys, tmp_path):
+    """An index shared through a link could lose a line that this checkout cannot restore (finding 2)."""
+    shared = tmp_path / 'shared-TODO.md'
+    shared.write_text(repo.read('tasks/TODO.md'), encoding='utf-8')
+    (repo.root / 'tasks/TODO.md').unlink()
+    (repo.root / 'tasks/TODO.md').symlink_to(shared)
+    assert testee.main(['T1', '--repo', str(repo.root)]) == 2
+    assert 'tasks/TODO.md is a symlink or lies below one' in capsys.readouterr().err
+    assert (repo.root / 'tasks/open/T1.md').exists()
+    assert '- [T1](open/T1.md)' in shared.read_text(encoding='utf-8')
+
+
+def test_a_link_whose_label_holds_code_is_rewritten(repo):
+    """Code in a label does not hide the link, while a link inside code stays as it is (finding 3)."""
+    repo.write('README.md', '# Readme\n\nSee [`T1`](tasks/open/T1.md), not `[T1](tasks/open/T1.md)`.\n')
+    repo.git('add', '.')
+    repo.git('commit', '-q', '-m', 'code label')
+    assert testee.main(['T1', '--repo', str(repo.root)]) == 0
+    assert repo.read('README.md') == '# Readme\n\nSee [`T1`](tasks/closed/T1.md), not `[T1](tasks/open/T1.md)`.\n'
+
+
+def test_a_file_below_a_symlink_is_skipped(repo, capsys, tmp_path, monkeypatch):
+    """An edit through a linked directory could reach a file outside the checkout."""
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (outside / 'notes.md').write_text('[T1](../tasks/open/T1.md)\n', encoding='utf-8')
+    (repo.root / 'linked').symlink_to(outside)
+    repo.git('add', 'linked')
+    repo.git('commit', '-q', '-m', 'link')
+    listed = check_docs.markdown_files
+    # Git lists no file below a tracked symlink, so the test adds one, as another listing could.
+    monkeypatch.setattr(check_docs, 'markdown_files', lambda root: [*listed(root), 'linked/notes.md'])
+    assert testee.main(['T1', '--repo', str(repo.root)]) == 0
+    assert 'skipped linked/notes.md, which lies below a symlink' in capsys.readouterr().out
+    assert (outside / 'notes.md').read_text(encoding='utf-8') == '[T1](../tasks/open/T1.md)\n'
 
 
 def test_a_task_without_an_index_line_still_closes(repo, capsys):

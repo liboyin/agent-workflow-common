@@ -33,6 +33,7 @@ if _TOOLS_DIR not in sys.path:
 _WROTE_BYTECODE, sys.dont_write_bytecode = sys.dont_write_bytecode, True
 try:
     import check_docs  # noqa: E402
+    import common  # noqa: E402
 finally:
     sys.dont_write_bytecode = _WROTE_BYTECODE
 
@@ -73,13 +74,11 @@ def _rewrite_text(text: str, old_dir: str, new_dir: str, moved: bool, old: str, 
 
     def destination(match: re.Match[str]) -> str:
         nonlocal count
-        start, end = match.span(2)
         rewritten = _rewrite_destination(match[2], old_dir, new_dir, moved, old, new)
         if rewritten == match[2]:
             return match[0]
         count += 1
-        offset = match.start()
-        return match[0][:start - offset] + rewritten + match[0][end - offset:]
+        return match[0][:match.start(2) - match.start()] + rewritten + match[0][match.end(2) - match.start():]
 
     for number, kind, _ in check_docs.classify(text):
         if kind == 'skip':
@@ -88,11 +87,19 @@ def _rewrite_text(text: str, old_dir: str, new_dir: str, moved: bool, old: str, 
         if check_docs._DEFINITION.match(line):
             lines[number - 1] = check_docs._DEFINITION.sub(destination, line)
             continue
-        # Code spans are kept as they are; only the text between them holds links.
-        pieces = re.split(r'(`[^`]*`)', line)
-        lines[number - 1] = ''.join(
-            piece if index % 2 else check_docs._LINK.sub(destination, piece) for index, piece in enumerate(pieces)
-        )
+        # Code spans are masked, with their length kept, so that a link inside one is not found. A link whose
+        # label holds code is still found, and the edit applies to the original line at the same offsets.
+        masked = check_docs._CODE.sub(lambda span: '`' + '\0' * (len(span[0]) - 2) + '`', line)
+        edited, last = [], 0
+        for match in check_docs._LINK.finditer(masked):
+            start, end = match.span(2)
+            original = line[start:end]
+            rewritten = _rewrite_destination(original, old_dir, new_dir, moved, old, new)
+            if rewritten != original:
+                count += 1
+                edited += [line[last:start], rewritten]
+                last = end
+        lines[number - 1] = ''.join(edited) + line[last:]
     return '\n'.join(lines), count
 
 
@@ -111,8 +118,13 @@ def close(repo: Path, task: str) -> list[str]:
         raise ValueError(f'{old} does not exist')
     if (repo / new).exists():
         raise ValueError(f'{new} already exists')
-    changes = []
     index = repo / check_docs.INDEX_FILE
+    # A link could carry the edit to a file that this checkout's history cannot restore.
+    if index.is_symlink() or common.has_symlink_parent(repo, check_docs.INDEX_FILE):
+        raise ValueError(f'{check_docs.INDEX_FILE} is a symlink or lies below one; edit it by hand')
+    # The move comes first: if Git refuses it, no file has been edited yet.
+    check_docs.git(repo, 'mv', old, new)
+    changes = [f'moved {old} to {new}']
     if index.is_file():
         lines = index.read_text(encoding='utf-8').split('\n')
         pattern = re.compile(r'- \[' + re.escape(task) + r'\]\(open/' + re.escape(task) + r'\.md\)')
@@ -120,9 +132,10 @@ def close(repo: Path, task: str) -> list[str]:
         if len(kept) != len(lines):
             index.write_text('\n'.join(kept), encoding='utf-8')
             changes.append(f'removed the index line from {check_docs.INDEX_FILE}')
-    check_docs.git(repo, 'mv', old, new)
-    changes.append(f'moved {old} to {new}')
     for name in check_docs.markdown_files(repo):
+        if common.has_symlink_parent(repo, name):
+            changes.append(f'skipped {name}, which lies below a symlink')
+            continue
         moved = name == new
         directory = os.path.dirname(name)
         text = (repo / name).read_text(encoding='utf-8')

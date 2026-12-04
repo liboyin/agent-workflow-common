@@ -559,8 +559,8 @@ def main(argv: list[str] | None = None) -> int:
         print(problem)
     old_files = {problem.path for problem in style if problem.path.startswith(config.changed_lines_only)}
     for name in sorted(old_files - untracked):
-        print(f'check_docs: {name} predates the style rules, so a line that a change touches is checked whole. '
-              'Split or rewrite each flagged paragraph in this change (STYLE.md, Scope).', file=sys.stderr)
+        print(f'check_docs: {name} is checked on changed lines only, and a line that a change touches is checked '
+              'whole. Split or rewrite each flagged paragraph in this change (STYLE.md, Scope).', file=sys.stderr)
     print(f'check_docs: files checked: {len(files)}, problems: {len(problems)}')
     return 1 if problems else 0
 

@@ -279,4 +279,3 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - `close_task.py` takes over the mechanical steps of a closing: the move, the index line and the links. The group fixed broken links by hand at each of its three closings.
 - `check_docs.py` names the remedy when a style rule flags an old line that a change touched, instead of a new rule in a governance file. An error message is the earlier home that WORKFLOW.md's lesson order prefers.
 - `mutate.py` reports a stale mutant and runs the rest. Each review fix in the group made one mutant stale, and the old refusal stopped the whole batch.
-
