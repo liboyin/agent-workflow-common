@@ -161,6 +161,7 @@ def test_a_link_whose_label_holds_code_is_rewritten(repo):
         '# Readme\n\nSee [`T1`](tasks/open/T1.md), not `[T1](tasks/open/T1.md)` '
         'or ``[`T1`](tasks/open/T1.md)``, or ```a``[T1](tasks/open/T1.md)```.\n'
         '\nAn unmatched ``` run, then [T1](tasks/open/T1.md).\n'
+        '\nSample: ``Use ``` for a fence, ` for inline code, and [T1](tasks/open/T1.md) for a link``.\n'
     ))
     repo.git('add', '.')
     repo.git('commit', '-q', '-m', 'code label')
@@ -169,6 +170,7 @@ def test_a_link_whose_label_holds_code_is_rewritten(repo):
         '# Readme\n\nSee [`T1`](tasks/closed/T1.md), not `[T1](tasks/open/T1.md)` '
         'or ``[`T1`](tasks/open/T1.md)``, or ```a``[T1](tasks/open/T1.md)```.\n'
         '\nAn unmatched ``` run, then [T1](tasks/closed/T1.md).\n'
+        '\nSample: ``Use ``` for a fence, ` for inline code, and [T1](tasks/open/T1.md) for a link``.\n'
     )
 
 
