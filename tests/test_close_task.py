@@ -157,11 +157,17 @@ def test_an_index_behind_a_symlink_is_refused_before_anything_moves(repo, capsys
 
 def test_a_link_whose_label_holds_code_is_rewritten(repo):
     """Code in a label does not hide the link, while a link inside code stays as it is (finding 3)."""
-    repo.write('README.md', '# Readme\n\nSee [`T1`](tasks/open/T1.md), not `[T1](tasks/open/T1.md)`.\n')
+    repo.write('README.md', (
+        '# Readme\n\nSee [`T1`](tasks/open/T1.md), not `[T1](tasks/open/T1.md)` '
+        'or ``[`T1`](tasks/open/T1.md)``.\n'
+    ))
     repo.git('add', '.')
     repo.git('commit', '-q', '-m', 'code label')
     assert testee.main(['T1', '--repo', str(repo.root)]) == 0
-    assert repo.read('README.md') == '# Readme\n\nSee [`T1`](tasks/closed/T1.md), not `[T1](tasks/open/T1.md)`.\n'
+    assert repo.read('README.md') == (
+        '# Readme\n\nSee [`T1`](tasks/closed/T1.md), not `[T1](tasks/open/T1.md)` '
+        'or ``[`T1`](tasks/open/T1.md)``.\n'
+    )
 
 
 def test_a_file_below_a_symlink_is_skipped(repo, capsys, tmp_path, monkeypatch):

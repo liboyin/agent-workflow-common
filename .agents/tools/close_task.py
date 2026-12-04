@@ -38,6 +38,8 @@ finally:
     sys.dont_write_bytecode = _WROTE_BYTECODE
 
 OPEN, CLOSED = 'tasks/open', 'tasks/closed'
+# A code span opens and closes with backtick runs of the same length, as in CommonMark.
+_CODE_SPAN = re.compile(r'(`+).*?\1')
 
 
 def _rewrite_destination(destination: str, old_dir: str, new_dir: str, moved: bool, old: str, new: str) -> str:
@@ -89,7 +91,7 @@ def _rewrite_text(text: str, old_dir: str, new_dir: str, moved: bool, old: str, 
             continue
         # Code spans are masked, with their length kept, so that a link inside one is not found. A link whose
         # label holds code is still found, and the edit applies to the original line at the same offsets.
-        masked = check_docs._CODE.sub(lambda span: '`' + '\0' * (len(span[0]) - 2) + '`', line)
+        masked = _CODE_SPAN.sub(lambda span: '\0' * len(span[0]), line)
         edited, last = [], 0
         for match in check_docs._LINK.finditer(masked):
             start, end = match.span(2)
