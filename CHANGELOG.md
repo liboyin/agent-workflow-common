@@ -7,7 +7,7 @@ This file lists the changes of each release and the update steps that a project 
 - `### Changes` lists what changed.
 - `### Update steps` lists every change that a project makes to its own files to complete the update. This includes a local file that a new rule needs, and each reference to a moved file.
 - If a release needs nothing beyond the sync, its update steps say so.
-- If a project skips releases, it syncs once, to the destination tag, and conforms to it as the destination's `.agents/README.md` describes. Its conformance rules and checklist hold what the skipped releases require of a project's own files. A release before `v5.4.0` has no such section. An update to one takes the steps that change the project's own files, of every release after its installed one, in release order. The rule of retired paths reads only the files that it names. A project that skips `v5.0.0` therefore searches every file for callers of the scripts that it moved to `scripts/`, such as a Makefile target.
+- If a project skips releases, it syncs once, to the destination tag, and conforms to it as the destination's `.agents/README.md` describes. Its conformance rules and checklist hold what the skipped releases require of a project's own files. A release before `v5.4.0` has no such section. An update to one takes the steps that change the project's own files, of every release after its installed one, in release order.
 - After an install, `sync.py` prints every section after the previously installed version, up to the new one. An install of an untagged commit also prints `## Unreleased`.
 
 The sections before `v5.2.0` restate the messages of their tags.
