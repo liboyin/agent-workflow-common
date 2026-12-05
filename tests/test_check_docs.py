@@ -330,6 +330,9 @@ def test_a_code_block_ends_only_at_its_matching_fence(repo, capsys, block, clean
     ('> Quote.\n>\n>     [a](missing.md)\n', []),
     ('> ```\n> [a](missing.md)\n> ```\n> [b](missing.md)\n', ['README.md:6: link']),
     ('> ```\n> [a](missing.md)\n[b](missing.md)\n', ['README.md:5: link']),
+    ('- Item.\n\n  > ```text\n  > [a](missing.md)\n> > [b](missing.md)\n', ['README.md:7: link']),
+    ('10. Item.\n\n    > ```text\n    > [a](missing.md)\nSee > [b](missing.md)\n', ['README.md:7: link']),
+    ('#123 tracked this.\n    See [a](missing.md)\n', ['README.md:4: link']),
 ])
 def test_indented_code_and_code_in_a_block_quote_are_skipped(repo, capsys, block, problems):
     """Indented code follows a blank line, four columns past its list item's content, and a quote's end ends a fence."""

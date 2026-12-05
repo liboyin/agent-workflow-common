@@ -195,6 +195,8 @@ OPEN_LINK = '[T1](tasks/open/T1.md)'
     pytest.param(f'-     {OPEN_LINK}\n', id='code-on-a-list-marker-line'),
     pytest.param(f'- Item.\n# Heading\n    {OPEN_LINK}\n', id='code-after-a-heading-that-ends-a-list'),
     pytest.param(f'10. Item.\n\n    > ```\n    > {OPEN_LINK}\n    > ```\n', id='quoted-fence-in-a-list-item'),
+    pytest.param(f'- Item.\n\n  > Quote.\n  >\n  >     {OPEN_LINK}\n', id='indented-code-in-a-quote-in-a-list-item'),
+    pytest.param(f'- > ```\n  > {OPEN_LINK}\n  > ```\n', id='quoted-fence-on-a-list-marker-line'),
 ])
 def test_code_examples_keep_their_links_and_the_link_after_them_is_rewritten(repo, block):
     """A quote marker inside a fence is text, and list items bound code (review of v5.3.1, findings 1 and 2)."""

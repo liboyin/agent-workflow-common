@@ -75,6 +75,7 @@ SENTENCE_WORDS, PARAGRAPH_SENTENCES = 35, 7
 _ITEM = re.compile(r'\s*(?:[-*+]|\d+\.)\s+')
 _FENCE = re.compile(r'\s*(`{3,}|~{3,})(.*)')
 _QUOTE = re.compile(r' {0,3}> ?')
+_ATX_HEADING = re.compile(r' {0,3}#{1,6}(?:\s|$)')
 _CODE = re.compile(r'`[^`]*`')
 # A destination is in angle brackets, or it has no spaces and at most one level of balanced parentheses.
 _DESTINATION = r'(<[^<>]*>|(?:[^()\s]|\([^()\s]*\))*)'
@@ -291,6 +292,8 @@ def classify(text: str) -> list[tuple[int, str, str]]:
     indented: int | None = None
     # Whether the previous line ends no paragraph, so that indented code may start on this one.
     open_line, depth = True, 0
+    # Whether the previous line was in a block quote that a list item holds, and whether code may start after it.
+    nested, nested_open = False, True
     front = bool(lines) and lines[0] == '---'
     for number, line in enumerate(lines, start=1):
         if front:
@@ -298,8 +301,10 @@ def classify(text: str) -> list[tuple[int, str, str]]:
             result.append((number, 'skip', line))
             continue
         if fence:
+            # A line indented less than the list item that holds the fence ends the item, and the fence with it.
+            within = _width(line) >= fence_lead or not line.strip() and not fence_depth
             content, quotes = _unquote(line.expandtabs(4)[fence_lead:], fence_depth)
-            if quotes == fence_depth:
+            if within and quotes == fence_depth:
                 marker = _FENCE.match(content)
                 if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip():
                     fence = ''
@@ -309,13 +314,17 @@ def classify(text: str) -> list[tuple[int, str, str]]:
         lead = items[-1] if items and _width(line) >= items[-1] else 0
         content, quotes = _unquote(line.expandtabs(4)[lead:])
         if lead and quotes:
-            # A block quote inside a list item: its fences are followed, and its other lines are quiet.
+            # A block quote inside a list item: its fences and its indented code are followed, and its other
+            # lines are quiet.
             marker = _FENCE.match(content)
+            nested_open = nested_open or not nested
             if marker:
                 fence, fence_depth, fence_lead = marker[1], quotes, lead
-            result.append((number, 'skip' if marker else 'quiet' if content.strip() else 'skip', line))
-            open_line = True
+            code = marker or not content.strip() or nested_open and _width(content) >= 4
+            result.append((number, 'skip' if code else 'quiet', line))
+            nested, nested_open, open_line = True, bool(code), True
             continue
+        nested = False
         content, quotes = _unquote(line)
         blank = not content.strip()
         if quotes < depth and not open_line and not blank and not _starts_block(content):
@@ -334,7 +343,7 @@ def classify(text: str) -> list[tuple[int, str, str]]:
             indented = None
             marker = _FENCE.match(content)
             item = _ITEM.match(content)
-            heading = content.lstrip().startswith('#')
+            heading = bool(_ATX_HEADING.match(content))
             if open_line or marker or item or heading:
                 # Only a paragraph's lazy continuation stays in a list item while it is indented less.
                 while items and width < items[-1]:
@@ -344,17 +353,22 @@ def classify(text: str) -> list[tuple[int, str, str]]:
                 indented, kind = margin + 4, 'skip'
             elif marker:
                 fence, fence_depth, fence_lead, kind = marker[1], quotes, 0, 'skip'
-            elif quotes or heading or content.lstrip().startswith('|') or _DEFINITION.match(content):
+            elif quotes or content.lstrip().startswith(('#', '|')) or _DEFINITION.match(content):
                 kind = 'quiet'
             else:
                 kind = 'item' if item else 'prose'
             if item and kind != 'skip':
                 column, code = _content_column(item[0].expandtabs(4))
                 items.append(column)
-                if code and content[item.end():].strip():
+                inner, inner_quotes = _unquote(content[item.end():])
+                inner_fence = _FENCE.match(inner) if inner_quotes else None
+                if inner_fence:
+                    # A block quote that opens on the marker's line, with a fence.
+                    fence, fence_depth, fence_lead, kind = inner_fence[1], inner_quotes, column, 'skip'
+                elif code and content[item.end():].strip():
                     # Five spaces after the marker start indented code on the marker's own line.
                     indented, kind = column + 4, 'skip'
-        open_line = kind == 'skip' or content.lstrip().startswith('#')
+        open_line = kind == 'skip' or bool(_ATX_HEADING.match(content))
         result.append((number, kind, line))
     return result
 
@@ -367,7 +381,7 @@ def _width(line: str) -> int:
 
 def _starts_block(content: str) -> bool:
     """Return whether a line opens a block that cannot continue a paragraph lazily."""
-    return bool(_FENCE.match(content) or _ITEM.match(content) or content.lstrip().startswith('#'))
+    return bool(_FENCE.match(content) or _ITEM.match(content) or _ATX_HEADING.match(content))
 
 
 def _unquote(line: str, limit: int | None = None) -> tuple[str, int]:
