@@ -11,7 +11,12 @@ The review is read-only on the repository. Run any probe or experiment that need
 
 ## Single vs multiple reviewers
 
-- **Default (one reviewer):** Use one independent reviewer whenever the repository fits comfortably in one thorough pass. The highest-value findings in a full project review are cross-cutting across code, tests, tooling and documentation, which one reviewer synthesizes directly.
+The project review is a read-only assessment, which [WORKFLOW.md](../../../WORKFLOW.md#validation-and-review) exempts from the formal review. The rule that every formal review uses Codex does not apply to it.
+
+- The main agent is the reviewer, in its own session. If its harness has subagents, it MAY give a lens to one of them.
+- The main agent dispatches another harness, such as Codex, only if the user asks for it.
+
+- **Default (one reviewer):** Use one reviewer whenever the repository fits comfortably in one thorough pass. The highest-value findings in a full project review are cross-cutting across code, tests, tooling and documentation, which one reviewer synthesizes directly.
 - **Large repositories (2 to 3 broad lenses plus synthesis):** Split the review only when repository size prevents one reviewer from reading everything deeply. Group related concerns into two or three complementary lenses rather than one reviewer for each question, then run one synthesis pass to deduplicate and connect findings:
   1. **Correctness, consistency and assumptions:** code, tests, public contracts, configuration and open tasks against [DESIGN.md](../../../DESIGN.md) and the docs.
   2. **Architecture, proportion and speed:** duplication, over-defensiveness, assumption-changing simplifications and gate or runtime bottlenecks.
