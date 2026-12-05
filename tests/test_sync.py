@@ -23,6 +23,7 @@ V1 = {
     'tools/run.py': (b'#!/usr/bin/env python3\nprint(1)\n', 0o755),
     'docs/old.md': (b'old\n', 0o644),
 }
+AGENTS_TEXT = '# Project\n\n- Read [WORKFLOW.md](WORKFLOW.md).\n'
 LOCAL_CONFIG = {'check_docs': {'changed_lines_only': ['DESIGN.md']}, 'dispatch': {'model': 'm', 'effort': 'e'}}
 
 
@@ -74,15 +75,25 @@ def source(tmp_path):
     return root
 
 
+def write_conforming_files(root):
+    """Write the project's own files that the conformance rules of ``sync.py --check`` require."""
+    (root / 'AGENTS.md').write_text(AGENTS_TEXT, encoding='utf-8')
+    (root / 'scripts').mkdir()
+    (root / 'scripts/run-gates.sh').write_text('#! /bin/bash\n.agents/tools/sync.py --check\n', encoding='utf-8')
+    (root / 'scripts/run-gates.sh').chmod(0o755)
+    (root / 'tasks').mkdir()
+    (root / 'tasks/TODO.md').write_text('# TODO\n\n## Open tasks\n\n## Deferred findings\n', encoding='utf-8')
+
+
 @pytest.fixture
 def project(tmp_path):
     """Provide an owned project with its own configuration and an unrelated file, committed."""
     root = tmp_path / 'project'
     root.mkdir()
     git(root, 'init', '-q', '-b', 'main')
-    (root / 'AGENTS.md').write_text('# Project\n', encoding='utf-8')
+    write_conforming_files(root)
     (root / 'agent-workflow.json').write_text(json.dumps(LOCAL_CONFIG, indent=2) + '\n', encoding='utf-8')
-    git(root, 'add', 'AGENTS.md', 'agent-workflow.json')
+    git(root, 'add', 'AGENTS.md', 'scripts/run-gates.sh', 'tasks/TODO.md', 'agent-workflow.json')
     git(root, 'commit', '-q', '-m', 'start')
     return root
 
@@ -374,6 +385,7 @@ def test_install_into_a_repository_without_a_commit(source, tmp_path):
     git(fresh, 'init', '-q', '-b', 'main')
     assert install(fresh, source, '--ref', 'v1') == 0
     assert (fresh / 'WORKFLOW.md').read_bytes() == V1['WORKFLOW.md'][0]
+    write_conforming_files(fresh)
     assert sync.main([str(fresh), '--check']) == 0
 
 
@@ -428,7 +440,7 @@ def test_install_refuses_a_manifest_that_does_not_match_its_digest(source, proje
     commit_release(source, V1, 'v2')
     assert install(project, source, '--ref', 'v2') == 2
     assert 'the sync manifest in agent-workflow.json does not match version v1' in capsys.readouterr().err
-    assert (project / 'AGENTS.md').read_text(encoding='utf-8') == '# Project\n'
+    assert (project / 'AGENTS.md').read_text(encoding='utf-8') == AGENTS_TEXT
 
 
 @pytest.mark.parametrize('kind', ['symlink', 'directory'])
@@ -1008,3 +1020,11 @@ def test_an_upgrade_from_a_commit_id_prints_the_unreleased_steps_and_a_note(sour
     out = capsys.readouterr().out
     assert 'names no release, so read the sections of CHANGELOG.md' in out
     assert '## Unreleased' in out and '## v3.0.0' not in out
+
+
+def test_check_fails_on_a_project_that_does_not_conform(synced, capsys):
+    """The check runs the conformance rules after the synced files, and names the rule of each problem."""
+    (synced / 'tasks/TODO.md').write_text('# TODO\n\n## Open tasks\n', encoding='utf-8')
+    assert sync.main([str(synced), '--check']) == 1
+    assert 'sync: conformance: todo-sections: tasks/TODO.md lacks the heading "## Deferred findings"' in (
+        capsys.readouterr().err)

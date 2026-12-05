@@ -8,7 +8,7 @@ This file describes the shared tools, the shared scripts and their configuration
 
 - `WORKFLOW.md`, `STYLE.md` and `tasks/README.md`.
 - The three skills under `.agents/skills/`: `adversarial-review` (with its references, `mutate.py` and `worktree_gates.py`), `grouped-task-execution` and `project-review`.
-- This file and the tools under `.agents/tools/`: `common.py`, `sync.py`, `check_docs.py`, `close_task.py`, `dispatch.py` and `check_coverage.py`.
+- This file and the tools under `.agents/tools/`: `common.py`, `conformance.py`, `sync.py`, `check_docs.py`, `close_task.py`, `relink.py`, `dispatch.py` and `check_coverage.py`.
 - `scripts/update-dependencies.sh`.
 
 A project keeps its own rules in files that a sync never touches: AGENTS.md, `.agents/review-profile.md`, `tests/README.md`, DESIGN.md, the tasks, `scripts/run-gates.sh`, and its own objects in `agent-workflow.json`.
@@ -19,7 +19,7 @@ All tools and scripts target Linux and macOS on a filesystem that preserves POSI
 
 | File | Minimum Python | Runs on |
 |---|---|---|
-| `.agents/tools/common.py`, `sync.py`, `check_docs.py`, `close_task.py`, `dispatch.py` | 3.9, standard library only | Any Python, including the one that macOS 27 Golden Gate provides |
+| `.agents/tools/common.py`, `conformance.py`, `sync.py`, `check_docs.py`, `close_task.py`, `relink.py`, `dispatch.py` | 3.9, standard library only | Any Python, including the one that macOS 27 Golden Gate provides |
 | `worktree_gates.py` | 3.9, standard library only | Any Python |
 | `.agents/tools/check_coverage.py` | 3.11, with pytest and pytest-cov | The project's Python |
 | `mutate.py` | 3.11, with pytest, pytest-cov and pytest-randomly | The project's Python |
@@ -49,6 +49,9 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
   },
   "worktree_gates": {
     "local_only": [".devcontainer/docker-compose.devcontainer.yaml"]
+  },
+  "conformance": {
+    "skip": {"todo-sections": "This project keeps its tasks in an issue tracker."}
   }
 }
 ```
@@ -63,6 +66,7 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 - `dispatch.skill` is the review skill that the reviewer reads, relative to the root. The example shows the default.
 - `dispatch.safety` is a project rule that the first prompt states. The default is none.
 - `worktree_gates.local_only` lists the paths whose local changes the review's preparation accepts, such as a file that must never be committed. An entry also covers the paths below it, with or without a trailing slash. The default is none. Where it can, a project moves such content into an ignored file instead.
+- `conformance.skip` maps each [conformance rule](#the-conformance-rules) that the project skips to its reason. A skip without a reason, or of a rule that does not exist, fails the check. The default is none.
 - `sync` is the manifest that `sync.py` writes. Never edit it by hand.
 
 ## common.py
@@ -84,6 +88,7 @@ The [shared workflow release policy](../WORKFLOW.md#shared-workflow-releases) co
 - `--check` compares the working files with the manifest in the working tree's `agent-workflow.json`. It needs no network and no checkout of `agent-workflow-common`.
 - It does not ask Git whether the manifest or the synced files are committed. CI and `worktree_gates.py prepare` run it on a checkout of a commit, which settles that.
 - It fails if a synced file was edited, removed or replaced, if its mode changed, or if the manifest no longer matches its version.
+- It then runs the [conformance rules](#the-conformance-rules) on the project's own files, and fails if one of them finds a problem.
 - An install fetches the release into a temporary bare repository with no Git template. Git reads none of the caller's system or global configuration there, so no hook runs. The fetch takes a proxy or a CA certificate only from the environment, such as `https_proxy` or `GIT_SSL_CAINFO`.
 - An install reads each file from the release's Git objects, so the bytes are exactly the release's. Like a Git checkout, it applies the umask to each file's mode.
 - It removes each file that the previous release synced and the new one dropped. It refuses a previous manifest that no longer matches its digest, because that manifest decides the removals.
@@ -101,15 +106,42 @@ The [shared workflow release policy](../WORKFLOW.md#shared-workflow-releases) co
 - It then prints each section of the release's `CHANGELOG.md` after the previously installed version, up to the new one. A first install prints none. These reports only read, and a failed search does not change the exit status.
 - The exit status is 0 on success, 1 when `--check` finds a difference, and 2 when the command cannot run.
 
-## Update to a release
+## Conform to the release
 
-This file describes the release that the project has installed, not the one that it moves to. Follow the instructions of the destination tag, at `https://github.com/liboyin/agent-workflow-common/blob/<tag>/.agents/README.md`.
+This section owns what a project does to install a release, to update to one and to conform to it. It describes the installed release. Before an update, read this section at the destination tag, at `https://github.com/liboyin/agent-workflow-common/blob/<tag>/.agents/README.md`.
 
-1. Read the update steps of each release after the installed one, in `CHANGELOG.md` at the destination tag. Note each local file and each key of `agent-workflow.json` that they name.
-2. On a work branch, with a clean working tree in the paths that the release manages, run `.agents/tools/sync.py . --ref <tag>`.
-3. Review the diff, and make the local changes that the update steps name.
-4. Update each reference to a moved or removed file, including those that `sync.py` lists. Search the project for each path that the update steps move, such as in `.dockerignore`, CI and container files.
-5. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`. Commit the update as one change, under the rules of [WORKFLOW.md](../WORKFLOW.md#validation-and-review).
+### Install or update
+
+1. On a work branch, with a clean working tree in the paths that the release manages, run `.agents/tools/sync.py . --ref <tag>`. A first install runs `sync.py` from a checkout of agent-workflow-common at that tag, and names the project.
+2. Run `.agents/tools/sync.py --check`. Fix each problem of a conformance rule that it reports.
+3. Work through the [checklist](#the-checklist). An update after a long gap takes it whole. A short update MAY take only the items that the update steps of `CHANGELOG.md` cite.
+4. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`. Commit the change as one change, under the rules of [WORKFLOW.md](../WORKFLOW.md#validation-and-review).
+
+### The conformance rules
+
+`sync.py --check` runs the rules of `.agents/tools/conformance.py` on the project's own files, after it checks the synced files. Each rule checks the end state that the installed release requires, so its result does not depend on the version that the project held before.
+
+- `gate-script`: `scripts/run-gates.sh` is a regular executable file, and runs `.agents/tools/sync.py --check`.
+- `todo-sections`: `tasks/TODO.md` has the headings `## Open tasks` and `## Deferred findings`.
+- `agents-link`: AGENTS.md links to WORKFLOW.md.
+- `retired-paths`: AGENTS.md, README.md, `.dockerignore`, `Dockerfile` and the workflows under `.github/workflows/` name no path that a release retired. Each problem names the line and the current path.
+
+Each problem names its rule and its fix. A project skips a rule only in `agent-workflow.json`, with its reason, as [Configuration](#configuration) shows. The rules read only the files that they name, and run no Git command.
+
+### The checklist
+
+These items need judgment, so no rule checks them. Each change to them adds a line to the update steps that cite the item by its number.
+
+1. **AGENTS.md** keeps only the project's own sections, as the template of agent-workflow-common shows. They name the environment, the further documents, the public interfaces and the external services that no test reaches.
+2. **AGENTS.md** also names the high-impact invariants, the main harness and the user's acceptance of unsandboxed dispatch, the host data and the actions that need the user's authorization. Its Gates line names only what the project adds to the default script or changes in it.
+3. **`.agents/review-profile.md`** names the review focus areas and the scratch-copy safety rules. It says that a scratch copy does not isolate settings, services or host data.
+4. **`agent-workflow.json`** sets `package`, and the reviewer's `dispatch` model and effort. A project with older records sets `check_docs` too, as [Configuration](#configuration) describes.
+5. **`pyproject.toml`** excludes `.agents` from Ruff, with `extend-exclude = [".agents"]` under `[tool.ruff]`, and sets `branch = true` under `[tool.coverage.run]`. `.python-version` pins the project's Python.
+6. **A first install over old copies** replaces each old copy at a published path. Read the diff of each replaced copy with `git diff HEAD`, and move the project's own rules into its local files first.
+7. **A first install over old copies** leaves the old copies that the release no longer publishes. Delete each one after you confirm that it copies a file of agent-workflow-common. Never delete a project's own file or an ignored file.
+8. **A first install over old copies** leaves the project's tests of the shared tools. Before you delete them, run `scripts/audit_tests.py` on them from a checkout of agent-workflow-common at the release. It maps each test to a test of the release, or to the rename or retirement that `tests/lineage.json` records. Probe the release for the guard of each unmatched test, and report each gap as a task in agent-workflow-common.
+9. **A first install over old copies** leaves the references to the old paths of the tools, and the links to the headings that the reduced AGENTS.md lost. `check_docs.py` lists the broken links. WORKFLOW.md has the same headings, so [relink.py](#relinkpy) repoints each one, such as `relink.py AGENTS.md#tests WORKFLOW.md#tests`.
+10. **Before the first review**, check the reviewer's prompt with `dispatch.py --dry-run` on a prepared reviewer worktree.
 
 ## check_docs.py
 
@@ -136,6 +168,16 @@ Run `.agents/tools/check_docs.py` from a repository.
 - It refuses an ID that is not a task ID, a task with no open file, a task that is already closed, and an index that is a symlink or lies below one. A refusal changes nothing.
 - It prints each file that it changed, and what is left: the Outcome line, the record's sections and the documents that the task made stale.
 - The exit status is 0 when the file moved, and 2 when a check refused or Git failed.
+
+## relink.py
+
+`.agents/tools/relink.py OLD NEW` repoints every link to a moved file or heading. `OLD` and `NEW` are paths from the root, each with an optional `#fragment`.
+
+- `relink.py AGENTS.md#tests WORKFLOW.md#tests` repoints the links to one heading. `relink.py docs/a.md docs/b.md` repoints the links to a file, and each keeps its fragment.
+- A label that is exactly the old file's name, such as `AGENTS.md` in code or not, becomes the new file's name. Any other label stays.
+- `check_docs.py` counts neither change as a changed line, so the edit brings no old text into the scope of the style rules.
+- It reads the Markdown files that `check_docs.py` checks, leaves links in code alone and skips a file below a symlink. It prints each file that it changed.
+- It refuses a path outside the repository, and a file moved to one heading. The exit status is 0 on success and 2 on a refusal or a failed Git command.
 
 ## dispatch.py
 
@@ -197,7 +239,7 @@ mypy <package>
 ```
 
 - Replace `<package>` with the `package` key of `agent-workflow.json`.
-- A project MAY add gates. It MUST keep `sync.py --check`, and AGENTS.md says what the script runs.
+- A project MAY add gates. It MUST keep `sync.py --check`. AGENTS.md names only what the project adds to this script or changes in it.
 
 ### Check GitHub CI
 

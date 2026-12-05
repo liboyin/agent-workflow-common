@@ -8,19 +8,11 @@ The shared agent workflow of the author's projects: the rules, the review and ta
 
 ## Adopt the workflow
 
-A project adopts the workflow once, from a checkout of this repository at the tag that it installs. [Install or update a release](#install-or-update-a-release) covers later updates.
+A project installs a release by its tag, such as `v5.3.1`. It installs, updates to a later release and conforms to it as [Conform to the release](.agents/README.md#conform-to-the-release) describes. That section is synced, so each project holds the guidance of its installed release. It lists the conformance rules that `sync.py --check` runs, and the checklist of the steps that need judgment.
 
-### Prerequisites
-
-- A POSIX environment (Linux or macOS), Git, and [uv](https://docs.astral.sh/uv/) for `scripts/update-dependencies.sh`. Windows is not supported ([D25](DESIGN.md#d25)).
-- The Python versions and test packages listed in [.agents/README.md](.agents/README.md#python-versions), plus mypy and ruff for the default gates.
-- Exclude `.agents` from the project's ruff run (`extend-exclude = [".agents"]` under `[tool.ruff]`), because this repository lints the synced tools under its own rules.
-- One package at the repository root ([D13](DESIGN.md#d13)), matching `pyproject.toml`'s `[project].name` (dashes as underscores) and `agent-workflow.json`'s `package` key. A `src/` layout is not supported.
-- `.python-version` pinning the project's Python, `branch = true` under `[tool.coverage.run]`, and the package importable from the working tree (such as via `uv sync`).
-
-### The main harness and the reviewer
-
-[WORKFLOW.md](WORKFLOW.md#scope-and-decisions) sets the harness rule: the user chooses the main harness, and every formal review uses Codex ([D12](DESIGN.md#d12)). Under another harness, `dispatch.py` runs the Codex CLI without its sandbox, wherever the main agent runs, such as on the host or in a dev container. The user decides before the first review whether to accept that access and records the decision in AGENTS.md.
+- **Requirements.** A POSIX environment (Linux or macOS), Git, and [uv](https://docs.astral.sh/uv/) for `scripts/update-dependencies.sh`. Windows is not supported ([D25](DESIGN.md#d25)). [.agents/README.md](.agents/README.md#python-versions) lists the Python versions and the test packages, and the default gates need mypy and Ruff.
+- **One package.** The project has one package at its root ([D13](DESIGN.md#d13)), which matches `pyproject.toml`'s `[project].name` with dashes as underscores. A `src/` layout is not supported.
+- **The reviewer.** The user chooses the main harness, and every formal review uses Codex ([D12](DESIGN.md#d12)). Under another harness, `dispatch.py` runs the Codex CLI without its sandbox, so the user decides before the first review whether to accept that.
 
 ### Start a new project
 
@@ -47,54 +39,13 @@ A project adopts the workflow once, from a checkout of this repository at the ta
    done
    ```
 
-3. Replace each placeholder in angle brackets. Replace each `my_app`, in `scripts/run-gates.sh`, `agent-workflow.json` and AGENTS.md, with the package.
-4. Choose the reviewer's model and effort in `agent-workflow.json`. Under a harness other than Codex, record the user's approval for unsandboxed dispatch in AGENTS.md.
-5. Commit the local files. The install refuses an uncommitted `agent-workflow.json`, because Git holds no copy of it.
-6. Install the release from the project's root, as [Install or update a release](#install-or-update-a-release) describes.
-7. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the result.
-8. On the first review candidate's work branch, check the prompt with a dry run. Replace `T1` with the ID of a completion record committed at the candidate tip.
-
-   ```sh
-   python3 .agents/skills/adversarial-review/references/worktree_gates.py prepare ../review-check
-   .agents/tools/dispatch.py --target ../review-check --record notes.md --boundary tasks/closed/T1.md \
-       --purpose 'Check the configuration.' --dry-run
-   python3 .agents/skills/adversarial-review/references/worktree_gates.py remove ../review-check
-   ```
-
-   The dry run prints the prompt and runs no command of the Codex CLI. It leaves the login unchecked.
+3. Replace each placeholder in angle brackets. Replace each `my_app`, in `scripts/run-gates.sh` and `agent-workflow.json`, with the package.
+4. Commit the local files. The install refuses an uncommitted `agent-workflow.json`, because Git holds no copy of it.
+5. Follow [Conform to the release](.agents/README.md#conform-to-the-release) from the project's root.
 
 ### Switch over a project with its own copies
 
-A project that already holds copies of the shared files keeps its own rules and records. The [switch-over notes of T1](tasks/closed/T1.md#switch-over-notes) hold the specifics of the four original projects.
-
-1. Commit the project's work, and switch to a work branch. The first install replaces each old copy at a path that the release publishes.
-2. Install the release. Move the project's own rules out of the old copies before you commit:
-   - AGENTS.md keeps the link to WORKFLOW.md and only the project's own sections. The [template](templates/AGENTS.md.template) shows them.
-   - The focus areas and the scratch-copy rules of an old review skill move to `.agents/review-profile.md`. That file also says that a scratch copy does not isolate settings, services or host data.
-   - Read the diff of every replaced copy with `git diff HEAD`. An old STYLE.md, task rules or scratch recipe can hold project rules too, such as what counts as a host check.
-   - The first install removes no old copy, because no previous manifest names one. An old copy of a shared file that the release dropped stays, such as a reference of an old review skill. Delete each one after you confirm that it copies a file of this repository.
-   - Never delete a project's own file, such as `.agents/review-profile.md`, or an ignored file. [release.json](release.json) does not list them either.
-3. Keep DESIGN.md, `tests/README.md` and the tasks. Create each local file that the project lacks from its template.
-4. Set `check_docs` in `agent-workflow.json` for the older records, as [the configuration](.agents/README.md#configuration) describes. `changed_lines_only` limits the style check to changed lines. `tasks.id` and `tasks.title_separators` accept other task IDs and titles.
-5. Add the `package` and `dispatch` keys, and keep the project's other keys. The install adds the `sync` key.
-6. Delete the tests of the shared tools, which this repository owns now, and the coverage settings that measured those tools. First, map each of them to a test here, at the tag, that protects the same property:
-   - The project's task records name the defects that its tests guard, such as the review findings that a fix closed.
-   - A test without a counterpart marks a guard that the release may lack. Probe the release for it in a scratch copy.
-   - Report each gap that the probe confirms as a task here, and land the switch-over only on a release that fixes it.
-7. Change each reference to an old path of a tool into its path under `.agents/tools/` or `.agents/skills/`. Repoint each link to a heading that the reduced AGENTS.md lost. WORKFLOW.md has the same headings, and `check_docs.py` lists the broken links.
-8. Write `scripts/run-gates.sh` from its template, and add the project's own gates to it.
-9. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the switch-over on the work branch as one change.
-10. Pass the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) on the range of that branch, and land it.
-
-## Install or update a release
-
-From the project's root, with a clean working tree in the paths that the release manages:
-
-```sh
-python3 .agents/tools/sync.py . --ref <tag>
-```
-
-`<tag>` is the release, such as `v5.3.1`. The install sees only the edits that `git status` reports, and the [installer reference](.agents/README.md#syncpy) names the edits that Git hides. The first install runs `sync.py` from a checkout of this repository, naming the project. For updates, follow the [update steps](.agents/README.md#update-to-a-release), and see [.agents/README.md](.agents/README.md#syncpy) for all arguments, safety guards and `--check` details.
+A project that already holds copies of the shared files keeps its own rules and records. Commit its work, switch to a work branch, and follow [Conform to the release](.agents/README.md#conform-to-the-release). Items 6 to 9 of its checklist cover the old copies. Keep DESIGN.md, `tests/README.md` and the tasks, and create each local file that the project lacks from its template. Pass the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) on the branch, and land it.
 
 ## Make a release
 

@@ -1,0 +1,143 @@
+"""Check that a project's own files meet the requirements of the installed release.
+
+``sync.py --check`` runs these rules after it checks the synced files. Each rule checks one requirement on the
+end state of a project's own files, so a project that skipped releases needs no history to find what it lacks.
+Each problem names its rule and its fix. A project skips a rule only through the ``conformance`` object of
+``agent-workflow.json``, with a reason::
+
+    {"conformance": {"skip": {"todo-sections": "This project keeps its tasks in an issue tracker."}}}
+
+The rules read only the files that they name, and run no Git command. The checklist of requirements that need
+judgment is in ``.agents/README.md``, under "Conform to the release".
+
+The module runs on Python 3.9 or later using only the standard library, on POSIX platforms (Linux and macOS).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import stat
+from pathlib import Path
+from typing import Callable
+
+GATE_SCRIPT = 'scripts/run-gates.sh'
+SYNC_CHECK = '.agents/tools/sync.py --check'
+TODO_FILE = 'tasks/TODO.md'
+TODO_SECTIONS = ('## Open tasks', '## Deferred findings')
+AGENTS_FILE = 'AGENTS.md'
+_WORKFLOW_LINK = re.compile(r'\]\(WORKFLOW\.md(?:#[^)\s]*)?\)')
+# Files that name commands and paths for people and builds. Completion records are history, so they are left out.
+REFERENCE_FILES = ('AGENTS.md', 'README.md', '.dockerignore', 'Dockerfile')
+WORKFLOW_DIRECTORY = '.github/workflows'
+# Each retired path, the pattern that finds a mention of it, and where it lives now.
+RETIRED_PATHS = (
+    ('run-gates.sh at the root', re.compile(r'(?<![\w./-])(?:\./)?run-gates\.sh'), GATE_SCRIPT),
+    ('update-dependencies.sh at the root', re.compile(r'(?<![\w./-])(?:\./)?update-dependencies\.sh'),
+     'scripts/update-dependencies.sh'),
+    ('check-coverage.sh', re.compile(r'check-coverage\.sh'), '.agents/tools/check_coverage.py'),
+    ('the tools of an agent-workflow-common checkout', re.compile(r'agent-workflow-common/tools/'),
+     '.agents/tools/ in the project'),
+)
+
+Rule = Callable[[Path, dict[str, object]], list[str]]
+
+
+def _text(project: Path, name: str) -> str | None:
+    """Return the UTF-8 text of a regular file below ``project``, or None if it is missing or not a regular file."""
+    path = project / name
+    if path.is_symlink() or not path.is_file():
+        return None
+    return path.read_text(encoding='utf-8', errors='replace')
+
+
+def gate_script(project: Path, config: dict[str, object]) -> list[str]:
+    """Require the one gate command, executable, and running the check of the synced files."""
+    path = project / GATE_SCRIPT
+    text = _text(project, GATE_SCRIPT)
+    if text is None:
+        return [f'{GATE_SCRIPT} is missing; write it from the default script in .agents/README.md']
+    problems = []
+    if not os.stat(path).st_mode & stat.S_IXUSR:
+        problems.append(f'{GATE_SCRIPT} is not executable; run chmod +x {GATE_SCRIPT}')
+    if SYNC_CHECK not in text:
+        problems.append(f'{GATE_SCRIPT} does not run {SYNC_CHECK}; add it as the first gate')
+    return problems
+
+
+def todo_sections(project: Path, config: dict[str, object]) -> list[str]:
+    """Require the two indexes of ``tasks/TODO.md``: the open tasks and the deferred findings."""
+    text = _text(project, TODO_FILE)
+    if text is None:
+        return [f'{TODO_FILE} is missing; create it from the template of agent-workflow-common']
+    headings = {line.rstrip() for line in text.splitlines()}
+    return [f'{TODO_FILE} lacks the heading "{section}"; add the section, as tasks/README.md describes'
+            for section in TODO_SECTIONS if section not in headings]
+
+
+def agents_link(project: Path, config: dict[str, object]) -> list[str]:
+    """Require AGENTS.md to link to WORKFLOW.md, which every agent must read."""
+    text = _text(project, AGENTS_FILE)
+    if text is None:
+        return [f'{AGENTS_FILE} is missing; create it from the template of agent-workflow-common']
+    if _WORKFLOW_LINK.search(text) is None:
+        return [f'{AGENTS_FILE} does not link to WORKFLOW.md; add the template\'s first bullet, which tells '
+                'every agent to read it']
+    return []
+
+
+def retired_paths(project: Path, config: dict[str, object]) -> list[str]:
+    """Report each mention of a retired path in the files that name commands and paths."""
+    names = list(REFERENCE_FILES)
+    workflows = project / WORKFLOW_DIRECTORY
+    if workflows.is_dir() and not workflows.is_symlink():
+        names += sorted(f'{WORKFLOW_DIRECTORY}/{path.name}' for path in workflows.iterdir()
+                        if path.suffix in ('.yml', '.yaml'))
+    problems = []
+    for name in names:
+        text = _text(project, name)
+        if text is None:
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            for what, pattern, now in RETIRED_PATHS:
+                if pattern.search(line):
+                    problems.append(f'{name}:{number} names {what}; it is {now} now')
+    return problems
+
+
+RULES: dict[str, Rule] = {
+    'gate-script': gate_script,
+    'todo-sections': todo_sections,
+    'agents-link': agents_link,
+    'retired-paths': retired_paths,
+}
+
+
+def skipped(config: dict[str, object]) -> tuple[dict[str, str], list[str]]:
+    """Return the rules that the configuration skips, with their reasons, and a problem for each invalid entry."""
+    table = config.get('conformance', {})
+    if not isinstance(table, dict) or set(table) - {'skip'}:
+        return {}, ['agent-workflow.json: conformance must be an object with only a skip object']
+    skip = table.get('skip', {})
+    if not isinstance(skip, dict):
+        return {}, ['agent-workflow.json: conformance.skip must map each rule to its reason']
+    valid: dict[str, str] = {}
+    problems = []
+    for rule, reason in skip.items():
+        if rule not in RULES:
+            problems.append(f'agent-workflow.json: conformance.skip names {rule!r}, which is no rule; '
+                            f'the rules are {", ".join(RULES)}')
+        elif not isinstance(reason, str) or not reason.strip():
+            problems.append(f'agent-workflow.json: conformance.skip gives {rule} no reason; state why it is skipped')
+        else:
+            valid[rule] = reason
+    return valid, problems
+
+
+def check(project: Path, config: dict[str, object]) -> list[str]:
+    """Return a problem for each rule that the project fails, each prefixed with the rule's name."""
+    skip, problems = skipped(config)
+    for name, rule in RULES.items():
+        if name not in skip:
+            problems += [f'{name}: {problem}' for problem in rule(project, config)]
+    return problems

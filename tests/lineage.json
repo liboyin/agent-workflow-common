@@ -1,0 +1,220 @@
+{
+  "_about": "Each test that a project copy or a release had, and that a later release renamed or retired. scripts/audit_tests.py reads it, and release_check.py prep requires an entry for each removed test.",
+  "tests": {
+    "test_mutate_copies_tracked_files_and_only_the_named_untracked_ones": {
+      "since": "v3.0.0",
+      "now": [
+        "test_mutate_copies_only_existing_tracked_files"
+      ],
+      "note": "--untracked was removed. The assertions on tracked, deleted and unrelated untracked files remain."
+    },
+    "test_mutate_keeps_crlf_line_endings_in_the_mutant_and_the_restore": {
+      "since": "v3.0.0",
+      "now": [
+        "test_mutate_keeps_crlf_line_endings_in_each_mutant"
+      ],
+      "note": "Each mutant runs in a new copy. The test asserts the exact bytes."
+    },
+    "test_mutate_refuses_a_named_path_that_is_ignored_or_absent": {
+      "since": "v3.0.0",
+      "now": [],
+      "note": "Retired: --untracked was removed."
+    },
+    "test_mutate_refuses_old_text_that_is_not_unique": {
+      "since": "v5.3.0",
+      "now": [
+        "test_mutate_reports_a_stale_mutant_and_runs_the_rest"
+      ],
+      "note": "A mutant whose old text is not unique reads STALE, and the others still run."
+    },
+    "test_mutate_restores_the_copy_without_following_a_link_that_a_test_put_in_place": {
+      "since": "v3.0.0",
+      "now": [
+        "test_mutate_never_follows_a_link_that_a_test_put_in_place"
+      ],
+      "note": "Each mutant runs in a new copy, so nothing is restored."
+    },
+    "test_mutate_restores_the_mode_of_a_file_that_a_test_replaced": {
+      "since": "v3.0.0",
+      "now": [
+        "test_mutate_starts_each_mutant_from_the_candidates_mode_after_a_test_replaced_the_file"
+      ],
+      "note": "Each mutant runs in a new copy of the candidate."
+    },
+    "test_mutate_stops_when_a_test_changed_the_target_before_its_mutant": {
+      "since": "v3.0.0",
+      "now": [
+        "test_mutate_applies_each_mutant_to_the_candidate_after_a_test_changed_the_target"
+      ],
+      "note": "Each mutant runs in a new copy of the candidate."
+    },
+    "test_scripts_run_as_programs": {
+      "since": "v1.0.0",
+      "now": [
+        "test_mutate_runs_as_a_program",
+        "test_the_tool_runs_as_a_program",
+        "test_sync_runs_as_a_program",
+        "test_close_task_runs_as_a_program",
+        "test_the_script_runs_as_a_program"
+      ],
+      "note": "Each tool has its own test."
+    },
+    "test_worktree_gates_compare_accepts_unchanged_working_files": {
+      "since": "v3.0.0",
+      "now": [
+        "test_verify_prints_the_identity_of_an_untouched_reviewer_worktree"
+      ],
+      "note": "Retired with --compare. A clean worktree: test_verify_prints_the_identity_of_an_untouched_reviewer_worktree."
+    },
+    "test_worktree_gates_compare_refuses_a_reviewed_path_below_a_symlink": {
+      "since": "v3.0.0",
+      "now": [],
+      "note": "Retired with --compare."
+    },
+    "test_worktree_gates_compare_reports_a_named_file_that_matched_head_at_the_freeze": {
+      "since": "v3.0.0",
+      "now": [],
+      "note": "Retired: the review reads the committed tip, not named files."
+    },
+    "test_worktree_gates_compare_reports_a_working_file_that_changed_after_the_freeze": {
+      "since": "v3.0.0",
+      "now": [
+        "test_verify_refuses_a_reviewer_worktree_that_changed"
+      ],
+      "note": "Counterpart: test_verify_refuses_a_reviewer_worktree_that_changed."
+    },
+    "test_worktree_gates_freeze_the_candidate_and_run_each_gate_there": {
+      "since": "v3.0.0",
+      "now": [
+        "test_prepare_gates_the_tip_elsewhere_and_gives_the_reviewer_a_fresh_worktree"
+      ],
+      "note": "Counterpart: test_prepare_gates_the_tip_elsewhere_and_gives_the_reviewer_a_fresh_worktree."
+    },
+    "test_worktree_gates_keep_a_worktree_whose_index_stages_a_change": {
+      "since": "v3.0.0",
+      "now": [
+        "test_remove_keeps_a_reviewer_worktree_that_holds_work[staged-\u2026]"
+      ],
+      "note": "Counterpart: test_remove_keeps_a_reviewer_worktree_that_holds_work[staged-\u2026]."
+    },
+    "test_worktree_gates_keep_a_worktree_whose_reviewed_content_is_not_committed": {
+      "since": "v3.0.0",
+      "now": [
+        "test_remove_keeps_a_reviewer_worktree_that_holds_work"
+      ],
+      "note": "Retired: the reviewed content is a commit. A changed worktree: test_remove_keeps_a_reviewer_worktree_that_holds_work."
+    },
+    "test_worktree_gates_refuse_a_freeze_record_that_names_a_path_in_another_spelling": {
+      "since": "v3.0.0",
+      "now": [],
+      "note": "Retired: the record holds no paths."
+    },
+    "test_worktree_gates_refuse_a_freeze_record_they_cannot_read": {
+      "since": "v3.0.0",
+      "now": [
+        "test_a_damaged_record_is_refused_and_the_worktree_kept"
+      ],
+      "note": "Gap at v3.0.1, fixed here: test_a_damaged_record_is_refused_and_the_worktree_kept."
+    },
+    "test_worktree_gates_refuse_a_frozen_worktree_that_changed_after_the_freeze": {
+      "since": "v3.0.0",
+      "now": [
+        "test_verify_refuses_a_reviewer_worktree_that_changed"
+      ],
+      "note": "Counterpart: test_verify_refuses_a_reviewer_worktree_that_changed."
+    },
+    "test_worktree_gates_refuse_a_path_below_a_symlink_in_the_repository": {
+      "since": "v3.0.0",
+      "now": [
+        "test_a_symlink_that_leaves_the_tree_stops_the_preparation_before_any_gate"
+      ],
+      "note": "Retired with the paths. A symlink out of the tree: test_a_symlink_that_leaves_the_tree_stops_the_preparation_before_any_gate."
+    },
+    "test_worktree_gates_refuse_a_path_below_a_symlink_in_the_worktree": {
+      "since": "v3.0.0",
+      "now": [],
+      "note": "Retired with the paths, as above."
+    },
+    "test_worktree_gates_refuse_a_worktree_changed_outside_its_named_files": {
+      "since": "v3.0.0",
+      "now": [
+        "test_verify_refuses_a_reviewer_worktree_that_changed[untracked]"
+      ],
+      "note": "Counterpart: test_verify_refuses_a_reviewer_worktree_that_changed[untracked] and [commit]."
+    },
+    "test_worktree_gates_refuse_a_worktree_without_a_freeze_record": {
+      "since": "v3.0.0",
+      "now": [
+        "test_verify_refuses_a_worktree_without_a_record"
+      ],
+      "note": "Counterpart: test_verify_refuses_a_worktree_without_a_record."
+    },
+    "test_worktree_gates_refuse_paths_outside_the_repository": {
+      "since": "v3.0.0",
+      "now": [],
+      "note": "Retired: prepare takes no file paths."
+    },
+    "test_worktree_gates_refuse_to_remove_the_main_working_tree": {
+      "since": "v3.0.0",
+      "now": [
+        "test_remove_refuses_a_worktree_that_prepare_did_not_make"
+      ],
+      "note": "Counterpart: test_remove_refuses_a_worktree_that_prepare_did_not_make."
+    },
+    "test_worktree_gates_remove_leaves_the_worktree_index_alone": {
+      "since": "v3.0.0",
+      "now": [],
+      "note": "Retired: no command stages files to read them."
+    },
+    "test_worktree_gates_remove_the_worktree_once_the_commit_holds_the_reviewed_content": {
+      "since": "v3.0.0",
+      "now": [
+        "test_land_with_remove_lands_and_removes_the_reviewer_worktree"
+      ],
+      "note": "Counterpart: test_land_with_remove_lands_and_removes_the_reviewer_worktree."
+    },
+    "test_worktree_gates_report_a_path_that_is_not_a_worktree": {
+      "since": "v3.0.0",
+      "now": [
+        "test_verify_refuses_a_path_that_is_no_worktree"
+      ],
+      "note": "Counterpart: test_verify_refuses_a_path_that_is_no_worktree."
+    },
+    "test_worktree_gates_report_a_worktree_that_cannot_be_made": {
+      "since": "v3.0.0",
+      "now": [],
+      "note": "Probe at v3.0.1: status 2, and the destination kept its file."
+    },
+    "test_worktree_gates_require_files_only_to_freeze": {
+      "since": "v3.0.0",
+      "now": [],
+      "note": "Retired: no command takes file paths."
+    },
+    "test_worktree_gates_run_every_gate_and_report_a_failure": {
+      "since": "v3.0.0",
+      "now": [
+        "test_a_failing_gate_fails_the_preparation_and_leaves_no_worktree"
+      ],
+      "note": "Counterpart: test_a_failing_gate_fails_the_preparation_and_leaves_no_worktree. One run-gates.sh replaces the separate gates."
+    },
+    "test_worktree_gates_see_a_mode_change_that_git_is_configured_to_ignore": {
+      "since": "v3.0.0",
+      "now": [
+        "test_verify_refuses_a_reviewer_worktree_that_changed[hidden-mode]"
+      ],
+      "note": "Lost in v3.0.0, restored by T32: the hidden-mode cases."
+    },
+    "test_worktree_gates_skip_only_the_files_named_as_changed": {
+      "since": "v3.0.0",
+      "now": [
+        "test_land_exempts_only_completion_records"
+      ],
+      "note": "Retired with --changed. Only a record may gain an append: test_land_exempts_only_completion_records."
+    },
+    "test_worktree_gates_store_a_named_path_in_the_spelling_git_reports": {
+      "since": "v3.0.0",
+      "now": [],
+      "note": "Retired: the record holds no paths."
+    }
+  }
+}

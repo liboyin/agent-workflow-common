@@ -427,9 +427,25 @@ def test_a_line_whose_only_change_is_a_link_destination_stays_unchecked(repo, ca
     assert repo.check(capsys) == (0, [])
 
 
+@pytest.mark.parametrize(('old', 'new'), [
+    ('[a.md](a.md#a)', '[b.md](b.md#b)'),
+    ('[`a.md`](a.md)', '[`b.md`](b.md)'),
+], ids=['plain', 'code'])
+def test_a_file_name_label_that_changes_with_its_destination_stays_unchecked(repo, capsys, old, new):
+    """A label that is only the linked file's name may follow a repointed link, as relink.py changes it."""
+    repo.write('agent-workflow.json', PARTIAL_CONFIG)
+    repo.write('a.md', '# A\n')
+    repo.write('b.md', '# B\n')
+    repo.write('DESIGN.md', f'# Design\n\nOld; see {old}.\n')
+    repo.commit()
+    repo.write('DESIGN.md', f'# Design\n\nOld; see {new}.\n')
+    assert repo.check(capsys) == (0, [])
+
+
 @pytest.mark.parametrize('changed', [
     'Old; see [the task](b.md), now.',
     'Old; see [a task](b.md).',
+    'Old; see [b.md](b.md).',
     'Old; see [the task](b.md).\n\nOld; see [the task](b.md).',
 ])
 def test_a_line_with_more_than_a_new_destination_is_checked(repo, capsys, changed):

@@ -508,7 +508,8 @@ def test_prep_passes_offline_when_all_release_metadata_matches(release, capsys, 
     status, results = release.run('prep', capsys)
     assert status == 0
     assert results == dict.fromkeys(
-        ('version', 'lock', 'design', 'todo', 'readme tags', 'tools tags', 'changelog'), 'PASS',
+        ('version', 'lock', 'design', 'todo', 'readme tags', 'tools tags', 'changelog', 'update steps', 'lineage'),
+        'PASS',
     )
 
 
@@ -525,8 +526,10 @@ def test_prep_passes_offline_when_all_release_metadata_matches(release, capsys, 
     ({'changelog': '# Changelog\n\n## v1.0.0\n\n### Update steps\n'}, 'changelog'),
     ({'changelog': STEPS_ELSEWHERE}, 'changelog'),
     ({'changelog': CHANGELOG.replace('# Changelog\n', '# Changelog\n\n## Unreleased\n\n### Changes\n')}, 'changelog'),
+    ({'changelog': CHANGELOG.replace('None beyond the sync.\n', '1. Add a section to TODO.\n')}, 'update steps'),
 ], ids=['pyproject', 'uv-lock', 'design-heading', 'todo', 'todo-upgrade', 'readme-tag', 'tools-tag',
-        'missing-tools-tag', 'no-changelog', 'no-changelog-section', 'no-update-steps', 'unreleased-left'])
+        'missing-tools-tag', 'no-changelog', 'no-changelog-section', 'no-update-steps', 'unreleased-left',
+        'uncited-step'])
 def test_prep_fails_when_any_release_metadata_item_drifts(release, capsys, override, failing):
     """Each release-prep check fails independently when its file still carries an older tag or version."""
     _write_prep_files(release.release, **override)
@@ -534,3 +537,46 @@ def test_prep_fails_when_any_release_metadata_item_drifts(release, capsys, overr
     assert status == 1
     assert results[failing] == 'FAIL'
     assert all(value == 'PASS' for key, value in results.items() if key != failing)
+
+
+@pytest.mark.parametrize(('step', 'cited'), [
+    ('Run `.agents/tools/sync.py . --ref v1.1.0` on a work branch.', True),
+    ('Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit.', True),
+    ('Add the section that conformance rule `todo-sections` names.', True),
+    ('Reduce the Gates line of AGENTS.md (checklist item 2).', True),
+    ('Add a section to TODO.', False),
+    ('Follow the conformance rules.', False),
+], ids=['sync', 'gates', 'rule', 'checklist', 'uncited', 'vague'])
+def test_an_update_step_is_standard_or_cites_its_requirement(step, cited):
+    """A step that changes a project's own files names the rule or the checklist item that holds it."""
+    section = f'### Changes\n\n- A change.\n\n### Update steps\n\n1. {step}\n\n### Notes\n\n2. Not a step.\n'
+    assert release_check.uncited_steps(section) == ([] if cited else [step])
+
+
+@pytest.mark.parametrize('recorded', [True, False], ids=['in-lineage', 'missing'])
+def test_prep_requires_a_lineage_entry_for_each_test_that_the_release_removed(release, capsys, recorded):
+    """A test of the previous release that the new one removed needs an entry, so a project's audit can map it."""
+    (release.release / 'tests').mkdir()
+    (release.release / 'tests/test_tool.py').write_text(
+        'def test_kept():\n    pass\n\n\ndef test_gone():\n    pass\n\nPROBE = """\ndef test_probe():\n"""\n',
+        encoding='utf-8')
+    git(release.release, 'add', 'tests')
+    git(release.release, 'commit', '-q', '-m', 'tests')
+    git(release.release, 'tag', '-a', '-m', 'v1.0.0', 'v1.0.0')
+    (release.release / 'tests/test_tool.py').write_text('def test_kept():\n    pass\n', encoding='utf-8')
+    entries = {'test_gone': {'since': 'v1.1.0', 'now': [], 'note': 'Retired.'}} if recorded else {}
+    (release.release / 'tests/lineage.json').write_text(json.dumps({'tests': entries}), encoding='utf-8')
+    git(release.release, 'add', 'tests')
+    git(release.release, 'commit', '-q', '-m', 'remove a test')
+    _write_prep_files(release.release)
+    status, results = release.run('prep', capsys)
+    assert results['lineage'] == ('PASS' if recorded else 'FAIL')
+    assert status == (0 if recorded else 1)
+
+
+def test_the_previous_release_is_the_newest_tag_below_the_version(release):
+    """Only release tags count, ordered as numbers, and none at or above the version."""
+    for tag in ('v0.9.0', 'v0.10.0', 'v1.1.0', 'v2.0.0', 'latest'):
+        git(release.repo, 'tag', tag)
+    assert release_check.previous_release(release.repo, VERSION) == 'v0.10.0'
+

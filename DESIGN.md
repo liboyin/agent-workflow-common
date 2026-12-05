@@ -287,3 +287,16 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - `check_docs.py` keeps one Markdown model for its checks and for `close_task.py`. Indented code and a fence inside a block quote are code in both. A tool that edits links must not edit code.
 - `worktree_gates.py land` runs the evidence commit's `check_docs.py`, because the gates run before the evidence exists. The check uses the commit's own copy, as the gates use the tip's own script.
 - A release branch starts from local `main`, which may hold reviewed work that landed but was not pushed. `release_check.py land` needs remote `main` below local `main`, so that the push of `main` fast-forwards.
+
+## 14. Decisions for v5.4.0
+
+<a id="d43"></a>**D43: friction from youtube-whisperer's switch-over to `v5.3.1`.** The user accepted these proposals on 5 December 2026, after the switch-over of youtube-whisperer from its own copies (its T6).
+
+- What a project must change was recorded as a history of changes, in the changelog's update steps and in completion records. A project that installs after a long gap had to replay that history, and missed a step of `v5.0.0`.
+- A conformance check of the project's end state replaces those steps where a tool can decide. A short cumulative checklist in `.agents/README.md` holds the steps that need judgment. `release_check.py prep` requires each new requirement on a project's own files to have one or the other.
+- A lineage file records each test that a release renames or retires. A project's audit of its old tests then needs a hand probe only for an unmatched test.
+- A tool repoints the links to a moved heading. A link text that is exactly the old file name changes with it, and the documentation check counts that as a change of the destination only.
+- A synced file installed unchanged needs no second diff review in the project. A first install still needs the review of what it removes from the old copies.
+- `scripts/run-gates.sh` is the one list of the gates. AGENTS.md named them too, and the two drifted apart.
+- A completion record holds evidence, not instructions for future work.
+

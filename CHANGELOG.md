@@ -12,6 +12,24 @@ This file lists the changes of each release and the update steps that a project 
 
 The sections before `v5.2.0` restate the messages of their tags.
 
+## Unreleased
+
+### Changes
+
+- WORKFLOW.md: a synced file that `sync.py` installs unchanged needs no diff review in the project. A first install still needs the review of the lines that it removes from the old copies ([D43](DESIGN.md#d43), [T57](tasks/closed/T57.md)).
+- WORKFLOW.md: `scripts/run-gates.sh` is the one list of the gates. AGENTS.md names only what a project adds to the default script or changes in it. The AGENTS.md template follows ([T57](tasks/closed/T57.md)).
+- WORKFLOW.md: a completion record holds evidence. An instruction or a mapping that future work needs moves into the document that owns it ([T57](tasks/closed/T57.md)).
+- `sync.py --check` also runs the conformance rules of the new synced `.agents/tools/conformance.py` on the project's own files. `.agents/README.md`'s new section "Conform to the release" lists the rules and a checklist of the steps that need judgment. A project skips a rule in `agent-workflow.json`, with a reason ([D43](DESIGN.md#d43), [T58](tasks/closed/T58.md)).
+- `.agents/tools/relink.py`, a new synced tool, repoints every link to a moved file or heading. A label that is only the old file's name follows, and `check_docs.py` counts neither change as a changed line ([D43](DESIGN.md#d43), [T60](tasks/closed/T60.md)).
+- `scripts/audit_tests.py` maps a project's old tests of the shared tools to the tests of the release, through `tests/lineage.json`. `release_check.py prep` requires a lineage entry for each test that a release removes ([D43](DESIGN.md#d43), [T59](tasks/closed/T59.md)).
+- `scripts/release_check.py prep` requires each update step to be standard or to cite its conformance rule or checklist item ([T58](tasks/closed/T58.md)).
+
+### Update steps
+
+1. Run `.agents/tools/sync.py . --ref <tag>` on a work branch, then `.agents/tools/sync.py --check`. Fix each problem that a conformance rule reports, or skip the rule in `agent-workflow.json` with a reason.
+2. In AGENTS.md, reduce the Gates line to what the project adds to the default `scripts/run-gates.sh` or changes in it (checklist item 2).
+3. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change.
+
 ## v5.3.1
 
 ### Changes

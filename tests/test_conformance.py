@@ -1,0 +1,164 @@
+"""Exercise the conformance rules of sync.py --check on owned projects, never a real checkout."""
+
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+TOOLS = Path(__file__).resolve().parents[1] / '.agents' / 'tools'
+SPEC = importlib.util.spec_from_file_location('conformance', TOOLS / 'conformance.py')
+conformance = importlib.util.module_from_spec(SPEC)
+sys.modules['conformance'] = conformance
+SPEC.loader.exec_module(conformance)
+
+AGENTS = '# Project\n\n- All agents MUST read [WORKFLOW.md](WORKFLOW.md).\n'
+TODO = '# TODO\n\n## Open tasks\n\n## Deferred findings\n'
+GATES = '#! /bin/bash\nset -euo pipefail\n.agents/tools/sync.py --check\nruff check .\n'
+
+
+@pytest.fixture
+def project(tmp_path):
+    """Provide an owned project whose own files meet every rule."""
+    root = tmp_path / 'project'
+    (root / 'scripts').mkdir(parents=True)
+    (root / 'tasks').mkdir()
+    (root / 'AGENTS.md').write_text(AGENTS, encoding='utf-8')
+    (root / 'tasks/TODO.md').write_text(TODO, encoding='utf-8')
+    gates = root / 'scripts/run-gates.sh'
+    gates.write_text(GATES, encoding='utf-8')
+    gates.chmod(0o755)
+    (root / 'README.md').write_text('Run `scripts/run-gates.sh` and `scripts/update-dependencies.sh`.\n',
+                                    encoding='utf-8')
+    return root
+
+
+def test_a_conforming_project_has_no_problem(project):
+    """A project that meets every rule passes, so each problem below comes from its one change."""
+    assert conformance.check(project, {}) == []
+
+
+@pytest.mark.parametrize(('change', 'expected'), [
+    ('missing', ['gate-script: scripts/run-gates.sh is missing; write it from the default script']),
+    ('symlink', ['gate-script: scripts/run-gates.sh is missing; write it from the default script']),
+    ('not-executable', ['gate-script: scripts/run-gates.sh is not executable; run chmod +x']),
+    ('no-sync-check', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
+], ids=['missing', 'symlink', 'not-executable', 'no-sync-check'])
+def test_the_gate_script_must_exist_run_and_check_the_synced_files(project, tmp_path, change, expected):
+    """The one gate command is a regular executable file that runs the check of the synced files."""
+    gates = project / 'scripts/run-gates.sh'
+    if change == 'missing':
+        gates.unlink()
+    elif change == 'symlink':
+        (tmp_path / 'elsewhere.sh').write_text(GATES, encoding='utf-8')
+        gates.unlink()
+        gates.symlink_to(tmp_path / 'elsewhere.sh')
+    elif change == 'not-executable':
+        gates.chmod(0o644)
+    else:
+        gates.write_text(GATES.replace('.agents/tools/sync.py --check\n', ''), encoding='utf-8')
+    problems = conformance.check(project, {})
+    assert len(problems) == len(expected)
+    assert all(problem.startswith(prefix) for problem, prefix in zip(problems, expected))
+
+
+@pytest.mark.parametrize(('text', 'missing'), [
+    (None, ['tasks/TODO.md is missing']),
+    ('# TODO\n\n## Open tasks\n', ['lacks the heading "## Deferred findings"']),
+    ('# TODO\n\n## Deferred findings\n', ['lacks the heading "## Open tasks"']),
+    ('# TODO\n\n### Open tasks\n\n## Deferred findings later\n',
+     ['lacks the heading "## Open tasks"', 'lacks the heading "## Deferred findings"']),
+], ids=['missing', 'no-deferred-findings', 'no-open-tasks', 'near-misses'])
+def test_the_todo_index_must_hold_both_sections(project, text, missing):
+    """TODO holds the index of open tasks and the index of deferred findings, each under its exact heading."""
+    path = project / 'tasks/TODO.md'
+    if text is None:
+        path.unlink()
+    else:
+        path.write_text(text, encoding='utf-8')
+    problems = conformance.check(project, {})
+    assert len(problems) == len(missing)
+    assert all(problem.startswith('todo-sections: ') and part in problem for problem, part in zip(problems, missing))
+
+
+def test_a_trailing_space_after_a_todo_heading_still_counts(project):
+    """Trailing whitespace does not change a Markdown heading, so it does not fail the rule."""
+    (project / 'tasks/TODO.md').write_text('## Open tasks  \n## Deferred findings\t\n', encoding='utf-8')
+    assert conformance.check(project, {}) == []
+
+
+@pytest.mark.parametrize('text', [None, '# Project\n\nRead WORKFLOW.md.\n', '[rules](docs/WORKFLOW.md)\n'],
+                         ids=['missing', 'no-link', 'other-file'])
+def test_agents_md_must_link_to_workflow_md(project, text):
+    """AGENTS.md tells every agent to read WORKFLOW.md, through a link that the documentation check resolves."""
+    path = project / 'AGENTS.md'
+    if text is None:
+        path.unlink()
+    else:
+        path.write_text(text, encoding='utf-8')
+    problems = conformance.check(project, {})
+    assert len(problems) == 1
+    assert problems[0].startswith('agents-link: AGENTS.md')
+
+
+def test_a_link_to_a_heading_of_workflow_md_counts(project):
+    """A link to a section of WORKFLOW.md is still a link to it."""
+    (project / 'AGENTS.md').write_text('Read [the rules](WORKFLOW.md#scope-and-decisions).\n', encoding='utf-8')
+    assert conformance.check(project, {}) == []
+
+
+@pytest.mark.parametrize(('name', 'line', 'what'), [
+    ('README.md', 'Run ./run-gates.sh first.', 'run-gates.sh at the root'),
+    ('.dockerignore', 'run-gates.sh', 'run-gates.sh at the root'),
+    ('Dockerfile', '# uv sync (update-dependencies.sh)', 'update-dependencies.sh at the root'),
+    ('AGENTS.md', 'The gate is `./check-coverage.sh`.', 'check-coverage.sh'),
+    ('README.md', 'Run ../agent-workflow-common/tools/check_docs.py.', 'the tools of an agent-workflow-common'),
+    ('.github/workflows/ci.yml', '      - run: ./run-gates.sh', 'run-gates.sh at the root'),
+], ids=['readme', 'dockerignore', 'dockerfile', 'agents', 'clone-tools', 'ci'])
+def test_a_retired_path_is_reported_with_its_line_and_its_new_place(project, name, line, what):
+    """A file that names commands or paths for people and builds must not name a path that a release retired."""
+    path = project / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    previous = path.read_text(encoding='utf-8') if path.exists() else ''
+    path.write_text(previous + line + '\n', encoding='utf-8')
+    number = len((previous + line).splitlines())
+    problems = conformance.check(project, {})
+    assert len(problems) == 1
+    assert problems[0].startswith(f'retired-paths: {name}:{number} names {what}')
+    assert '; it is ' in problems[0]
+
+
+def test_current_paths_and_other_files_are_not_reported(project):
+    """The current paths are no retired ones, and a file outside the reference files is not read."""
+    (project / 'README.md').write_text(
+        'scripts/run-gates.sh, scripts/update-dependencies.sh, my-run-gates.sh and .agents/tools/check_coverage.py\n',
+        encoding='utf-8',
+    )
+    (project / 'tasks/closed').mkdir()
+    (project / 'tasks/closed/T1.md').write_text('We ran ./check-coverage.sh.\n', encoding='utf-8')
+    (project / '.github/workflows').mkdir(parents=True)
+    (project / '.github/workflows/notes.txt').write_text('./run-gates.sh\n', encoding='utf-8')
+    assert conformance.check(project, {}) == []
+
+
+def test_a_skipped_rule_does_not_run(project):
+    """A rule that the configuration skips, with a reason, reports nothing."""
+    (project / 'tasks/TODO.md').unlink()
+    config = {'conformance': {'skip': {'todo-sections': 'Tasks live in an issue tracker.'}}}
+    assert conformance.check(project, config) == []
+
+
+@pytest.mark.parametrize(('table', 'message'), [
+    ([], 'conformance must be an object with only a skip object'),
+    ({'skip': {}, 'extra': 1}, 'conformance must be an object with only a skip object'),
+    ({'skip': ['todo-sections']}, 'conformance.skip must map each rule to its reason'),
+    ({'skip': {'no-such-rule': 'why'}}, "conformance.skip names 'no-such-rule', which is no rule"),
+    ({'skip': {'todo-sections': ' '}}, 'conformance.skip gives todo-sections no reason'),
+    ({'skip': {'todo-sections': None}}, 'conformance.skip gives todo-sections no reason'),
+], ids=['not-object', 'extra-key', 'skip-list', 'unknown-rule', 'blank-reason', 'no-reason'])
+def test_an_invalid_skip_is_a_problem_and_skips_nothing(project, table, message):
+    """A skip without a reason, or of a rule that does not exist, fails, and the rules still run."""
+    (project / 'tasks/TODO.md').unlink()
+    problems = conformance.check(project, {'conformance': table})
+    assert any(message in problem for problem in problems)
+    assert any(problem.startswith('todo-sections: ') for problem in problems)

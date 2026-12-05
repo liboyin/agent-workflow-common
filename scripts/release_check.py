@@ -8,7 +8,10 @@ as ``PASS``, ``WAIT`` or ``FAIL`` with its evidence, and exits 0 only when every
   metadata of step 1 offline (no network or ``gh``): ``pyproject.toml`` and ``uv.lock`` set the version,
   ``DESIGN.md`` has a ``Decisions for VERSION`` heading, ``tasks/TODO.md`` names ``VERSION``, the example
   tags in ``README.md`` and ``.agents/README.md`` match ``VERSION``, and ``CHANGELOG.md`` has a ``## VERSION``
-  section with an ``### Update steps`` heading and no ``## Unreleased`` section.
+  section with an ``### Update steps`` heading and no ``## Unreleased`` section. Each numbered update step
+  either names ``sync.py``, ``run-gates.sh`` or ``check_docs.py``, or cites the ``conformance rule `NAME```
+  or the ``checklist item N`` of ``.agents/README.md`` that holds its requirement. Each test of the previous
+  release that the version removed has an entry in ``tests/lineage.json``.
 - ``ci``: after the release branch is pushed and its draft pull request to ``main`` is opened. The local
   branch ``release/VERSION`` exists, and its tip, the evidence commit, has one parent and sets the version in
   ``pyproject.toml``. The remote branch points to that commit. In the GitHub repository that the remote's URL
@@ -52,6 +55,18 @@ _UV_LOCK_VERSION_RE = re.compile(
 )
 _README_TAG_RE = re.compile(r'such as `(v\d+\.\d+\.\d+)`')
 _REF_TAG_RE = re.compile(r'--ref (v\d+\.\d+\.\d+)')
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+_WROTE_BYTECODE, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+try:
+    import audit_tests  # noqa: E402
+finally:
+    sys.dont_write_bytecode = _WROTE_BYTECODE
+_STEP_RE = re.compile(r'^\d+\. (.*)$', re.MULTILINE)
+# A step that names one of these is a standard step of every update: the sync, the checks and the commit.
+_STANDARD_STEP = ('sync.py', 'run-gates.sh', 'check_docs.py')
+_CITATION_RE = re.compile(r'conformance rule `[a-z-]+`|checklist item \d+')
 _TODO_UPGRADE_RE = re.compile(r'Update the switched-over projects to `(v\d+\.\d+\.\d+)`')
 _GITHUB_RE = re.compile(r'(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+?)(?:\.git)?/?')
 
@@ -241,6 +256,59 @@ def _checked_out(repo: Path, branch: str) -> list[str]:
     return found
 
 
+def uncited_steps(section: str) -> list[str]:
+    """Return each numbered update step of a changelog section that is not standard and cites no requirement.
+
+    A step that changes a project's own files cites the conformance rule or the checklist item of
+    ``.agents/README.md`` that holds its requirement, so that a project after a long gap finds it there.
+    """
+    block = re.search(r'^### Update steps[ \t]*\n(.*?)(?=^### |\Z)', section, re.MULTILINE | re.DOTALL)
+    if block is None:
+        return []
+    return [step for step in _STEP_RE.findall(block.group(1))
+            if not any(name in step for name in _STANDARD_STEP) and _CITATION_RE.search(step) is None]
+
+
+def _version_key(tag: str) -> tuple[int, int, int] | None:
+    """Return a release tag's version as numbers for ordering, or None if it is no ``vX.Y.Z`` tag."""
+    match = _VERSION_RE.fullmatch(tag)
+    if match is None:
+        return None
+    major, minor, patch = match[1].split('.')
+    return int(major), int(minor), int(patch)
+
+
+def _tests_at(repo: Path, commit: str) -> set[str]:
+    """Return the names of the tests in ``tests/test_*.py`` at ``commit``."""
+    names: set[str] = set()
+    for path in _git(repo, 'ls-tree', '-r', '--name-only', commit, '--', 'tests').splitlines():
+        if re.fullmatch(r'tests/test_[^/]*\.py', path):
+            names |= audit_tests.test_names(_git(repo, 'show', f'{commit}:{path}'))
+    return names
+
+
+def previous_release(repo: Path, version: str) -> str | None:
+    """Return the newest tag ``vX.Y.Z`` below ``version``, or None if there is none."""
+    key = _version_key(version)
+    tags = [(_version_key(tag), tag) for tag in _git(repo, 'tag', '--list', 'v*').split()]
+    older = [(found, tag) for found, tag in tags if found is not None and key is not None and found < key]
+    return max(older)[1] if older else None
+
+
+def lineage_result(repo: Path, commit: str, version: str) -> Result:
+    """Check that each test of the previous release that ``commit`` removed has an entry in the lineage file."""
+    previous = previous_release(repo, version)
+    if previous is None:
+        return Result('PASS', 'lineage', f'no release below {version}, so no test was removed')
+    removed = _tests_at(repo, previous) - _tests_at(repo, commit)
+    lineage = json.loads(_git(repo, 'show', f'{commit}:{audit_tests.LINEAGE}')) if removed else {'tests': {}}
+    missing = sorted(removed - set(lineage.get('tests', {})))
+    if missing:
+        return Result('FAIL', 'lineage', f'{audit_tests.LINEAGE} lacks the tests removed since {previous}: {missing}')
+    detail = f'{audit_tests.LINEAGE} names each of the {len(removed)} tests removed since {previous}'
+    return Result('PASS', 'lineage', detail)
+
+
 def prep_checks(repo: Path, commit: str, version: str, number: str) -> list[Result]:
     """Check the local release-preparation metadata committed at ``commit`` without network or ``gh``."""
     pyproject = _PYPROJECT_VERSION_RE.search(_git(repo, 'show', f'{commit}:pyproject.toml'))
@@ -270,6 +338,9 @@ def prep_checks(repo: Path, commit: str, version: str, number: str) -> list[Resu
     else:
         changelog_detail = f'CHANGELOG.md lacks a "## {version}" section with an "### Update steps" heading'
     steps = steps and not unreleased
+    uncited = uncited_steps(section.group(1)) if section is not None else []
+    uncited_detail = (f'CHANGELOG.md update steps cite no conformance rule or checklist item: {uncited}' if uncited
+                      else 'each update step of CHANGELOG.md is standard or cites its requirement')
     readme_tags = _README_TAG_RE.findall(readme)
     tools_tags = _REF_TAG_RE.findall(tools_readme)
     return [
@@ -289,6 +360,8 @@ def prep_checks(repo: Path, commit: str, version: str, number: str) -> list[Resu
             f'.agents/README.md example tags are {tools_tags or "absent"}, expected [{version}]',
         ),
         Result('PASS' if steps else 'FAIL', 'changelog', changelog_detail),
+        Result('FAIL' if uncited else 'PASS', 'update steps', uncited_detail),
+        lineage_result(repo, commit, version),
     ]
 
 

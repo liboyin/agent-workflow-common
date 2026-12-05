@@ -19,7 +19,8 @@ environment variable ``CHECK_DOCS_BASE`` if it is set and not empty, and otherwi
 ``worktree_gates.py prepare`` sets that variable to the candidate's base when it runs the gates, so committed
 edits stay in scope without a change to ``scripts/run-gates.sh``. A CI job can set it to its own base.
 A line whose only change is the destination of a link does not count as changed, so that a moved file
-does not bring the old text that links to it back into scope.
+does not bring the old text that links to it back into scope. A label that is only a Markdown file's name,
+such as ``AGENTS.md``, may change with it, as ``relink.py`` changes it.
 
 Configuration: the optional ``check_docs`` object of ``agent-workflow.json`` at the root of the
 repository. Every key is optional.
@@ -88,6 +89,8 @@ _SCHEME = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*:')
 _SENTENCE_END = re.compile(r'[.!?]["\')*_\]]*\s+')
 _SLASH = re.compile(r'(?<![\w/.:-])[A-Za-z][\w-]*/[A-Za-z][\w-]*(?![\w/.-])')
 _HEADING = re.compile(r'#+\s+(.*)')
+# A link label that is only a Markdown file's name, in code or not.
+_FILE_LABEL = re.compile(r'(`?)[\w.-]+\.md\1')
 # An HTML anchor such as <a id="d54"></a> defines the anchor its id or name gives, unchanged.
 _HTML_ANCHOR = re.compile(r'''<a\s(?:[^>]*\s)?(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)')''', re.IGNORECASE)
 _HUNK = re.compile(r'@@ -\S+ \+(\d+)(?:,(\d+))? @@')
@@ -262,11 +265,15 @@ def changed_lines(repo: Path, base: str = 'HEAD') -> tuple[dict[str, set[int]], 
 
 
 def _without_destinations(line: str) -> str:
-    """Return a line with the destination of each inline link and link definition removed."""
+    """Return a line with the destination of each inline link and link definition removed.
+
+    A label that is only a Markdown file's name, such as ``AGENTS.md`` in code or not, is removed too, so that
+    repointing a link to another file with ``relink.py`` changes no text that the style rules judge.
+    """
     definition = _DEFINITION.match(line)
     if definition:
         return f'[{definition[1]}]:'
-    return _LINK.sub(lambda match: f'[{match[1]}]()', line)
+    return _LINK.sub(lambda match: '[]()' if _FILE_LABEL.fullmatch(match[1]) else f'[{match[1]}]()', line)
 
 
 def classify(text: str) -> list[tuple[int, str, str]]:
