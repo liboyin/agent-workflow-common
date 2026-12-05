@@ -103,6 +103,10 @@ These rules settle conflicts between documents:
 - New or changed non-test functions, methods and classes MUST have docstrings. A docstring covers the purpose and any non-obvious contracts, side effects or constraints.
 - Comments explain non-obvious reasons or trade-offs.
 - A completion record holds evidence. If future work needs an instruction or a mapping from a record, move it into the document that owns it, in the same change.
+- Structure documentation, governance files included, for progressive disclosure. An agent's context window is limited, and text that its current work does not need crowds out the text that it does.
+  - The documents that every agent reads hold only what every task needs. For each specialized activity, such as testing, a review or a release, they name the document or section that owns it.
+  - Keep the rules and procedures of one activity together in the document that owns it, so an agent reads them when it starts that activity.
+  - Do not add to a document that every agent reads what only one activity needs. Move such text to its owner, and leave a link.
 
 # Governance Files
 

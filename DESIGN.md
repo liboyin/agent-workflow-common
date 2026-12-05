@@ -299,3 +299,9 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - A synced file installed unchanged needs no second diff review in the project. A first install still needs the review of what it removes from the old copies.
 - `scripts/run-gates.sh` is the one list of the gates. AGENTS.md named them too, and the two drifted apart.
 - A completion record holds evidence, not instructions for future work.
+
+<a id="d44"></a>**D44: progressive disclosure of documentation.** The user set this guideline on 5 December 2026, before `v5.4.0`.
+
+- All documentation, governance files included, is structured so that an agent receives the information of one activity, such as testing or a release, when it works on that activity.
+- The documents that every agent reads route to the rest, and do not fill an agent's context window with text that its current work does not need.
+- WORKFLOW.md states the rule under Documentation, and the project review checks it as a lens of its own.

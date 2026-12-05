@@ -15,7 +15,7 @@ The review is read-only on the repository. Run any probe or experiment that need
 - **Large repositories (2 to 3 broad lenses plus synthesis):** Split the review only when repository size prevents one reviewer from reading everything deeply. Group related concerns into two or three complementary lenses rather than one reviewer for each question, then run one synthesis pass to deduplicate and connect findings:
   1. **Correctness, consistency and assumptions:** code, tests, public contracts, configuration and open tasks against [DESIGN.md](../../../DESIGN.md) and the docs.
   2. **Architecture, proportion and speed:** duplication, over-defensiveness, assumption-changing simplifications and gate or runtime bottlenecks.
-  3. **Ergonomics and documentation:** onboarding, clarity, conciseness, stale wording, governance friction and procedures that could become scripts or skills.
+  3. **Ergonomics and documentation:** onboarding, clarity, conciseness, stale wording, progressive disclosure, governance friction and procedures that could become scripts or skills.
 
 ## Procedure
 
@@ -34,8 +34,9 @@ Then sweep the repository with these open questions. They set the minimum covera
 5. **Simplification:** If you are allowed to make reasonable changes to current assumptions, what parts of the repository or workflow would become significantly simpler?
 6. **Speed:** Where can code, gates, mutation runs or review loops be accelerated without weakening core guarantees?
 7. **Ergonomics:** Which documents, CLI messages or workflow steps can be rewritten for greater clarity, simplicity and conciseness?
-8. **Written procedures:** Which written procedures would work better as a script or skill? What would the script or skill improve?
-9. **Open tasks:** Does each [open task](../../../tasks/open/) still address a current need, and does its proposed approach still fit? Which tasks should the user revise, combine, defer or close?
+8. **Progressive disclosure:** Does each document that every agent reads hold only what every task needs, and route to the owner of each activity, such as testing, a review or a release? Which text loads into an agent's context before its work needs it, and where should it move?
+9. **Written procedures:** Which written procedures would work better as a script or skill? What would the script or skill improve?
+10. **Open tasks:** Does each [open task](../../../tasks/open/) still address a current need, and does its proposed approach still fit? Which tasks should the user revise, combine, defer or close?
 
 ### 3. Verify and classify
 
