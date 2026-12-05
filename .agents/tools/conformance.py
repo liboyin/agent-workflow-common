@@ -163,12 +163,19 @@ def _directory_files(project: Path, directory: str, suffixes: tuple[str, ...] | 
     """Return the names of the files directly in ``directory`` that end in one of ``suffixes``, or all if None.
 
     A directory that is a symlink, or lies below one, counts as missing, so no rule reads outside the project.
+    An environment file, such as ``.env``, ``.env.local`` or ``dev.env``, is never listed, because it can hold
+    secrets that no agent may read.
     """
     path = project / directory
     if not path.is_dir() or path.is_symlink() or common.has_symlink_parent(project, directory):
         return []
     return sorted(f'{directory}/{entry.name}' for entry in path.iterdir()
-                  if suffixes is None or entry.suffix in suffixes)
+                  if not _is_environment_file(entry.name) and (suffixes is None or entry.suffix in suffixes))
+
+
+def _is_environment_file(name: str) -> bool:
+    """Return whether ``name`` is an environment file: ``.env``, ``.env.<anything>`` or ``<anything>.env``."""
+    return name.startswith('.env.') or name.endswith('.env')
 
 
 def retired_paths(project: Path, config: dict[str, object]) -> list[str]:

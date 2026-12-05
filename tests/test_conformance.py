@@ -230,6 +230,22 @@ def test_a_symlinked_dev_container_directory_is_not_listed(project, tmp_path, mo
     assert project / '.devcontainer' not in listed
 
 
+@pytest.mark.parametrize('name', ['.env', '.env.local', 'dev.env'])
+def test_an_environment_file_in_the_dev_container_is_never_opened(project, monkeypatch, name):
+    """An environment file can hold secrets, so the rule never opens one, whatever it would name."""
+    (project / '.devcontainer').mkdir()
+    (project / '.devcontainer' / name).write_text('./run-gates.sh\n', encoding='utf-8')
+    (project / '.devcontainer/postCreateCommand.sh').write_text('./run-gates.sh\n', encoding='utf-8')
+    opened = []
+    real_open = Path.open
+    monkeypatch.setattr(
+        Path, 'open', lambda path, *args, **kwargs: opened.append(path.name) or real_open(path, *args, **kwargs),
+    )
+    problems = conformance.check(project, {})
+    assert name not in opened
+    assert [problem.split(':')[1].strip() for problem in problems] == ['.devcontainer/postCreateCommand.sh']
+
+
 def test_current_paths_and_other_files_are_not_reported(project):
     """The current paths are no retired ones, and a file outside the reference files is not read."""
     (project / 'README.md').write_text(
