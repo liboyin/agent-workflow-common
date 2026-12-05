@@ -12,7 +12,7 @@ This file lists the changes of each release and the update steps that a project 
 
 The sections before `v5.2.0` restate the messages of their tags.
 
-## Unreleased
+## v5.4.0
 
 ### Changes
 
