@@ -256,13 +256,34 @@ def test_land_passes_once_main_is_free_and_matches_the_remote(release, capsys):
     assert set(results) == {'evidence', 'version', 'pushed', 'pull request', 'ci', 'main', 'fast-forward', 'checkout'}
 
 
-def test_land_fails_when_local_main_differs_from_the_remote_or_cannot_fast_forward(release, capsys):
-    """Local main must be the remote base that the release fast-forwards."""
+def test_land_passes_above_work_that_landed_but_was_not_pushed(release, capsys):
+    """A release branch may start from a local main that holds reviewed, unpushed work (T55)."""
+    release.push_branch()
+    git(release.repo, 'switch', '-q', '--detach')
+    git(release.repo, 'branch', '-f', 'main', f'{release.evidence}~1')
+    status, results = release.run('land', capsys)
+    assert (status, results['main'], results['fast-forward']) == (0, 'PASS', 'PASS')
+
+
+def test_land_fails_when_local_main_cannot_fast_forward_to_the_release(release, capsys):
+    """A commit on local main that the release branch lacks would be lost by the landing."""
     release.push_branch()
     git(release.repo, 'commit', '-q', '--allow-empty', '-m', 'unpushed on main')
     git(release.repo, 'switch', '-q', '--detach')
     status, results = release.run('land', capsys)
-    assert (status, results['main'], results['fast-forward']) == (1, 'FAIL', 'FAIL')
+    assert (status, results['main'], results['fast-forward']) == (1, 'PASS', 'FAIL')
+
+
+def test_land_fails_when_local_main_lacks_the_remote_main(release, capsys):
+    """A remote main that moved on would make the push of main fail, so the landing waits for it."""
+    release.push_branch()
+    git(release.repo, 'switch', '-q', 'main')
+    git(release.repo, 'commit', '-q', '--allow-empty', '-m', 'pushed by someone else')
+    git(release.repo, 'push', '-q', 'origin', 'main')
+    git(release.repo, 'reset', '-q', '--hard', 'HEAD~1')
+    git(release.repo, 'switch', '-q', '--detach')
+    status, results = release.run('land', capsys)
+    assert (status, results['main'], results['fast-forward']) == (1, 'FAIL', 'PASS')
 
 
 def test_land_fails_when_the_remote_has_no_main(release, capsys):

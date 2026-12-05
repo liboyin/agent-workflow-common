@@ -16,8 +16,9 @@ as ``PASS``, ``WAIT`` or ``FAIL`` with its evidence, and exits 0 only when every
   evidence commit itself. The newest run of ``CI.yaml`` for that commit in that pull request succeeded, and the
   base that it merged is an ancestor of the evidence commit. A remote
   tag of the version, if any, is annotated and points to that commit.
-- ``land``: before ``worktree_gates.py land``. Every check of ``ci``, and local ``main`` equals remote
-  ``main``, is an ancestor of the evidence commit, and no worktree has it checked out.
+- ``land``: before ``worktree_gates.py land``. Every check of ``ci``, and local ``main`` contains remote
+  ``main``, is an ancestor of the evidence commit, and no worktree has it checked out. Local ``main`` may hold
+  reviewed work that landed but was not pushed, because the release branch starts from it.
 - ``tag``: after ``main`` is pushed and the tag is created. Remote ``main`` points to the evidence commit, and
   the local tag is annotated and points to it. A remote tag, if any, is annotated and points to it too.
 - ``published``: after the tag is pushed. Every check of ``tag``, and the remote tag exists.
@@ -221,6 +222,14 @@ def _equal(name: str, actual: str | None, expected: str, what: str) -> Result:
     return Result('FAIL', name, f'{what} is {actual or "absent"}, not {expected}')
 
 
+def _ancestor(repo: Path, ancestor: str, descendant: str) -> bool:
+    """Return whether ``ancestor`` is an ancestor of ``descendant``, or the same commit."""
+    return subprocess.run(
+        ['git', 'merge-base', '--is-ancestor', ancestor, descendant], cwd=repo, stdin=subprocess.DEVNULL,
+        capture_output=True,
+    ).returncode == 0
+
+
 def _checked_out(repo: Path, branch: str) -> list[str]:
     """Return the worktrees that have the local branch checked out."""
     paths, found = '', []
@@ -335,12 +344,15 @@ def check(repo: Path, version: str, stage: str, remote: str = 'origin') -> list[
         remote_main = remote_sha.get('refs/heads/main')
         if remote_main is None:
             results.append(Result('FAIL', 'main', f'{remote} has no branch main'))
+        elif main is None:
+            results.append(Result('FAIL', 'main', 'there is no local branch main'))
         else:
-            results.append(_equal('main', main, remote_main, 'local main'))
+            # Local main may hold reviewed work that landed but was not pushed, below the release branch.
+            contains = _ancestor(repo, remote_main, main)
+            results.append(Result('PASS' if contains else 'FAIL', 'main', f'local main {main} '
+                                  f'{"contains" if contains else "does not contain"} {remote}/main {remote_main}'))
         if main is not None:
-            ancestor = subprocess.run(
-                ['git', 'merge-base', '--is-ancestor', main, evidence], cwd=repo, stdin=subprocess.DEVNULL,
-            ).returncode == 0
+            ancestor = _ancestor(repo, main, evidence)
             results.append(Result('PASS' if ancestor else 'FAIL', 'fast-forward', f'main {main} is '
                                   f'{"" if ancestor else "not "}an ancestor of {evidence}'))
         users = _checked_out(repo, 'main')
