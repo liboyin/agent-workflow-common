@@ -19,7 +19,7 @@ The sections before `v5.2.0` restate the messages of their tags.
 - WORKFLOW.md says that recording an accepted decision as implemented is not a rule-changing governance edit ([D41](DESIGN.md#d41), [T48](tasks/closed/T48.md)).
 - `.agents/tools/close_task.py`, a new synced tool, moves a closed task's file, removes its index line and fixes the links that the move broke. `tasks/README.md`'s closing steps use it ([T49](tasks/closed/T49.md)).
 - `check_docs.py` says how to fix a flagged line in a file under `changed_lines_only` ([T50](tasks/closed/T50.md)).
-- `mutate.py` reports a mutant whose old text no longer occurs exactly once as `STALE`, and still runs the others ([T51](tasks/closed/T51.md)).
+- `mutate.py` reports a mutant whose old text no longer occurs exactly once as `STALE`, and still runs the others. Such a run now exits 1 with a report, where it exited 2 with none ([T51](tasks/closed/T51.md)).
 
 ### Update steps
 
