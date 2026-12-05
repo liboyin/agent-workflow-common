@@ -12,7 +12,7 @@ This file lists the changes of each release and the update steps that a project 
 
 The sections before `v5.2.0` restate the messages of their tags.
 
-## Unreleased
+## v5.3.0
 
 ### Changes
 
@@ -23,7 +23,10 @@ The sections before `v5.2.0` restate the messages of their tags.
 
 ### Update steps
 
-None beyond the sync.
+1. Run `.agents/tools/sync.py . --ref v5.3.0` on a work branch.
+2. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change.
+
+The release changes nothing else in a project's own files.
 
 ## v5.2.0
 

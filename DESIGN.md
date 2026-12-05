@@ -271,7 +271,7 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - A relative `--source` path is resolved from the caller's directory, because Git fetches from the sync's own temporary repository.
 - `worktree_gates.py land` refuses a branch that a worktree has checked out, before Git does, and names the remedy.
 
-## 12. Decisions for the next release
+## 12. Decisions for v5.3.0
 
 <a id="d41"></a>**D41: friction from a project's first grouped task under `v5.2.0`.** The user accepted four proposals on 4 December 2026, after youtube-collector's group of T40 to T42 ([T48](tasks/closed/T48.md) to [T51](tasks/closed/T51.md)).
 
