@@ -112,15 +112,19 @@ This section owns what a project does to install a release, to update to one and
 
 ### Install or update
 
-1. On a work branch, with a clean working tree in the paths that the release manages, run `.agents/tools/sync.py . --ref <tag>`. A first install has no `sync.py` yet. It runs one from a disposable checkout of the tag, and names the project. The fetch names the tag's full reference, so a branch of the same name cannot stand in for it:
+1. On a work branch, with a clean working tree in the paths that the release manages, run `.agents/tools/sync.py . --ref <tag>`. A first install has no `sync.py` yet. It runs one from a disposable checkout of the tag, and names the project. The fetch names the tag's full reference, so a branch of the same name cannot stand in for it. The subshell stops at the first failure, because an empty `bootstrap` would make Git act on the project itself:
 
    ```sh
-   : "${TAG:?set TAG to the release tag}"
-   bootstrap="$(mktemp -d)"
-   git -C "$bootstrap" init --quiet
-   git -C "$bootstrap" fetch --quiet --depth 1 https://github.com/liboyin/agent-workflow-common.git "refs/tags/$TAG:refs/tags/$TAG"
-   git -C "$bootstrap" -c advice.detachedHead=false checkout --quiet "refs/tags/$TAG"
-   "$bootstrap/.agents/tools/sync.py" . --ref "$TAG" && rm -rf "$bootstrap"
+   (
+       set -eu
+       : "${TAG:?set TAG to the release tag}"
+       bootstrap="$(mktemp -d)"
+       git -C "$bootstrap" init --quiet
+       git -C "$bootstrap" fetch --quiet --depth 1 https://github.com/liboyin/agent-workflow-common.git "refs/tags/$TAG:refs/tags/$TAG"
+       git -C "$bootstrap" -c advice.detachedHead=false checkout --quiet "refs/tags/$TAG"
+       "$bootstrap/.agents/tools/sync.py" . --ref "$TAG"
+       rm -rf "$bootstrap"
+   )
    ```
 2. Run `.agents/tools/sync.py --check`. Fix each problem of a conformance rule that it reports.
 3. Work through the [checklist](#the-checklist). An update after a long gap takes it whole. A short update MAY take only the items that the update steps of `CHANGELOG.md` cite.
