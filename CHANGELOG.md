@@ -7,7 +7,7 @@ This file lists the changes of each release and the update steps that a project 
 - `### Changes` lists what changed.
 - `### Update steps` lists every change that a project makes to its own files to complete the update. This includes a local file that a new rule needs, and each reference to a moved file.
 - If a release needs nothing beyond the sync, its update steps say so.
-- If a project skips releases, it syncs once, to the destination tag, and conforms to it as the destination's `.agents/README.md` describes. Its conformance rules and checklist hold what the skipped releases require of a project's own files. A release before `v5.4.0` has no such section. An update to one takes the steps that change the project's own files, of every release after its installed one, in release order.
+- If a project skips releases, it syncs once, to the destination tag, and conforms to it as the destination's `.agents/README.md` describes. Its conformance rules and checklist hold what the skipped releases require of a project's own files. A release before `v5.4.0` has no such section. An update to one takes the steps that change the project's own files, of every release after its installed one, in release order. The rule of retired paths reads only the files that it names. A project that skips `v5.0.0` therefore searches every file for callers of the scripts that it moved to `scripts/`, such as a Makefile target.
 - After an install, `sync.py` prints every section after the previously installed version, up to the new one. An install of an untagged commit also prints `## Unreleased`.
 
 The sections before `v5.2.0` restate the messages of their tags.
@@ -30,7 +30,8 @@ The sections before `v5.2.0` restate the messages of their tags.
 
 1. Run `.agents/tools/sync.py . --ref <tag>` on a work branch, then `.agents/tools/sync.py --check`. Fix each problem that a conformance rule reports, or skip the rule in `agent-workflow.json` with a reason (install steps 1 and 2).
 2. In AGENTS.md, reduce the Gates line to what the project adds to the default `scripts/run-gates.sh` or changes in it (checklist item 2).
-3. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change (install step 4).
+3. Repoint each link to the removed heading `.agents/README.md#update-to-a-release` with `.agents/tools/relink.py .agents/README.md#update-to-a-release .agents/README.md#conform-to-the-release` (checklist item 9).
+4. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change (install step 4).
 
 ## v5.3.1
 
