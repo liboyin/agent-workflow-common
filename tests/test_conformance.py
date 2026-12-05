@@ -170,9 +170,12 @@ def test_a_retired_path_is_reported_with_its_line_and_its_new_place(project, nam
     'exec .agents/tools/sync.py --check', 'python3 .agents/tools/sync.py --check',
     'uv run -q python .agents/tools/sync.py --check', 'ruff check . && .agents/tools/sync.py --check',
     '  .agents/tools/sync.py --check  # the release',
-    "cat <<'EOF'\nnotes\nEOF\n.agents/tools/sync.py --check", 'echo "a | b" | tee x; .agents/tools/sync.py --check',
+    "cat <<'EOF'\nnotes\nEOF\n.agents/tools/sync.py --check",
+    'cat <<-EOF\n\tnotes\n\tEOF\n.agents/tools/sync.py --check',
+    'echo "a | b" | tee x; .agents/tools/sync.py --check',
     'if true; then\n  .agents/tools/sync.py --check\nfi', 'if true; then .agents/tools/sync.py --check; fi',
 ], ids=['assignment', 'dot-slash', 'exec', 'python', 'uv-run', 'after-another', 'indented', 'after-here-document',
+        'after-indented-here-document',
         'after-quoted-pipe', 'in-a-block', 'after-then'])
 def test_each_form_of_the_sync_command_counts(project, line):
     """The sync check counts as a command in each form that runs it."""
