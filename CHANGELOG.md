@@ -17,6 +17,7 @@ The sections before `v5.2.0` restate the messages of their tags.
 ### Changes
 
 - `check_docs.py` treats indented code and a fenced block inside a block quote as code, as CommonMark does. It checks no link or style rule in them, and `close_task.py` rewrites no link in them ([T53](tasks/closed/T53.md)).
+- `worktree_gates.py land` runs the evidence commit's own `check_docs.py`, with the reviewed base, before the branch moves. The gates never saw the appended evidence. A failure names the remedy: fix the record and amend the evidence commit ([T54](tasks/closed/T54.md)).
 
 ### Update steps
 

@@ -3,6 +3,7 @@
 import json
 import runpy
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -353,7 +354,10 @@ def test_neither_worktree_runs_a_hook_of_the_repository_or_global_config(work, t
     record_path = work.repo / 'tasks/closed/T1.md'
     record_path.parent.mkdir(parents=True, exist_ok=True)
     record_path.write_text('# T1: test\n', encoding='utf-8')
-    git(work.repo, 'add', 'tasks/closed/T1.md')
+    (work.repo / '.agents/tools').mkdir(parents=True)
+    for tool in ('check_docs.py', 'common.py'):
+        shutil.copy2(CHECK_DOCS.parent / tool, work.repo / '.agents/tools' / tool)
+    git(work.repo, 'add', 'tasks/closed/T1.md', '.agents')
     git(work.repo, 'commit', '-q', '-m', 'add record')
     hook = work.repo / '.git/hooks/post-checkout'
     marker = work.repo.parent / 'hook-ran'
@@ -787,9 +791,15 @@ class Group:
         self.work = work
         (work.repo / 'tasks/closed').mkdir(parents=True)
         for name in self.RECORDS:
-            (work.repo / name).write_text('# Record\n\n- Criterion: the gate fails.\n\n## Review\n\nPending.\n')
+            (work.repo / name).write_text(
+                f'# {Path(name).stem}: Record\n\n- Criterion: the gate fails.\n\n## Review\n\nPending.\n',
+            )
         (work.repo / 'tasks/TODO.md').write_text('# TODO\n', encoding='utf-8')
-        git(work.repo, 'add', 'tasks')
+        # Land runs the evidence commit's own check_docs.py, so the group holds this repository's copy.
+        (work.repo / '.agents/tools').mkdir(parents=True)
+        for tool in ('check_docs.py', 'common.py'):
+            shutil.copy2(CHECK_DOCS.parent / tool, work.repo / '.agents/tools' / tool)
+        git(work.repo, 'add', 'tasks', '.agents')
         git(work.repo, 'commit', '-q', '-m', 'close')
         self.reviewed = self.reviewer = None
 
@@ -1009,6 +1019,29 @@ def test_land_refuses_a_record_without_a_verdict(group, capsys):
     commit = group.evidence(Group.RECORDS[0])
     assert group.land(commit, *Group.RECORDS) == 1
     assert 'tasks/closed/T2.md gains no verdict or evidence' in capsys.readouterr().err
+    assert group.main() == group.work.base
+
+
+def test_land_refuses_evidence_that_fails_check_docs_and_leaves_no_worktree(group, capsys):
+    """The gates never saw the appended text, so land checks it before main moves."""
+    with (group.work.repo / Group.RECORDS[0]).open('a', encoding='utf-8') as file:
+        file.write('\n' + ' '.join(['word'] * 36) + '.\n')
+    commit = group.evidence(*Group.RECORDS)
+    before = group.work.worktrees()
+    assert group.land(commit, *Group.RECORDS) == 1
+    err = capsys.readouterr().err
+    assert f'.agents/tools/check_docs.py fails on {commit}; fix the record and amend the evidence commit' in err
+    assert 'tasks/closed/T1.md:' in err and '36 words in one sentence' in err
+    assert group.main() == group.work.base
+    assert group.work.worktrees() == before
+
+
+def test_land_refuses_evidence_without_check_docs(group, capsys, monkeypatch):
+    """A commit without the checker cannot show that its evidence passes."""
+    monkeypatch.setattr(worktree_gates, 'CHECK_DOCS', '.agents/tools/missing.py')
+    commit = group.evidence(*Group.RECORDS)
+    assert group.land(commit, *Group.RECORDS) == 1
+    assert f'{commit} has no .agents/tools/missing.py, which checks the appended evidence' in capsys.readouterr().err
     assert group.main() == group.work.base
 
 
