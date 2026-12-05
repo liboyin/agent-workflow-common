@@ -180,7 +180,12 @@ def test_each_form_of_a_link_to_workflow_md_counts(project, text):
     ('AGENTS.md', 'The gate is `./check-coverage.sh`.', 'check-coverage.sh'),
     ('README.md', 'Run ../agent-workflow-common/tools/check_docs.py.', 'the tools of an agent-workflow-common'),
     ('.github/workflows/ci.yml', '      - run: ./run-gates.sh', 'run-gates.sh at the root'),
-], ids=['readme', 'dockerignore', 'dockerfile', 'agents', 'clone-tools', 'ci'])
+    ('.devcontainer/postCreateCommand.sh', '# a deliberate ./update-dependencies.sh',
+     'update-dependencies.sh at the root'),
+    ('.devcontainer/setup-agent-tools.sh',
+     '    git clone https://github.com/liboyin/agent-workflow-common.git "$checkout"',
+     'a clone of agent-workflow-common'),
+], ids=['readme', 'dockerignore', 'dockerfile', 'agents', 'clone-tools', 'ci', 'devcontainer', 'clone'])
 def test_a_retired_path_is_reported_with_its_line_and_its_new_place(project, name, line, what):
     """A file that names commands or paths for people and builds must not name a path that a release retired."""
     path = project / name
@@ -212,6 +217,19 @@ def test_a_reference_file_below_a_symlinked_directory_is_not_read(project, tmp_p
     assert listed == []
 
 
+def test_a_symlinked_dev_container_directory_is_not_listed(project, tmp_path, monkeypatch):
+    """The rule never lists a symlinked dev container directory, so its files count as absent."""
+    outside = tmp_path / 'outside-devcontainer'
+    outside.mkdir()
+    (outside / 'postCreateCommand.sh').write_text('./update-dependencies.sh\n', encoding='utf-8')
+    (project / '.devcontainer').symlink_to(outside)
+    listed = []
+    real_iterdir = Path.iterdir
+    monkeypatch.setattr(Path, 'iterdir', lambda path: listed.append(path) or real_iterdir(path))
+    assert conformance.check(project, {}) == []
+    assert project / '.devcontainer' not in listed
+
+
 def test_current_paths_and_other_files_are_not_reported(project):
     """The current paths are no retired ones, and a file outside the reference files is not read."""
     (project / 'README.md').write_text(
@@ -222,6 +240,11 @@ def test_current_paths_and_other_files_are_not_reported(project):
     (project / 'tasks/closed/T1.md').write_text('We ran ./check-coverage.sh.\n', encoding='utf-8')
     (project / '.github/workflows').mkdir(parents=True)
     (project / '.github/workflows/notes.txt').write_text('./run-gates.sh\n', encoding='utf-8')
+    (project / '.devcontainer/hooks').mkdir(parents=True)
+    (project / '.devcontainer/hooks/old.sh').write_text('./run-gates.sh\n', encoding='utf-8')
+    (project / '.devcontainer/postCreateCommand.sh').write_text(
+        '# Updates install https://github.com/liboyin/agent-workflow-common by its tag.\n', encoding='utf-8',
+    )
     assert conformance.check(project, {}) == []
 
 

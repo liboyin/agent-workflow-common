@@ -56,6 +56,8 @@ _SYNC_LINE = re.compile(r'(?:\./)?\.agents/tools/sync\.py --check(?:[ \t]+#.*)?'
 # Files that name commands and paths for people and builds. Completion records are history, so they are left out.
 REFERENCE_FILES = ('AGENTS.md', 'README.md', '.dockerignore', 'Dockerfile')
 WORKFLOW_DIRECTORY = '.github/workflows'
+# The dev container's files, such as its creation hook, call scripts and set up tools too.
+DEVCONTAINER_DIRECTORY = '.devcontainer'
 # Each retired path, the pattern that finds a mention of it, and where it lives now.
 RETIRED_PATHS = (
     ('run-gates.sh at the root', re.compile(r'(?<![\w./-])(?:\./)?run-gates\.sh'), GATE_SCRIPT),
@@ -64,6 +66,8 @@ RETIRED_PATHS = (
     ('check-coverage.sh', re.compile(r'check-coverage\.sh'), '.agents/tools/check_coverage.py'),
     ('the tools of an agent-workflow-common checkout', re.compile(r'agent-workflow-common/tools/'),
      '.agents/tools/ in the project'),
+    ('a clone of agent-workflow-common', re.compile(r'git clone\b.*agent-workflow-common'),
+     'the synced release, so remove the clone'),
 )
 
 Rule = Callable[[Path, dict[str, object]], list[str]]
@@ -154,13 +158,23 @@ def _names_workflow(destination: str) -> bool:
     return bool(path) and posixpath.normpath(unquote(path)) == WORKFLOW_FILE
 
 
+def _directory_files(project: Path, directory: str, suffixes: tuple[str, ...] | None) -> list[str]:
+    """Return the names of the files directly in ``directory`` that end in one of ``suffixes``, or all if None.
+
+    A directory that is a symlink, or lies below one, counts as missing, so no rule reads outside the project.
+    """
+    path = project / directory
+    if not path.is_dir() or path.is_symlink() or common.has_symlink_parent(project, directory):
+        return []
+    return sorted(f'{directory}/{entry.name}' for entry in path.iterdir()
+                  if suffixes is None or entry.suffix in suffixes)
+
+
 def retired_paths(project: Path, config: dict[str, object]) -> list[str]:
     """Report each mention of a retired path in the files that name commands and paths."""
     names = list(REFERENCE_FILES)
-    workflows = project / WORKFLOW_DIRECTORY
-    if workflows.is_dir() and not workflows.is_symlink() and not common.has_symlink_parent(project, WORKFLOW_DIRECTORY):
-        names += sorted(f'{WORKFLOW_DIRECTORY}/{path.name}' for path in workflows.iterdir()
-                        if path.suffix in ('.yml', '.yaml'))
+    names += _directory_files(project, WORKFLOW_DIRECTORY, ('.yml', '.yaml'))
+    names += _directory_files(project, DEVCONTAINER_DIRECTORY, None)
     problems = []
     for name in names:
         text = _text(project, name)

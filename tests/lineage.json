@@ -59,6 +59,13 @@
       ],
       "note": "Each tool has its own test."
     },
+    "test_worktree_gates_accept_content_that_the_review_can_see": {
+      "since": "v3.0.0",
+      "now": [
+        "test_prepare_gates_the_tip_elsewhere_and_gives_the_reviewer_a_fresh_worktree"
+      ],
+      "note": "Retired with the freeze of named files. The reviewer worktree is a checkout of the tip: test_prepare_gates_the_tip_elsewhere_and_gives_the_reviewer_a_fresh_worktree."
+    },
     "test_worktree_gates_compare_accepts_unchanged_working_files": {
       "since": "v3.0.0",
       "now": [
@@ -83,12 +90,24 @@
       ],
       "note": "Counterpart: test_verify_refuses_a_reviewer_worktree_that_changed."
     },
+    "test_worktree_gates_force_add_no_named_directory_to_the_reviewed_tree": {
+      "since": "v3.0.0",
+      "now": [],
+      "note": "Retired with the freeze of named uncommitted files: the review reads the committed tip."
+    },
     "test_worktree_gates_freeze_the_candidate_and_run_each_gate_there": {
       "since": "v3.0.0",
       "now": [
         "test_prepare_gates_the_tip_elsewhere_and_gives_the_reviewer_a_fresh_worktree"
       ],
       "note": "Counterpart: test_prepare_gates_the_tip_elsewhere_and_gives_the_reviewer_a_fresh_worktree."
+    },
+    "test_worktree_gates_freeze_without_running_the_repositorys_hooks": {
+      "since": "v3.0.0",
+      "now": [
+        "test_neither_worktree_runs_a_hook_of_the_repository_or_global_config"
+      ],
+      "note": "Counterpart: test_neither_worktree_runs_a_hook_of_the_repository_or_global_config."
     },
     "test_worktree_gates_keep_a_worktree_whose_index_stages_a_change": {
       "since": "v3.0.0",
@@ -103,6 +122,13 @@
         "test_remove_keeps_a_reviewer_worktree_that_holds_work"
       ],
       "note": "Retired: the reviewed content is a commit. A changed worktree: test_remove_keeps_a_reviewer_worktree_that_holds_work."
+    },
+    "test_worktree_gates_never_read_an_unnamed_path_through_a_symlinked_parent": {
+      "since": "v3.0.0",
+      "now": [
+        "test_a_symlink_that_leaves_the_tree_stops_the_preparation_before_any_gate"
+      ],
+      "note": "In part: test_a_symlink_that_leaves_the_tree_stops_the_preparation_before_any_gate checks only the final target in the gate checkout. T66 holds the gap."
     },
     "test_worktree_gates_refuse_a_freeze_record_that_names_a_path_in_another_spelling": {
       "since": "v3.0.0",
@@ -123,6 +149,13 @@
       ],
       "note": "Counterpart: test_verify_refuses_a_reviewer_worktree_that_changed."
     },
+    "test_worktree_gates_refuse_a_named_file_that_git_ignores": {
+      "since": "v3.0.0",
+      "now": [
+        "test_an_ignored_file_in_the_source_checkout_never_reaches_the_gates"
+      ],
+      "note": "Retired with the named files. An ignored file: test_an_ignored_file_in_the_source_checkout_never_reaches_the_gates."
+    },
     "test_worktree_gates_refuse_a_path_below_a_symlink_in_the_repository": {
       "since": "v3.0.0",
       "now": [
@@ -134,6 +167,13 @@
       "since": "v3.0.0",
       "now": [],
       "note": "Retired with the paths, as above."
+    },
+    "test_worktree_gates_refuse_a_symlink_out_of_the_worktree": {
+      "since": "v3.0.0",
+      "now": [
+        "test_a_symlink_that_leaves_the_tree_stops_the_preparation_before_any_gate"
+      ],
+      "note": "In part: test_a_symlink_that_leaves_the_tree_stops_the_preparation_before_any_gate checks only the final target in the gate checkout. T66 holds the gap."
     },
     "test_worktree_gates_refuse_a_worktree_changed_outside_its_named_files": {
       "since": "v3.0.0",
@@ -149,6 +189,11 @@
       ],
       "note": "Counterpart: test_verify_refuses_a_worktree_without_a_record."
     },
+    "test_worktree_gates_refuse_an_edit_that_git_normalizes_away": {
+      "since": "v3.0.0",
+      "now": [],
+      "note": "Retired with the freeze. A probe at v5.4.0 found that verify refuses a CRLF edit of an eol=lf file, which hashes to the same blob."
+    },
     "test_worktree_gates_refuse_paths_outside_the_repository": {
       "since": "v3.0.0",
       "now": [],
@@ -160,6 +205,20 @@
         "test_remove_refuses_a_worktree_that_prepare_did_not_make"
       ],
       "note": "Counterpart: test_remove_refuses_a_worktree_that_prepare_did_not_make."
+    },
+    "test_worktree_gates_remove_a_worktree_whose_freeze_failed": {
+      "since": "v3.0.0",
+      "now": [
+        "test_a_failing_gate_fails_the_preparation_and_leaves_no_worktree"
+      ],
+      "note": "Counterpart: test_a_failing_gate_fails_the_preparation_and_leaves_no_worktree."
+    },
+    "test_worktree_gates_remove_a_worktree_whose_freeze_record_cannot_be_written": {
+      "since": "v3.0.0",
+      "now": [
+        "test_verify_refuses_a_worktree_without_a_record"
+      ],
+      "note": "Retired with the freeze. A worktree left without a record is refused: test_verify_refuses_a_worktree_without_a_record."
     },
     "test_worktree_gates_remove_leaves_the_worktree_index_alone": {
       "since": "v3.0.0",
@@ -210,6 +269,11 @@
         "test_land_exempts_only_completion_records"
       ],
       "note": "Retired with --changed. Only a record may gain an append: test_land_exempts_only_completion_records."
+    },
+    "test_worktree_gates_stage_nothing_from_a_named_file_replaced_by_a_directory": {
+      "since": "v3.0.0",
+      "now": [],
+      "note": "Retired with the freeze of named uncommitted files: the review reads the committed tip."
     },
     "test_worktree_gates_store_a_named_path_in_the_spelling_git_reports": {
       "since": "v3.0.0",

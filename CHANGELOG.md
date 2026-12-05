@@ -12,6 +12,21 @@ This file lists the changes of each release and the update steps that a project 
 
 The sections before `v5.2.0` restate the messages of their tags.
 
+## Unreleased
+
+### Changes
+
+- The `retired-paths` conformance rule also reads the files directly in `.devcontainer/`, and reports a `git clone` of agent-workflow-common there or in the other files that it reads ([T65](tasks/closed/T65.md)).
+- `.agents/README.md`: install step 1 gives the commands of a first install, which runs `sync.py` from a disposable clone of the tag. Checklist item 7 says to remove a clone of agent-workflow-common and only its tests. Checklist item 8 lets the user accept a gap as a deferred finding, and keeps an old test only if it still runs against the synced tool ([T65](tasks/closed/T65.md)).
+- The AGENTS.md template gives each project section a heading, so other documents can link to it. Checklist item 1 says so ([T65](tasks/closed/T65.md)).
+- `tests/lineage.json` maps ten more tests of the freeze model of `worktree_gates.py`, which old project copies held, so `scripts/audit_tests.py` reports none of them as unmatched ([T65](tasks/closed/T65.md)).
+
+### Update steps
+
+1. Run `.agents/tools/sync.py . --ref <tag>` on a work branch, then `.agents/tools/sync.py --check`. Fix each problem that the `retired-paths` rule now reports in `.devcontainer/`, such as a call of a moved script or a clone of agent-workflow-common (install steps 1 and 2).
+2. If AGENTS.md labels its project sections in bold, a project MAY turn them into headings, and repoint the links with `relink.py` (checklist items 1 and 9).
+3. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change (install step 4).
+
 ## v5.4.0
 
 ### Changes
