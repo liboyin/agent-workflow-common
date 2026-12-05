@@ -281,8 +281,8 @@ def classify(text: str) -> list[tuple[int, str, str]]:
     An indented code block, as in CommonMark, is indented four columns past the content of the list item
     that holds it, or past the margin outside a list. It cannot interrupt a paragraph, so it follows a blank
     line, a heading or other code, or it starts on a list marker's line. It ends at a line indented less.
-    Both kinds of code count inside a block quote too. In a block quote that a list item holds, only a fence
-    is followed.
+    Both kinds of code count inside a block quote too. In a block quote that a list item holds, fences and
+    indented code are followed, but not lists. The model is an approximation of CommonMark's containers.
     """
     lines = text.splitlines()
     result = []
@@ -322,7 +322,7 @@ def classify(text: str) -> list[tuple[int, str, str]]:
                 fence, fence_depth, fence_lead = marker[1], quotes, lead
             code = marker or not content.strip() or nested_open and _width(content) >= 4
             result.append((number, 'skip' if code else 'quiet', line))
-            nested, nested_open, open_line = True, bool(code), True
+            nested, nested_open, open_line = True, bool(code or _ATX_HEADING.match(content)), True
             continue
         nested = False
         content, quotes = _unquote(line)
@@ -335,6 +335,7 @@ def classify(text: str) -> list[tuple[int, str, str]]:
             # A block quote that opens or closes ends the lists and the code of the level that it leaves.
             items, indented, open_line, depth = [], None, True, quotes
         width = _width(content)
+        heading = False
         if blank:
             kind = 'skip'
         elif indented is not None and width >= indented:
@@ -343,7 +344,9 @@ def classify(text: str) -> list[tuple[int, str, str]]:
             indented = None
             marker = _FENCE.match(content)
             item = _ITEM.match(content)
-            heading = bool(_ATX_HEADING.match(content))
+            # A heading's indent counts from the content of the list item that holds it.
+            column = items[-1] if items and width >= items[-1] else 0
+            heading = bool(_ATX_HEADING.match(content.expandtabs(4)[column:]))
             if open_line or marker or item or heading:
                 # Only a paragraph's lazy continuation stays in a list item while it is indented less.
                 while items and width < items[-1]:
@@ -362,13 +365,13 @@ def classify(text: str) -> list[tuple[int, str, str]]:
                 items.append(column)
                 inner, inner_quotes = _unquote(content[item.end():])
                 inner_fence = _FENCE.match(inner) if inner_quotes else None
-                if inner_fence:
-                    # A block quote that opens on the marker's line, with a fence.
-                    fence, fence_depth, fence_lead, kind = inner_fence[1], inner_quotes, column, 'skip'
-                elif code and content[item.end():].strip():
+                if code and content[item.end():].strip():
                     # Five spaces after the marker start indented code on the marker's own line.
                     indented, kind = column + 4, 'skip'
-        open_line = kind == 'skip' or bool(_ATX_HEADING.match(content))
+                elif inner_fence:
+                    # A block quote that opens on the marker's line, with a fence.
+                    fence, fence_depth, fence_lead, kind = inner_fence[1], inner_quotes, column, 'skip'
+        open_line = kind == 'skip' or heading
         result.append((number, kind, line))
     return result
 
