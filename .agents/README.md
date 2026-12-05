@@ -169,7 +169,7 @@ The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Ea
   - `start PATH` refuses a finished reviewer worktree. For a new assessment, prepare a fresh worktree. It verifies the worktree immediately before the reviewer starts, and marks it as started.
   - `finish PATH --root ROOT --base BASE --tip TIP` verifies a started worktree against the values that `start` printed, and marks it as reviewed.
   - `land PATH COMMIT --record RECORD... [--remove]` takes the base and the tip from the final reviewer worktree, which `finish` marked. The commit's sole parent must be that tip, and it may only append evidence to each record, a `tasks/closed/<ID>.md`. With `--remove`, it also removes that worktree after verifying it holds no ignored files.
-  - `land` fast-forwards the destination from the exact reviewed base. It refuses a branch that a worktree has checked out, and names that worktree. Switch it to another branch, such as the work branch, first. Git also refuses a branch during a rebase. A retry at the same evidence commit succeeds because the branch already points there.
+  - `land` fast-forwards the destination from the exact reviewed base. It refuses a branch that a worktree has checked out, and names that worktree. Switch it to another branch, such as the work branch, first. Git also refuses a branch during a rebase. Before the branch moves, it runs the commit's own `check_docs.py` in a temporary worktree, with the reviewed base, because the gates never saw the appended evidence. A retry at the same evidence commit succeeds because the branch already points there.
   - `remove PATH` removes a reviewer worktree that passes `verify`. It refuses one with an ignored file, which could be someone's only copy.
 
 ## Project scripts

@@ -279,3 +279,11 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - `close_task.py` takes over the mechanical steps of a closing: the move, the index line and the links. The group fixed broken links by hand at each of its three closings.
 - `check_docs.py` names the remedy when a style rule flags an old line that a change touched, instead of a new rule in a governance file. An error message is the earlier home that WORKFLOW.md's lesson order prefers.
 - `mutate.py` reports a stale mutant and runs the rest. Each review fix in the group made one mutant stale, and the old refusal stopped the whole batch.
+
+## 13. Decisions for v5.3.1
+
+<a id="d42"></a>**D42: fixes after the release of `v5.3.0`.** The user asked for three fixes on 5 December 2026, after the release and youtube-collector's update ([T53](tasks/closed/T53.md) to [T55](tasks/closed/T55.md)).
+
+- `check_docs.py` keeps one Markdown model for its checks and for `close_task.py`. Indented code and a fence inside a block quote are code in both. A tool that edits links must not edit code.
+- `worktree_gates.py land` runs the evidence commit's `check_docs.py`, because the gates run before the evidence exists. The check uses the commit's own copy, as the gates use the tip's own script.
+- A release branch starts from local `main`, which may hold reviewed work that landed but was not pushed. `release_check.py land` needs remote `main` below local `main`, so that the push of `main` fast-forwards.
