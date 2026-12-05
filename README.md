@@ -94,7 +94,7 @@ From the project's root, with a clean working tree in the paths that the release
 python3 .agents/tools/sync.py . --ref <tag>
 ```
 
-`<tag>` is the release, such as `v5.3.0`. The install sees only the edits that `git status` reports, and the [installer reference](.agents/README.md#syncpy) names the edits that Git hides. The first install runs `sync.py` from a checkout of this repository, naming the project. For updates, follow the [update steps](.agents/README.md#update-to-a-release), and see [.agents/README.md](.agents/README.md#syncpy) for all arguments, safety guards and `--check` details.
+`<tag>` is the release, such as `v5.3.1`. The install sees only the edits that `git status` reports, and the [installer reference](.agents/README.md#syncpy) names the edits that Git hides. The first install runs `sync.py` from a checkout of this repository, naming the project. For updates, follow the [update steps](.agents/README.md#update-to-a-release), and see [.agents/README.md](.agents/README.md#syncpy) for all arguments, safety guards and `--check` details.
 
 ## Make a release
 
