@@ -99,9 +99,11 @@ def test_the_sync_check_as_the_first_command_passes(project, text):
     GATES.replace('set -euo pipefail', 'set -o noexec'),
     GATES.replace('set -euo pipefail\n', ''),
     GATES.replace('set -euo pipefail\n', '') + 'set -euo pipefail\n',
+    GATES.replace('.agents/tools/sync.py --check', '# the release\u2028.agents/tools/sync.py --check'),
 ], ids=['absent', 'commented', 'printed', 'quoted-pipe', 'here-document', 'argument', 'after-another', 'in-a-branch',
         'in-a-string', 'ignored-failure', 'not-first', 'set-line-with-a-command', 'no-exec-shebang', 'no-shebang',
-        'no-exec-set', 'no-stop-on-failure', 'noexec-instead', 'no-set-line', 'set-line-too-late'])
+        'no-exec-set', 'no-stop-on-failure', 'noexec-instead', 'no-set-line', 'set-line-too-late',
+        'unicode-line-separator-in-a-comment'])
 def test_a_sync_check_that_is_not_the_first_command_on_its_own_line_fails(project, text):
     """A static reading cannot tell whether other forms run, so only the first command on its own line counts."""
     (project / 'scripts/run-gates.sh').write_text(text, encoding='utf-8')

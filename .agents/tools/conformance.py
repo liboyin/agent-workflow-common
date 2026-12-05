@@ -106,7 +106,8 @@ def _first_command(text: str) -> str | None:
     The preamble is a plain Bash shebang, then comments, blank lines, the default ``set`` line and the default
     ``cd`` line. A script without that shebang, or whose first command comes before the ``set`` line, has none.
     """
-    lines = text.splitlines()
+    # Bash ends a line only at a newline, so a Unicode line separator stays inside its line, as in a comment.
+    lines = text.split('\n')
     if not lines or lines[0].strip() not in _SHEBANGS:
         return None
     stops_on_failure = False
