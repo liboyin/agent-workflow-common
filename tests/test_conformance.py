@@ -91,8 +91,9 @@ def test_the_sync_check_as_the_first_command_passes(project, text):
     GATES.replace('.agents/tools/sync.py --check', 'echo "start\n.agents/tools/sync.py --check\n"'),
     GATES.replace('.agents/tools/sync.py --check', '.agents/tools/sync.py --check || true'),
     'ruff check .\n.agents/tools/sync.py --check\n',
+    "set -e; cat <<'HELP'\n.agents/tools/sync.py --check\nHELP\n",
 ], ids=['absent', 'commented', 'printed', 'quoted-pipe', 'here-document', 'argument', 'after-another', 'in-a-branch',
-        'in-a-string', 'ignored-failure', 'not-first'])
+        'in-a-string', 'ignored-failure', 'not-first', 'set-line-with-a-command'])
 def test_a_sync_check_that_is_not_the_first_command_on_its_own_line_fails(project, text):
     """A static reading cannot tell whether other forms run, so only the first command on its own line counts."""
     (project / 'scripts/run-gates.sh').write_text(text, encoding='utf-8')
