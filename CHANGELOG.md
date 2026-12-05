@@ -23,9 +23,9 @@ The sections before `v5.2.0` restate the messages of their tags.
 
 ### Update steps
 
-1. Run `.agents/tools/sync.py . --ref <tag>` on a work branch, then `.agents/tools/sync.py --check`. Fix each problem that the `retired-paths` rule now reports in `.devcontainer/`, such as a call of a moved script or a clone of agent-workflow-common (install steps 1 and 2).
+1. Run `.agents/tools/sync.py . --ref <tag>` on a work branch, then `.agents/tools/sync.py --check`. Fix each problem that the `retired-paths` rule now reports, such as a clone of agent-workflow-common in any file that it reads, or a call of a moved script in `.devcontainer/` (install steps 1 and 2).
 2. A switch-over from old copies removes only the tests of a clone. It records each gap that the audit or a lineage note shows (checklist items 7 and 8).
-3. If AGENTS.md labels its project sections in bold, a project MAY turn them into headings, and repoint the links with `relink.py` (checklist items 1 and 9).
+3. If AGENTS.md labels its project sections in bold, turn them into headings, and repoint the links with `relink.py` (checklist items 1 and 9).
 4. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change (install step 4).
 
 ## v5.4.0

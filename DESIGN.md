@@ -312,4 +312,4 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 
 - A first install runs `sync.py` from a disposable checkout of the tag's full reference, in a subshell that stops at the first failure.
 - The rule of retired paths also reads the dev container's files, where a creation hook calls scripts and may clone this repository.
-- A switch-over may land before a release that fixes a gap of the audit, if the user accepts the gap as a deferred finding. [T66](tasks/open/T66.md) holds such a gap.
+- A switch-over may land before a release that fixes a gap in the release that its audit uncovers, if the user accepts the gap as a deferred finding. [T66](tasks/open/T66.md) holds such a gap.
