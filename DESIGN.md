@@ -305,3 +305,11 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - All documentation, governance files included, is structured so that an agent receives the information of one activity, such as testing or a release, when it works on that activity.
 - The documents that every agent reads route to the rest, and do not fill an agent's context window with text that its current work does not need.
 - WORKFLOW.md states the rule under Documentation, and the project review checks it as a lens of its own.
+
+## 15. Decisions for v5.5.0
+
+<a id="d45"></a>**D45: fixes from the first install over old copies of `v5.4.0`.** On 5 December 2026, handbrake-daemon's switch-over met seven frictions. The user asked to fix six of them, and approved this release ([T65](tasks/closed/T65.md)).
+
+- A first install runs `sync.py` from a disposable checkout of the tag's full reference, in a subshell that stops at the first failure.
+- The rule of retired paths also reads the dev container's files, where a creation hook calls scripts and may clone this repository.
+- A switch-over may land before a release that fixes a gap of the audit, if the user accepts the gap as a deferred finding. [T66](tasks/open/T66.md) holds such a gap.
