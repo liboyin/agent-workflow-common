@@ -61,11 +61,11 @@ def test_classify_sorts_each_old_test_by_what_the_release_holds():
     ]
 
 
-def test_two_old_tests_of_one_name_with_no_match_are_both_ambiguous():
-    """Each old test keeps a row of its own, even when neither has a match."""
+def test_two_old_tests_of_one_name_with_no_match_are_both_unmatched():
+    """Each old test keeps a row of its own, and one with no candidate needs a probe, not a choice."""
     rows = audit_tests.classify({'a.py::test_x', 'b.py::test_x'}, {}, {})
-    assert [kind for _, kind, _ in rows] == ['AMBIGUOUS', 'AMBIGUOUS']
-    assert 'matches nothing' in rows[0][2]
+    assert rows == [('a.py::test_x', 'UNMATCHED', 'probe the release for the guard that it protects'),
+                    ('b.py::test_x', 'UNMATCHED', 'probe the release for the guard that it protects')]
 
 
 @pytest.mark.parametrize(('source', 'status', 'summary'), [

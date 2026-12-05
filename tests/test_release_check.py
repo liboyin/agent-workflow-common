@@ -551,12 +551,17 @@ def test_prep_fails_when_any_release_metadata_item_drifts(release, capsys, overr
     ('Run `scripts/run-gates.sh`, then add the environment override to AGENTS.md before committing.', False),
     ('Run `scripts/run-gates.sh` (checklist item 99).', False),
     ('Run the sync (install steps 1 and 7).', False),
+    ('Run the sync (install steps 1, 2 and 99).', False),
+    ('Run the sync and the gates (install steps 1, 2, and 4).', True),
+    ('Update AGENTS.md (checklist items 1 and 2).', True),
+    ('Update AGENTS.md (checklist items 1, 2 and 9).', False),
     ('Add a section to TODO.', False),
     ('Follow the conformance rules.', False),
     ('Add an integration-test gate to `scripts/run-gates.sh`.', False),
     ('Add a section to TODO, as conformance rule `missing-rule` describes.', False),
     ('Reduce the Gates line (checklist item 2, then checklist item 99).', False),
 ], ids=['sync', 'gates', 'rule', 'checklist', 'standard-prefix', 'prefix-unknown-item', 'unknown-install-step',
+        'listed-unknown-step', 'listed-steps', 'listed-items', 'listed-unknown-item',
         'uncited', 'vague', 'names-a-gate', 'unknown-rule', 'unknown-item'])
 def test_an_update_step_cites_an_existing_requirement(step, cited):
     """Each step names an install step, a rule or a checklist item that .agents/README.md defines."""

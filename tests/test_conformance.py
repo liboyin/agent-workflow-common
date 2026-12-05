@@ -47,8 +47,11 @@ def test_a_conforming_project_has_no_problem(project):
     ('trailing-comment', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
     ('symlinked-directory', ['gate-script: scripts/run-gates.sh is missing; write it from the default script']),
     ('printed', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
+    ('quoted', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
+    ('here-document', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
+    ('unclosed-quote', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
 ], ids=['missing', 'symlink', 'not-executable', 'no-sync-check', 'commented', 'trailing-comment',
-        'symlinked-directory', 'printed'])
+        'symlinked-directory', 'printed', 'quoted', 'here-document', 'unclosed-quote'])
 def test_the_gate_script_must_exist_run_and_check_the_synced_files(project, tmp_path, change, expected):
     """The one gate command is a regular executable file that runs the check of the synced files."""
     gates = project / 'scripts/run-gates.sh'
@@ -68,6 +71,14 @@ def test_the_gate_script_must_exist_run_and_check_the_synced_files(project, tmp_
     elif change == 'printed':
         gates.write_text(GATES.replace('.agents/tools/sync.py --check', 'echo running .agents/tools/sync.py --check'),
                          encoding='utf-8')
+    elif change == 'quoted':
+        printed = 'printf "usage | .agents/tools/sync.py --check"'
+        gates.write_text(GATES.replace('.agents/tools/sync.py --check', printed), encoding='utf-8')
+    elif change == 'here-document':
+        gates.write_text(GATES.replace('.agents/tools/sync.py --check',
+                                       "cat <<-'USAGE'\n\t.agents/tools/sync.py --check\n\tUSAGE"), encoding='utf-8')
+    elif change == 'unclosed-quote':
+        gates.write_text(GATES + 'echo "unclosed\n', encoding='utf-8')
     elif change == 'symlinked-directory':
         (project / 'scripts').rename(tmp_path / 'scripts')
         (project / 'scripts').symlink_to(tmp_path / 'scripts')
@@ -159,7 +170,10 @@ def test_a_retired_path_is_reported_with_its_line_and_its_new_place(project, nam
     'exec .agents/tools/sync.py --check', 'python3 .agents/tools/sync.py --check',
     'uv run -q python .agents/tools/sync.py --check', 'ruff check . && .agents/tools/sync.py --check',
     '  .agents/tools/sync.py --check  # the release',
-], ids=['assignment', 'dot-slash', 'exec', 'python', 'uv-run', 'after-another', 'indented'])
+    "cat <<'EOF'\nnotes\nEOF\n.agents/tools/sync.py --check", 'echo "a | b" | tee x; .agents/tools/sync.py --check',
+    'if true; then\n  .agents/tools/sync.py --check\nfi', 'if true; then .agents/tools/sync.py --check; fi',
+], ids=['assignment', 'dot-slash', 'exec', 'python', 'uv-run', 'after-another', 'indented', 'after-here-document',
+        'after-quoted-pipe', 'in-a-block', 'after-then'])
 def test_each_form_of_the_sync_command_counts(project, line):
     """The sync check counts as a command in each form that runs it."""
     gates = GATES.replace('.agents/tools/sync.py --check', line)

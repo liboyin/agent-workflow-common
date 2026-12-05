@@ -110,20 +110,21 @@ def classify(old: set[str], current: dict[str, list[str]],
              lineage: dict[str, dict[str, object]]) -> list[tuple[str, str, str]]:
     """Return each old test ID, sorted, with its kind and the detail that explains it.
 
-    An old test is ambiguous when another old test has its name, or when more than one current test or lineage
-    entry could answer for it. Each match is named, so the reader can pick the one that tests its tool.
+    An old test with no current test and no lineage entry of its name is unmatched. One with a match is ambiguous
+    when another old test has its name, or when more than one current test or lineage entry could answer for it.
+    Each match is named, so the reader can pick the one that tests its tool.
     """
     names = [bare_name(test_id) for test_id in old]
     rows = []
     for test_id in sorted(old):
         name = bare_name(test_id)
         matches = _matches(name, current, lineage)
-        if names.count(name) > 1 or len(matches) > 1:
-            shared = 'another old test has its name; ' if names.count(name) > 1 else ''
-            listed = ', '.join(matches) if matches else 'nothing'
-            rows.append((test_id, 'AMBIGUOUS', f"{shared}matches {listed}; read the old test to find its tool's"))
-        elif not matches:
+        if not matches:
             rows.append((test_id, 'UNMATCHED', 'probe the release for the guard that it protects'))
+        elif names.count(name) > 1 or len(matches) > 1:
+            shared = 'another old test has its name; ' if names.count(name) > 1 else ''
+            detail = f"{shared}matches {', '.join(matches)}; read the old test to find its tool's"
+            rows.append((test_id, 'AMBIGUOUS', detail))
         elif name in current:
             rows.append((test_id, 'SAME', f'in {matches[0]}'))
         else:

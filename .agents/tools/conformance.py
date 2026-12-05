@@ -8,7 +8,8 @@ Each problem names its rule and its fix. A project skips a rule only through the
     {"conformance": {"skip": {"todo-sections": "This project keeps its tasks in an issue tracker."}}}
 
 The rules read only the files that they name, and run no Git command. A file that is a symlink, or lies below
-one, counts as missing. Neither code in Markdown, nor a comment or an argument in the gate script, counts. The
+one, counts as missing. Neither code in Markdown, nor a comment, quoted text, an argument or a here-document in
+the gate script, counts. The
 checklist of requirements that need judgment is in ``.agents/README.md``, under "Conform to the release".
 
 The module runs on Python 3.9 or later using only the standard library, on POSIX platforms (Linux and macOS).
@@ -19,6 +20,7 @@ from __future__ import annotations
 import os
 import posixpath
 import re
+import shlex
 import stat
 import sys
 from pathlib import Path
@@ -42,14 +44,13 @@ TODO_FILE = 'tasks/TODO.md'
 TODO_SECTIONS = ('## Open tasks', '## Deferred findings')
 AGENTS_FILE = 'AGENTS.md'
 WORKFLOW_FILE = 'WORKFLOW.md'
-# A shell comment: a ``#`` at the start of the line or after whitespace, to the end of the line.
-_SHELL_COMMENT = re.compile(r'(?:^|\s)#.*')
-# The separators between the commands of a shell line.
-_SHELL_SEPARATOR = re.compile(r'&&|\|\||[;|&]')
-# The sync check as a command: after variable assignments, ``exec`` or a Python launcher, never as an argument.
-_SYNC_COMMAND = re.compile(
-    r'(?:\w+=\S*\s+)*(?:exec\s+)?(?:(?:uv\s+run\s+(?:-\S+\s+)*)?python3?\s+)?(?:\./)?'
-    r'\.agents/tools/sync\.py\s+--check(?:\s|$)')
+# The start of a here-document: ``<<`` or ``<<-``, then its delimiter, plain or quoted.
+_HERE_DOCUMENT = re.compile(r'<<(-?)\s*([\'"]?)(\w+)\2')
+# The words before the sync script that still run it: assignments, ``exec``, ``env``, ``uv run``, a Python launcher,
+# their options, and the shell words that start a command, such as ``then``.
+_LAUNCHERS = frozenset({'exec', 'env', 'python', 'python3', 'uv', 'run', 'then', 'do', 'else', '!', '{', 'time',
+                        'command'})
+_SYNC_SCRIPTS = frozenset({'.agents/tools/sync.py', './.agents/tools/sync.py'})
 # Files that name commands and paths for people and builds. Completion records are history, so they are left out.
 REFERENCE_FILES = ('AGENTS.md', 'README.md', '.dockerignore', 'Dockerfile')
 WORKFLOW_DIRECTORY = '.github/workflows'
@@ -86,10 +87,55 @@ def gate_script(project: Path, config: dict[str, object]) -> list[str]:
     problems = []
     if not os.stat(path).st_mode & stat.S_IXUSR:
         problems.append(f'{GATE_SCRIPT} is not executable; run chmod +x {GATE_SCRIPT}')
-    if not any(_SYNC_COMMAND.match(command.strip()) for line in text.splitlines()
-               for command in _SHELL_SEPARATOR.split(_SHELL_COMMENT.sub('', line))):
+    if not any(_runs_sync_check(command) for command in _commands(text)):
         problems.append(f'{GATE_SCRIPT} does not run {SYNC_CHECK}; add it as the first gate')
     return problems
+
+
+def _without_here_documents(text: str) -> str:
+    """Return a shell text with the body of each here-document removed, because a body is data."""
+    kept: list[str] = []
+    delimiters: list[tuple[bool, str]] = []
+    for line in text.splitlines():
+        if delimiters:
+            strip_tabs, delimiter = delimiters[0]
+            if (line.lstrip('\t') if strip_tabs else line) == delimiter:
+                delimiters.pop(0)
+            continue
+        kept.append(line)
+        delimiters = [(bool(dash), word) for dash, _, word in _HERE_DOCUMENT.findall(line)]
+    return '\n'.join(kept)
+
+
+def _commands(text: str) -> list[list[str]]:
+    """Return the words of each simple command of a shell text, split as the shell splits them.
+
+    A quoted string is one word, a comment and a here-document body are no words, and a newline, ``;``, ``&``,
+    ``|`` or a parenthesis ends a command. A text that does not tokenize, such as one with an unclosed quote,
+    has no commands, so the rule fails closed.
+    """
+    lexer = shlex.shlex(_without_here_documents(text), posix=True, punctuation_chars=';&|()<>\n')
+    lexer.whitespace = ' \t\r'
+    lexer.whitespace_split = True
+    commands: list[list[str]] = [[]]
+    try:
+        for token in lexer:
+            if token and set(token) <= set(';&|()\n'):
+                commands.append([])
+            else:
+                commands[-1].append(token)
+    except ValueError:
+        return []
+    return [command for command in commands if command]
+
+
+def _runs_sync_check(words: list[str]) -> bool:
+    """Return whether a simple command runs the sync script with ``--check``, not merely names it."""
+    index = 0
+    while index < len(words) and (re.fullmatch(r'\w+=.*', words[index]) or words[index] in _LAUNCHERS
+                                  or (index > 0 and words[index].startswith('-'))):
+        index += 1
+    return index < len(words) - 1 and words[index] in _SYNC_SCRIPTS and words[index + 1] == '--check'
 
 
 def todo_sections(project: Path, config: dict[str, object]) -> list[str]:

@@ -65,9 +65,10 @@ try:
 finally:
     sys.dont_write_bytecode = _WROTE_BYTECODE
 _STEP_RE = re.compile(r'^\d+\. (.*)$', re.MULTILINE)
-_RULE_CITATION_RE = re.compile(r'conformance rule `([a-z-]+)`')
-_ITEM_CITATION_RE = re.compile(r'checklist item (\d+)')
-_STEP_CITATION_RE = re.compile(r'install steps? (\d+)(?: and (\d+))?')
+_RULE_CITATION_RE = re.compile(r'conformance rules? `([a-z-]+)`')
+# A citation of one number or of a list, such as ``install steps 1, 2 and 4``: every number of it counts.
+_ITEM_CITATION_RE = re.compile(r'checklist items? (\d+(?:(?:,? and |, )\d+)*)')
+_STEP_CITATION_RE = re.compile(r'install steps? (\d+(?:(?:,? and |, )\d+)*)')
 _RULE_RE = re.compile(r'^- `([a-z-]+)`:', re.MULTILINE)
 _ITEM_RE = re.compile(r'^(\d+)\. ', re.MULTILINE)
 _TODO_UPGRADE_RE = re.compile(r'Update the switched-over projects to `(v\d+\.\d+\.\d+)`')
@@ -284,8 +285,9 @@ def uncited_steps(section: str, rules: set[str], items: set[str], steps: set[str
     """
     uncited = []
     for step in _STEP_RE.findall(_subsection(section, 'Update steps')):
-        cited_rules, cited_items = set(_RULE_CITATION_RE.findall(step)), set(_ITEM_CITATION_RE.findall(step))
-        cited_steps = {number for pair in _STEP_CITATION_RE.findall(step) for number in pair if number}
+        cited_rules = set(_RULE_CITATION_RE.findall(step))
+        cited_items = {number for found in _ITEM_CITATION_RE.findall(step) for number in re.findall(r'\d+', found)}
+        cited_steps = {number for found in _STEP_CITATION_RE.findall(step) for number in re.findall(r'\d+', found)}
         cited = cited_rules or cited_items or cited_steps
         if not cited or cited_rules - rules or cited_items - items or cited_steps - steps:
             uncited.append(step)
