@@ -24,6 +24,7 @@ The [v1.0.0 review](../project-reviews.md#findings-and-acceptance-checks) produc
 - [T7](open/T7.md) — Low, deferred. Prepare upgrades in a disposable clean clone.
 - [T23](open/T23.md) — Low, deferred. Revisit the package setting after deployment on the macOS project.
 - [T36](open/T36.md) — Low, deferred. Check the values in a worktree record.
+- [T64](open/T64.md) — Low. Drop the old fragment when a heading becomes a whole file.
 
 ## Deferred findings
 
