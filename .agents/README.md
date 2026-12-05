@@ -79,8 +79,8 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 
 ```sh
 .agents/tools/sync.py --check                 # the gate: run from the project's root
-.agents/tools/sync.py PROJECT --ref v5.5.1    # install a release from GitHub
-.agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v5.5.1  # install a tag from that checkout
+.agents/tools/sync.py PROJECT --ref v5.5.2    # install a release from GitHub
+.agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v5.5.2  # install a tag from that checkout
 ```
 
 The [shared workflow release policy](../WORKFLOW.md#shared-workflow-releases) covers project installs. To test an unreleased candidate in a disposable checkout, pass `--source ../agent-workflow-common` without `--ref`. The installer uses the source checkout's committed `HEAD` and reports that choice.

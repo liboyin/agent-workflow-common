@@ -319,3 +319,10 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 <a id="d46"></a>**D46: no conformance rule opens an environment file.** On 5 December 2026, the review of handbrake-daemon's update to `v5.5.0` found that the rule of retired paths would open a `.devcontainer/.env`, which every project forbids reading. The user chose to skip environment files by name, over an allowlist of suffixes, and to release the fix as `v5.5.1` ([T68](tasks/closed/T68.md)).
 
 - The rule skips `.env`, `.env.*` and `*.env` in each directory that it lists, before it opens any file. Where the names overlap the workflow suffixes, such as `.env.yml`, the skip takes precedence.
+
+## 17. Decisions for v5.5.2
+
+<a id="d47"></a>**D47: the main agent runs the project review.** On 5 December 2026, a project review of handbrake-daemon went to Codex, because the skill did not say who reviews, and the user stopped it. The user approved the clarification and this release.
+
+- The project review is a read-only assessment, which WORKFLOW.md exempts from the formal review, so the rule that every formal review uses Codex does not apply to it.
+- The main agent reviews in its own session, and MAY give a lens to a subagent of its own harness. It dispatches another harness, such as Codex, only if the user asks.

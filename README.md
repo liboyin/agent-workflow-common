@@ -8,7 +8,7 @@ The shared agent workflow of the author's projects: the rules, the review and ta
 
 ## Adopt the workflow
 
-A project installs a release by its tag, such as `v5.5.1`. It installs, updates to a later release and conforms to it as [Conform to the release](.agents/README.md#conform-to-the-release) describes. That section is synced, so each project holds the guidance of its installed release. It lists the conformance rules that `sync.py --check` runs, and the checklist of the steps that need judgment.
+A project installs a release by its tag, such as `v5.5.2`. It installs, updates to a later release and conforms to it as [Conform to the release](.agents/README.md#conform-to-the-release) describes. That section is synced, so each project holds the guidance of its installed release. It lists the conformance rules that `sync.py --check` runs, and the checklist of the steps that need judgment.
 
 - **Requirements.** A POSIX environment (Linux or macOS), Git, and [uv](https://docs.astral.sh/uv/) for `scripts/update-dependencies.sh`. Windows is not supported ([D25](DESIGN.md#d25)). [.agents/README.md](.agents/README.md#python-versions) lists the Python versions and the test packages, and the default gates need mypy and Ruff.
 - **One package.** The project has one package at its root ([D13](DESIGN.md#d13)), which matches `pyproject.toml`'s `[project].name` with dashes as underscores. A `src/` layout is not supported.
