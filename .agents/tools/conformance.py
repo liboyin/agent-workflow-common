@@ -50,8 +50,9 @@ WORKFLOW_FILE = 'WORKFLOW.md'
 _SHEBANGS = frozenset({'#! /bin/bash', '#!/bin/bash', '#!/usr/bin/env bash'})
 _DEFAULT_SET = 'set -euo pipefail'
 _DEFAULT_CD = 'CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."'
-# The sync check on a line of its own, with an optional comment after it.
-_SYNC_LINE = re.compile(r'(?:\./)?\.agents/tools/sync\.py --check(?:\s+#.*)?')
+# The sync check on a line of its own, with an optional comment after it. Only a space or a tab separates the
+# comment, as in Bash.
+_SYNC_LINE = re.compile(r'(?:\./)?\.agents/tools/sync\.py --check(?:[ \t]+#.*)?')
 # Files that name commands and paths for people and builds. Completion records are history, so they are left out.
 REFERENCE_FILES = ('AGENTS.md', 'README.md', '.dockerignore', 'Dockerfile')
 WORKFLOW_DIRECTORY = '.github/workflows'
