@@ -7,14 +7,14 @@ script from a checkout of this repository at the release, and name the project's
 
     scripts/audit_tests.py ../project/tests/tooling/test_review_tools.py ../project/tests/test_check_coverage.py
 
-It reads each test function's name from the files, and sorts each one:
+It reads each test of the files, with its file and class, and sorts each one by its name:
 
 - ``SAME``: one test of the same name exists in ``tests/`` here. The row names its file and class. Check that
   it tests the same tool, because two tools can have tests of the same name.
 - ``RENAMED``: ``tests/lineage.json`` names its counterparts, with the release and the reason.
 - ``RETIRED``: the lineage names no counterpart, because a release removed the feature by design.
-- ``AMBIGUOUS``: the name belongs to more than one test here, or to more than one lineage entry. Read the old
-  test, and find the one that tests its tool.
+- ``AMBIGUOUS``: another old test has the same name, or more than one test here and lineage entry could answer
+  for it. Read the old test, and find the one that tests its tool.
 - ``UNMATCHED``: no test and no lineage entry. Read the test, and probe the release for the guard that it
   protects. Report each gap as a task here.
 
@@ -101,31 +101,39 @@ def load_lineage(root: Path) -> dict[str, dict[str, object]]:
     return tests
 
 
+def _matches(name: str, current: dict[str, list[str]], lineage: dict[str, dict[str, object]]) -> list[str]:
+    """Return the current tests and the lineage keys that could answer for an old test of the name ``name``."""
+    return current.get(name, []) + sorted(f'lineage {key}' for key in lineage if bare_name(key) == name)
+
+
 def classify(old: set[str], current: dict[str, list[str]],
              lineage: dict[str, dict[str, object]]) -> list[tuple[str, str, str]]:
-    """Return each old test, sorted by name, with its kind and the detail that explains it."""
+    """Return each old test ID, sorted, with its kind and the detail that explains it.
+
+    An old test is ambiguous when another old test has its name, or when more than one current test or lineage
+    entry could answer for it. Each match is named, so the reader can pick the one that tests its tool.
+    """
+    names = [bare_name(test_id) for test_id in old]
     rows = []
-    for name in sorted(old):
-        if name in current:
-            ids = current[name]
-            if len(ids) == 1:
-                rows.append((name, 'SAME', f'in {ids[0]}'))
-            else:
-                rows.append((name, 'AMBIGUOUS', f"in {', '.join(ids)}; read the old test to find its tool's"))
-            continue
-        keys = sorted(key for key in lineage if bare_name(key) == name)
-        if not keys:
-            rows.append((name, 'UNMATCHED', 'probe the release for the guard that it protects'))
-        elif len(keys) > 1:
-            rows.append((name, 'AMBIGUOUS', f"lineage {', '.join(keys)}; read the old test to find its tool's"))
+    for test_id in sorted(old):
+        name = bare_name(test_id)
+        matches = _matches(name, current, lineage)
+        if names.count(name) > 1 or len(matches) > 1:
+            shared = 'another old test has its name; ' if names.count(name) > 1 else ''
+            listed = ', '.join(matches) if matches else 'nothing'
+            rows.append((test_id, 'AMBIGUOUS', f"{shared}matches {listed}; read the old test to find its tool's"))
+        elif not matches:
+            rows.append((test_id, 'UNMATCHED', 'probe the release for the guard that it protects'))
+        elif name in current:
+            rows.append((test_id, 'SAME', f'in {matches[0]}'))
         else:
-            entry = lineage[keys[0]]
+            entry = lineage[matches[0][len('lineage '):]]
             now = entry.get('now')
             detail = f"{entry.get('since', '?')}: {entry.get('note', '')}"
             if isinstance(now, list) and now:
-                rows.append((name, 'RENAMED', f"-> {', '.join(str(test) for test in now)} ({detail})"))
+                rows.append((test_id, 'RENAMED', f"-> {', '.join(str(test) for test in now)} ({detail})"))
             else:
-                rows.append((name, 'RETIRED', f'({detail})'))
+                rows.append((test_id, 'RETIRED', f'({detail})'))
     return rows
 
 
@@ -145,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         old: set[str] = set()
         for path in args.files:
-            old |= test_names(path.read_text(encoding='utf-8'))
+            old |= test_ids(str(path), path.read_text(encoding='utf-8'))
         rows = classify(old, release_tests(ROOT), load_lineage(ROOT))
     except (OSError, SyntaxError, ValueError) as error:
         print(f'audit_tests: {error}', file=sys.stderr)

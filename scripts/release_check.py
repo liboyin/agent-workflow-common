@@ -9,10 +9,10 @@ as ``PASS``, ``WAIT`` or ``FAIL`` with its evidence, and exits 0 only when every
   ``DESIGN.md`` has a ``Decisions for VERSION`` heading, ``tasks/TODO.md`` names ``VERSION``, the example
   tags in ``README.md`` and ``.agents/README.md`` match ``VERSION``, and ``CHANGELOG.md`` has a ``## VERSION``
   section with an ``### Update steps`` heading and no ``## Unreleased`` section. Each numbered update step
-  either starts by running ``sync.py``, ``check_docs.py`` or ``run-gates.sh``, or cites the ``conformance
-  rule `NAME``` or the ``checklist item N`` of ``.agents/README.md`` that holds its requirement, and each
-  citation names a rule or an item that ``.agents/README.md`` defines. Each test of the previous release that
-  the version removed, named by its file, its class and its function, has an entry in ``tests/lineage.json``.
+  cites the ``install step N``, the ``conformance rule `NAME``` or the ``checklist item N`` of
+  ``.agents/README.md`` that holds its requirement, and each citation names one that it defines. Each test of
+  the previous release that the version removed, named by its file, its class and its function, has an entry
+  in ``tests/lineage.json``.
 - ``ci``: after the release branch is pushed and its draft pull request to ``main`` is opened. The local
   branch ``release/VERSION`` exists, and its tip, the evidence commit, has one parent and sets the version in
   ``pyproject.toml``. The remote branch points to that commit. In the GitHub repository that the remote's URL
@@ -65,10 +65,9 @@ try:
 finally:
     sys.dont_write_bytecode = _WROTE_BYTECODE
 _STEP_RE = re.compile(r'^\d+\. (.*)$', re.MULTILINE)
-# A step that starts by running one of these is a standard step of every update: the sync, the checks and the commit.
-_STANDARD_STEP = re.compile(r'Run `(?:\.agents/tools/sync\.py|\.agents/tools/check_docs\.py|scripts/run-gates\.sh)[ `]')
 _RULE_CITATION_RE = re.compile(r'conformance rule `([a-z-]+)`')
 _ITEM_CITATION_RE = re.compile(r'checklist item (\d+)')
+_STEP_CITATION_RE = re.compile(r'install steps? (\d+)(?: and (\d+))?')
 _RULE_RE = re.compile(r'^- `([a-z-]+)`:', re.MULTILINE)
 _ITEM_RE = re.compile(r'^(\d+)\. ', re.MULTILINE)
 _TODO_UPGRADE_RE = re.compile(r'Update the switched-over projects to `(v\d+\.\d+\.\d+)`')
@@ -266,27 +265,29 @@ def _subsection(text: str, heading: str) -> str:
     return block.group(1) if block is not None else ''
 
 
-def requirements(tools_readme: str) -> tuple[set[str], set[str]]:
-    """Return the conformance rules and the checklist item numbers that ``.agents/README.md`` defines."""
+def requirements(tools_readme: str) -> tuple[set[str], set[str], set[str]]:
+    """Return the conformance rules, the checklist items and the install steps that ``.agents/README.md`` defines."""
     rules = set(_RULE_RE.findall(_subsection(tools_readme, 'The conformance rules')))
     items = set(_ITEM_RE.findall(_subsection(tools_readme, 'The checklist')))
-    return rules, items
+    steps = set(_ITEM_RE.findall(_subsection(tools_readme, 'Install or update')))
+    return rules, items, steps
 
 
-def uncited_steps(section: str, rules: set[str], items: set[str]) -> list[str]:
-    """Return each numbered update step of a changelog section that is not standard and cites no requirement.
+def uncited_steps(section: str, rules: set[str], items: set[str], steps: set[str]) -> list[str]:
+    """Return each numbered update step of a changelog section that cites no requirement, or one that does not exist.
 
-    A standard step starts by running the sync, the documentation check or the gates. Any other step changes a
-    project's own files, so it cites the conformance rule or the checklist item of ``.agents/README.md`` that
-    holds its requirement, so that a project after a long gap finds it there. Each citation must name a rule or an
-    item that ``rules`` and ``items`` hold.
+    Each step cites where ``.agents/README.md`` holds its requirement: the ``install step N`` of the steps of
+    every update, the ``conformance rule `NAME``` or the ``checklist item N``. A project after a long gap
+    finds each requirement there. Each citation must name a step, a rule or an item that ``steps``,
+    ``rules`` and ``items`` hold. Whether the cited requirement covers the whole step is for the release's
+    review to judge.
     """
     uncited = []
     for step in _STEP_RE.findall(_subsection(section, 'Update steps')):
-        if _STANDARD_STEP.match(step):
-            continue
-        cited_rules, cited_items = _RULE_CITATION_RE.findall(step), _ITEM_CITATION_RE.findall(step)
-        if not (cited_rules or cited_items) or set(cited_rules) - rules or set(cited_items) - items:
+        cited_rules, cited_items = set(_RULE_CITATION_RE.findall(step)), set(_ITEM_CITATION_RE.findall(step))
+        cited_steps = {number for pair in _STEP_CITATION_RE.findall(step) for number in pair if number}
+        cited = cited_rules or cited_items or cited_steps
+        if not cited or cited_rules - rules or cited_items - items or cited_steps - steps:
             uncited.append(step)
     return uncited
 
@@ -360,11 +361,11 @@ def prep_checks(repo: Path, commit: str, version: str, number: str) -> list[Resu
     else:
         changelog_detail = f'CHANGELOG.md lacks a "## {version}" section with an "### Update steps" heading'
     steps = steps and not unreleased
-    rules, items = requirements(tools_readme)
-    uncited = uncited_steps(section.group(1), rules, items) if section is not None else []
-    uncited_detail = (f'CHANGELOG.md update steps are not standard and cite no existing conformance rule or '
-                      f'checklist item of .agents/README.md: {uncited}' if uncited
-                      else 'each update step of CHANGELOG.md is standard or cites its requirement')
+    rules, items, install = requirements(tools_readme)
+    uncited = uncited_steps(section.group(1), rules, items, install) if section is not None else []
+    uncited_detail = (f'CHANGELOG.md update steps cite no existing install step, conformance rule or checklist '
+                      f'item of .agents/README.md: {uncited}' if uncited
+                      else 'each update step of CHANGELOG.md cites an existing requirement')
     readme_tags = _README_TAG_RE.findall(readme)
     tools_tags = _REF_TAG_RE.findall(tools_readme)
     return [

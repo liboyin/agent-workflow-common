@@ -46,8 +46,9 @@ def test_a_conforming_project_has_no_problem(project):
     ('commented', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
     ('trailing-comment', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
     ('symlinked-directory', ['gate-script: scripts/run-gates.sh is missing; write it from the default script']),
+    ('printed', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
 ], ids=['missing', 'symlink', 'not-executable', 'no-sync-check', 'commented', 'trailing-comment',
-        'symlinked-directory'])
+        'symlinked-directory', 'printed'])
 def test_the_gate_script_must_exist_run_and_check_the_synced_files(project, tmp_path, change, expected):
     """The one gate command is a regular executable file that runs the check of the synced files."""
     gates = project / 'scripts/run-gates.sh'
@@ -63,6 +64,9 @@ def test_the_gate_script_must_exist_run_and_check_the_synced_files(project, tmp_
         gates.write_text(GATES.replace('.agents/tools/sync.py', '# .agents/tools/sync.py'), encoding='utf-8')
     elif change == 'trailing-comment':
         gates.write_text(GATES.replace('.agents/tools/sync.py --check', 'true # .agents/tools/sync.py --check'),
+                         encoding='utf-8')
+    elif change == 'printed':
+        gates.write_text(GATES.replace('.agents/tools/sync.py --check', 'echo running .agents/tools/sync.py --check'),
                          encoding='utf-8')
     elif change == 'symlinked-directory':
         (project / 'scripts').rename(tmp_path / 'scripts')
@@ -105,8 +109,8 @@ def test_a_trailing_space_after_a_todo_heading_still_counts(project):
 @pytest.mark.parametrize('text', [
     None, '# Project\n\nRead WORKFLOW.md.\n', '[rules](docs/WORKFLOW.md)\n',
     '# Project\n\n```markdown\nRead [WORKFLOW.md](WORKFLOW.md).\n```\n', 'Write `[WORKFLOW.md](WORKFLOW.md)`.\n',
-    '[rules][missing]\n',
-], ids=['missing', 'no-link', 'other-file', 'fenced', 'inline-code', 'undefined-reference'])
+    '[rules][missing]\n', '# Project\n\n[workflow]: WORKFLOW.md\n',
+], ids=['missing', 'no-link', 'other-file', 'fenced', 'inline-code', 'undefined-reference', 'unused-definition'])
 def test_agents_md_must_link_to_workflow_md(project, text):
     """AGENTS.md tells every agent to read WORKFLOW.md, through a link that the documentation check resolves."""
     path = project / 'AGENTS.md'
@@ -150,7 +154,20 @@ def test_a_retired_path_is_reported_with_its_line_and_its_new_place(project, nam
     assert '; it is ' in problems[0]
 
 
-def test_a_reference_file_below_a_symlinked_directory_is_not_read(project, tmp_path):
+@pytest.mark.parametrize('line', [
+    'UV_PYTHON=3.9 .agents/tools/sync.py --check', './.agents/tools/sync.py --check',
+    'exec .agents/tools/sync.py --check', 'python3 .agents/tools/sync.py --check',
+    'uv run -q python .agents/tools/sync.py --check', 'ruff check . && .agents/tools/sync.py --check',
+    '  .agents/tools/sync.py --check  # the release',
+], ids=['assignment', 'dot-slash', 'exec', 'python', 'uv-run', 'after-another', 'indented'])
+def test_each_form_of_the_sync_command_counts(project, line):
+    """The sync check counts as a command in each form that runs it."""
+    gates = GATES.replace('.agents/tools/sync.py --check', line)
+    (project / 'scripts/run-gates.sh').write_text(gates, encoding='utf-8')
+    assert conformance.check(project, {}) == []
+
+
+def test_a_reference_file_below_a_symlinked_directory_is_not_read(project, tmp_path, monkeypatch):
     """A rule never reads outside the project, so a workflow behind a symlinked directory counts as absent."""
     outside = tmp_path / 'outside/workflows'
     outside.mkdir(parents=True)
@@ -161,7 +178,11 @@ def test_a_reference_file_below_a_symlinked_directory_is_not_read(project, tmp_p
     (project / '.github/workflows').unlink()
     (project / '.github').rmdir()
     (project / '.github').symlink_to(tmp_path / 'outside')
+    listed = []
+    real_iterdir = Path.iterdir
+    monkeypatch.setattr(Path, 'iterdir', lambda path: listed.append(path) or real_iterdir(path))
     assert conformance.check(project, {}) == []
+    assert listed == []
 
 
 def test_current_paths_and_other_files_are_not_reported(project):

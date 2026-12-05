@@ -22,13 +22,13 @@ The sections before `v5.2.0` restate the messages of their tags.
 - `sync.py --check` also runs the conformance rules of the new synced `.agents/tools/conformance.py` on the project's own files. `.agents/README.md`'s new section "Conform to the release" lists the rules and a checklist of the steps that need judgment. A project skips a rule in `agent-workflow.json`, with a reason ([D43](DESIGN.md#d43), [T58](tasks/closed/T58.md)).
 - `.agents/tools/relink.py`, a new synced tool, repoints every link to a moved file or heading. A label that is only the old file's name follows, and `check_docs.py` counts neither change as a changed line ([D43](DESIGN.md#d43), [T60](tasks/closed/T60.md)).
 - `scripts/audit_tests.py` maps a project's old tests of the shared tools to the tests of the release, through `tests/lineage.json`. `release_check.py prep` requires a lineage entry for each test that a release removes ([D43](DESIGN.md#d43), [T59](tasks/closed/T59.md)).
-- `scripts/release_check.py prep` requires each update step to be standard or to cite its conformance rule or checklist item ([T58](tasks/closed/T58.md)).
+- `scripts/release_check.py prep` requires each update step to cite the install step, the conformance rule or the checklist item of `.agents/README.md` that holds it, and each citation to exist ([T58](tasks/closed/T58.md)).
 
 ### Update steps
 
-1. Run `.agents/tools/sync.py . --ref <tag>` on a work branch, then `.agents/tools/sync.py --check`. Fix each problem that a conformance rule reports, or skip the rule in `agent-workflow.json` with a reason.
+1. Run `.agents/tools/sync.py . --ref <tag>` on a work branch, then `.agents/tools/sync.py --check`. Fix each problem that a conformance rule reports, or skip the rule in `agent-workflow.json` with a reason (install steps 1 and 2).
 2. In AGENTS.md, reduce the Gates line to what the project adds to the default `scripts/run-gates.sh` or changes in it (checklist item 2).
-3. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change.
+3. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change (install step 4).
 
 ## v5.3.1
 

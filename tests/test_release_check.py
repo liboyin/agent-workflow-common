@@ -529,9 +529,11 @@ def test_prep_passes_offline_when_all_release_metadata_matches(release, capsys, 
     ({'changelog': STEPS_ELSEWHERE}, 'changelog'),
     ({'changelog': CHANGELOG.replace('# Changelog\n', '# Changelog\n\n## Unreleased\n\n### Changes\n')}, 'changelog'),
     ({'changelog': CHANGELOG.replace('None beyond the sync.\n', '1. Add a section to TODO.\n')}, 'update steps'),
+    ({'changelog': CHANGELOG.replace('None beyond the sync.\n', '1. Run `scripts/run-gates.sh` (install step 1).\n')},
+     'update steps'),
 ], ids=['pyproject', 'uv-lock', 'design-heading', 'todo', 'todo-upgrade', 'readme-tag', 'tools-tag',
         'missing-tools-tag', 'no-changelog', 'no-changelog-section', 'no-update-steps', 'unreleased-left',
-        'uncited-step'])
+        'uncited-step', 'install-step-not-in-readme'])
 def test_prep_fails_when_any_release_metadata_item_drifts(release, capsys, override, failing):
     """Each release-prep check fails independently when its file still carries an older tag or version."""
     _write_prep_files(release.release, **override)
@@ -542,28 +544,34 @@ def test_prep_fails_when_any_release_metadata_item_drifts(release, capsys, overr
 
 
 @pytest.mark.parametrize(('step', 'cited'), [
-    ('Run `.agents/tools/sync.py . --ref v1.1.0` on a work branch.', True),
-    ('Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit.', True),
+    ('Run `.agents/tools/sync.py . --ref v1.1.0` on a work branch (install steps 1 and 2).', True),
+    ('Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit (install step 4).', True),
     ('Add the section that conformance rule `todo-sections` names.', True),
     ('Reduce the Gates line of AGENTS.md (checklist item 2).', True),
+    ('Run `scripts/run-gates.sh`, then add the environment override to AGENTS.md before committing.', False),
+    ('Run `scripts/run-gates.sh` (checklist item 99).', False),
+    ('Run the sync (install steps 1 and 7).', False),
     ('Add a section to TODO.', False),
     ('Follow the conformance rules.', False),
     ('Add an integration-test gate to `scripts/run-gates.sh`.', False),
     ('Add a section to TODO, as conformance rule `missing-rule` describes.', False),
     ('Reduce the Gates line (checklist item 2, then checklist item 99).', False),
-], ids=['sync', 'gates', 'rule', 'checklist', 'uncited', 'vague', 'names-a-gate', 'unknown-rule', 'unknown-item'])
-def test_an_update_step_is_standard_or_cites_an_existing_requirement(step, cited):
-    """A step that changes a project's own files names a rule or a checklist item that .agents/README.md defines."""
+], ids=['sync', 'gates', 'rule', 'checklist', 'standard-prefix', 'prefix-unknown-item', 'unknown-install-step',
+        'uncited', 'vague', 'names-a-gate', 'unknown-rule', 'unknown-item'])
+def test_an_update_step_cites_an_existing_requirement(step, cited):
+    """Each step names an install step, a rule or a checklist item that .agents/README.md defines."""
     section = f'### Changes\n\n- A change.\n\n### Update steps\n\n1. {step}\n\n### Notes\n\n2. Not a step.\n'
-    assert release_check.uncited_steps(section, {'todo-sections'}, {'1', '2'}) == ([] if cited else [step])
+    assert release_check.uncited_steps(section, {'todo-sections'}, {'1', '2'}, {'1', '2', '3', '4'}) == (
+        [] if cited else [step])
 
 
-def test_the_requirements_are_the_rules_and_items_that_the_tools_readme_defines():
-    """Only the bullets of the rules and the numbered items of the checklist count, each in its own section."""
-    readme = ('# Tools\n\n### The conformance rules\n\n- `gate-script`: the script.\n- `todo-sections`: TODO.\n\n'
-              'A note.\n\n### The checklist\n\n1. **AGENTS.md** first.\n2. **More.**\n\n## Other\n\n3. Not an item.\n'
+def test_the_requirements_are_the_rules_items_and_steps_that_the_tools_readme_defines():
+    """Only the rule bullets and the numbered checklist items and install steps count, each in its own section."""
+    readme = ('# Tools\n\n### Install or update\n\n1. Sync.\n2. Check.\n\n### The conformance rules\n\n'
+              '- `gate-script`: the script.\n- `todo-sections`: TODO.\n\nA note.\n\n### The checklist\n\n'
+              '1. **AGENTS.md** first.\n2. **More.**\n3. **Last.**\n\n## Other\n\n4. Not an item.\n'
               '- `not-a-rule`: elsewhere.\n')
-    assert release_check.requirements(readme) == ({'gate-script', 'todo-sections'}, {'1', '2'})
+    assert release_check.requirements(readme) == ({'gate-script', 'todo-sections'}, {'1', '2', '3'}, {'1', '2'})
 
 
 def test_the_tools_readme_documents_each_conformance_rule():
@@ -572,9 +580,10 @@ def test_the_tools_readme_documents_each_conformance_rule():
     spec = importlib.util.spec_from_file_location('conformance_rules', tools / 'tools/conformance.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    rules, items = release_check.requirements((tools / 'README.md').read_text(encoding='utf-8'))
+    rules, items, steps = release_check.requirements((tools / 'README.md').read_text(encoding='utf-8'))
     assert rules == set(module.RULES)
     assert items == {str(number) for number in range(1, len(items) + 1)}
+    assert steps == {'1', '2', '3', '4'}
 
 
 @pytest.mark.parametrize('recorded', [True, False], ids=['in-lineage', 'missing'])

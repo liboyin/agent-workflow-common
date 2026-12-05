@@ -8,8 +8,8 @@ Each problem names its rule and its fix. A project skips a rule only through the
     {"conformance": {"skip": {"todo-sections": "This project keeps its tasks in an issue tracker."}}}
 
 The rules read only the files that they name, and run no Git command. A file that is a symlink, or lies below
-one, counts as missing. Neither code in Markdown nor a comment in the gate script counts. The checklist of
-requirements that need judgment is in ``.agents/README.md``, under "Conform to the release".
+one, counts as missing. Neither code in Markdown, nor a comment or an argument in the gate script, counts. The
+checklist of requirements that need judgment is in ``.agents/README.md``, under "Conform to the release".
 
 The module runs on Python 3.9 or later using only the standard library, on POSIX platforms (Linux and macOS).
 """
@@ -44,6 +44,12 @@ AGENTS_FILE = 'AGENTS.md'
 WORKFLOW_FILE = 'WORKFLOW.md'
 # A shell comment: a ``#`` at the start of the line or after whitespace, to the end of the line.
 _SHELL_COMMENT = re.compile(r'(?:^|\s)#.*')
+# The separators between the commands of a shell line.
+_SHELL_SEPARATOR = re.compile(r'&&|\|\||[;|&]')
+# The sync check as a command: after variable assignments, ``exec`` or a Python launcher, never as an argument.
+_SYNC_COMMAND = re.compile(
+    r'(?:\w+=\S*\s+)*(?:exec\s+)?(?:(?:uv\s+run\s+(?:-\S+\s+)*)?python3?\s+)?(?:\./)?'
+    r'\.agents/tools/sync\.py\s+--check(?:\s|$)')
 # Files that name commands and paths for people and builds. Completion records are history, so they are left out.
 REFERENCE_FILES = ('AGENTS.md', 'README.md', '.dockerignore', 'Dockerfile')
 WORKFLOW_DIRECTORY = '.github/workflows'
@@ -72,7 +78,7 @@ def _text(project: Path, name: str) -> str | None:
 
 
 def gate_script(project: Path, config: dict[str, object]) -> list[str]:
-    """Require the one gate command, executable, and running the check of the synced files outside a comment."""
+    """Require the one gate command, executable, and running the check of the synced files as a command."""
     path = project / GATE_SCRIPT
     text = _text(project, GATE_SCRIPT)
     if text is None:
@@ -80,7 +86,8 @@ def gate_script(project: Path, config: dict[str, object]) -> list[str]:
     problems = []
     if not os.stat(path).st_mode & stat.S_IXUSR:
         problems.append(f'{GATE_SCRIPT} is not executable; run chmod +x {GATE_SCRIPT}')
-    if not any(SYNC_CHECK in _SHELL_COMMENT.sub('', line) for line in text.splitlines()):
+    if not any(_SYNC_COMMAND.match(command.strip()) for line in text.splitlines()
+               for command in _SHELL_SEPARATOR.split(_SHELL_COMMENT.sub('', line))):
         problems.append(f'{GATE_SCRIPT} does not run {SYNC_CHECK}; add it as the first gate')
     return problems
 
@@ -100,7 +107,7 @@ def agents_link(project: Path, config: dict[str, object]) -> list[str]:
     text = _text(project, AGENTS_FILE)
     if text is None:
         return [f'{AGENTS_FILE} is missing; create it from the template of agent-workflow-common']
-    if not any(_names_workflow(value) for _, kind, value in check_docs.links(text) if kind != 'undefined'):
+    if not any(_names_workflow(value) for _, kind, value in check_docs.links(text) if kind in ('inline', 'reference')):
         return [f'{AGENTS_FILE} does not link to WORKFLOW.md; add the template\'s first bullet, which tells '
                 'every agent to read it']
     return []
@@ -117,7 +124,7 @@ def retired_paths(project: Path, config: dict[str, object]) -> list[str]:
     """Report each mention of a retired path in the files that name commands and paths."""
     names = list(REFERENCE_FILES)
     workflows = project / WORKFLOW_DIRECTORY
-    if workflows.is_dir() and not workflows.is_symlink():
+    if workflows.is_dir() and not workflows.is_symlink() and not common.has_symlink_parent(project, WORKFLOW_DIRECTORY):
         names += sorted(f'{WORKFLOW_DIRECTORY}/{path.name}' for path in workflows.iterdir()
                         if path.suffix in ('.yml', '.yaml'))
     problems = []
