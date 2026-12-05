@@ -79,7 +79,8 @@ def write_conforming_files(root):
     """Write the project's own files that the conformance rules of ``sync.py --check`` require."""
     (root / 'AGENTS.md').write_text(AGENTS_TEXT, encoding='utf-8')
     (root / 'scripts').mkdir()
-    (root / 'scripts/run-gates.sh').write_text('#! /bin/bash\n.agents/tools/sync.py --check\n', encoding='utf-8')
+    gates = '#! /bin/bash\nset -euo pipefail\n.agents/tools/sync.py --check\n'
+    (root / 'scripts/run-gates.sh').write_text(gates, encoding='utf-8')
     (root / 'scripts/run-gates.sh').chmod(0o755)
     (root / 'tasks').mkdir()
     (root / 'tasks/TODO.md').write_text('# TODO\n\n## Open tasks\n\n## Deferred findings\n', encoding='utf-8')

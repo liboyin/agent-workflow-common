@@ -69,12 +69,12 @@ def test_the_gate_script_must_be_a_regular_executable_file(project, tmp_path, ch
 
 @pytest.mark.parametrize('text', [
     DEFAULT_GATES,
-    '#!/usr/bin/env bash\n\n# Gates.\nset -e -o pipefail\nset +x\n'
+    '#!/usr/bin/env bash\n\n# Gates.\nset -euo pipefail\n# The release.\n'
     '.agents/tools/sync.py --check  # the release\nruff check .\n',
-    './.agents/tools/sync.py --check\n',
+    '#!/bin/bash\nset -euo pipefail\n./.agents/tools/sync.py --check\n',
 ], ids=['default-script', 'preamble-variants', 'dot-slash'])
 def test_the_sync_check_as_the_first_command_passes(project, text):
-    """The sync check passes on a line of its own after the default script's preamble, or after nothing."""
+    """The sync check passes on a line of its own after the default script's preamble."""
     (project / 'scripts/run-gates.sh').write_text(text, encoding='utf-8')
     assert conformance.check(project, {}) == []
 
@@ -91,9 +91,17 @@ def test_the_sync_check_as_the_first_command_passes(project, text):
     GATES.replace('.agents/tools/sync.py --check', 'echo "start\n.agents/tools/sync.py --check\n"'),
     GATES.replace('.agents/tools/sync.py --check', '.agents/tools/sync.py --check || true'),
     'ruff check .\n.agents/tools/sync.py --check\n',
-    "set -e; cat <<'HELP'\n.agents/tools/sync.py --check\nHELP\n",
+    "#! /bin/bash\nset -e; cat <<'HELP'\n.agents/tools/sync.py --check\nHELP\n",
+    GATES.replace('#! /bin/bash', '#!/bin/bash -n'),
+    GATES.replace('#! /bin/bash\n', ''),
+    GATES.replace('set -euo pipefail', 'set -euo pipefail\nset -n'),
+    GATES.replace('set -euo pipefail', 'set -euo pipefail\nset +e'),
+    GATES.replace('set -euo pipefail', 'set -o noexec'),
+    GATES.replace('set -euo pipefail\n', ''),
+    GATES.replace('set -euo pipefail\n', '') + 'set -euo pipefail\n',
 ], ids=['absent', 'commented', 'printed', 'quoted-pipe', 'here-document', 'argument', 'after-another', 'in-a-branch',
-        'in-a-string', 'ignored-failure', 'not-first', 'set-line-with-a-command'])
+        'in-a-string', 'ignored-failure', 'not-first', 'set-line-with-a-command', 'no-exec-shebang', 'no-shebang',
+        'no-exec-set', 'no-stop-on-failure', 'noexec-instead', 'no-set-line', 'set-line-too-late'])
 def test_a_sync_check_that_is_not_the_first_command_on_its_own_line_fails(project, text):
     """A static reading cannot tell whether other forms run, so only the first command on its own line counts."""
     (project / 'scripts/run-gates.sh').write_text(text, encoding='utf-8')

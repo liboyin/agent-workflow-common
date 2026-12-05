@@ -121,7 +121,7 @@ This section owns what a project does to install a release, to update to one and
 
 `sync.py --check` runs the rules of `.agents/tools/conformance.py` on the project's own files, after it checks the synced files. Each rule checks the end state that the installed release requires, so its result does not depend on the version that the project held before.
 
-- `gate-script`: `scripts/run-gates.sh` is a regular executable file. Its first command is `.agents/tools/sync.py --check`, on a line of its own, after only the preamble of the default script: the shebang, comments, blank lines, `set` lines of options and the default `cd` line. A static reading cannot tell in general whether another line of a shell script runs, so a project with another form skips the rule with a reason.
+- `gate-script`: `scripts/run-gates.sh` is a regular executable file. Its first command is `.agents/tools/sync.py --check`, on a line of its own, after only the preamble of the default script. That preamble is a Bash shebang without options, comments, blank lines, the required `set -euo pipefail` line and the default `cd` line. No other `set` line may come first, so a failed check always stops the script. A static reading cannot tell in general whether another line of a shell script runs, so a project with another form skips the rule with a reason.
 - `todo-sections`: `tasks/TODO.md` has the headings `## Open tasks` and `## Deferred findings`, outside code.
 - `agents-link`: AGENTS.md links to WORKFLOW.md, outside code.
 - `retired-paths`: AGENTS.md, README.md, `.dockerignore`, `Dockerfile` and the workflows under `.github/workflows/` name no path that a release retired. Each problem names the line and the current path.

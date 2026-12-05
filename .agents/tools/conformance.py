@@ -43,10 +43,13 @@ TODO_FILE = 'tasks/TODO.md'
 TODO_SECTIONS = ('## Open tasks', '## Deferred findings')
 AGENTS_FILE = 'AGENTS.md'
 WORKFLOW_FILE = 'WORKFLOW.md'
-# The lines that the default script runs before the sync check. Each is a fixed form that opens no quote, no
-# here-document and no compound command, so the next line is a command of its own, as Bash reads it.
+# The preamble of the default script, the only lines allowed before the sync check. Each is a fixed form that
+# opens no quote, no here-document and no compound command, so the next line is a command of its own, as Bash
+# reads it. The shebang takes no option, such as -n, and the set line is required, so a failed check stops the
+# script: no other set line can turn execution or the stop on failure off.
+_SHEBANGS = frozenset({'#! /bin/bash', '#!/bin/bash', '#!/usr/bin/env bash'})
+_DEFAULT_SET = 'set -euo pipefail'
 _DEFAULT_CD = 'CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."'
-_SET_OPTIONS = re.compile(r'set(?: +[-+][A-Za-z]+(?: +[a-z]+)?)*')
 # The sync check on a line of its own, with an optional comment after it.
 _SYNC_LINE = re.compile(r'(?:\./)?\.agents/tools/sync\.py --check(?:\s+#.*)?')
 # Files that name commands and paths for people and builds. Completion records are history, so they are left out.
@@ -92,22 +95,29 @@ def gate_script(project: Path, config: dict[str, object]) -> list[str]:
         problems.append(f'{GATE_SCRIPT} is not executable; run chmod +x {GATE_SCRIPT}')
     if not _SYNC_LINE.fullmatch(_first_command(text) or ''):
         problems.append(f'{GATE_SCRIPT} does not run {SYNC_CHECK} as its first command; make it the first gate, '
-                        'on a line of its own after the preamble of the default script')
+                        'on a line of its own after the preamble of the default script, with its shebang and its '
+                        f'"{_DEFAULT_SET}" line')
     return problems
 
 
 def _first_command(text: str) -> str | None:
     """Return the first line of a gate script after the default script's preamble, or None if it has none.
 
-    The preamble is the shebang, comments, blank lines, ``set`` lines of options and the default ``cd`` line.
+    The preamble is a plain Bash shebang, then comments, blank lines, the default ``set`` line and the default
+    ``cd`` line. A script without that shebang, or whose first command comes before the ``set`` line, has none.
     """
-    for number, line in enumerate(text.splitlines()):
+    lines = text.splitlines()
+    if not lines or lines[0].strip() not in _SHEBANGS:
+        return None
+    stops_on_failure = False
+    for line in lines[1:]:
         stripped = line.strip()
-        if (number == 0 and stripped.startswith('#!')) or not stripped or stripped.startswith('#'):
+        if not stripped or stripped.startswith('#') or stripped == _DEFAULT_CD:
             continue
-        if _SET_OPTIONS.fullmatch(stripped) or stripped == _DEFAULT_CD:
+        if stripped == _DEFAULT_SET:
+            stops_on_failure = True
             continue
-        return stripped
+        return stripped if stops_on_failure else None
     return None
 
 
