@@ -100,13 +100,15 @@ def test_the_sync_check_as_the_first_command_passes(project, text):
     GATES.replace('set -euo pipefail\n', ''),
     GATES.replace('set -euo pipefail\n', '') + 'set -euo pipefail\n',
     GATES.replace('.agents/tools/sync.py --check', '# the release\u2028.agents/tools/sync.py --check'),
+    GATES.replace('.agents/tools/sync.py --check', '# the release\r.agents/tools/sync.py --check'),
+    GATES.replace('\n', '\r\n'),
 ], ids=['absent', 'commented', 'printed', 'quoted-pipe', 'here-document', 'argument', 'after-another', 'in-a-branch',
         'in-a-string', 'ignored-failure', 'not-first', 'set-line-with-a-command', 'no-exec-shebang', 'no-shebang',
         'no-exec-set', 'no-stop-on-failure', 'noexec-instead', 'no-set-line', 'set-line-too-late',
-        'unicode-line-separator-in-a-comment'])
+        'unicode-line-separator-in-a-comment', 'carriage-return-in-a-comment', 'crlf-line-endings'])
 def test_a_sync_check_that_is_not_the_first_command_on_its_own_line_fails(project, text):
     """A static reading cannot tell whether other forms run, so only the first command on its own line counts."""
-    (project / 'scripts/run-gates.sh').write_text(text, encoding='utf-8')
+    (project / 'scripts/run-gates.sh').write_bytes(text.encode('utf-8'))
     problems = conformance.check(project, {})
     assert len(problems) == 1
     assert problems[0].startswith('gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check as its '

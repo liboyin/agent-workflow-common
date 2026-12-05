@@ -71,12 +71,14 @@ Rule = Callable[[Path, dict[str, object]], list[str]]
 def _text(project: Path, name: str) -> str | None:
     """Return the UTF-8 text of a regular file below ``project``, or None if it is missing or not a regular file.
 
-    A file that is a symlink, or lies below one, counts as missing, so no rule reads outside the project.
+    A file that is a symlink, or lies below one, counts as missing, so no rule reads outside the project. Line
+    endings are kept as written, so a rule sees a carriage return as Bash does.
     """
     path = project / name
     if common.has_symlink_parent(project, name) or path.is_symlink() or not path.is_file():
         return None
-    return path.read_text(encoding='utf-8', errors='replace')
+    with path.open(encoding='utf-8', errors='replace', newline='') as handle:
+        return handle.read()
 
 
 def gate_script(project: Path, config: dict[str, object]) -> list[str]:
@@ -106,13 +108,14 @@ def _first_command(text: str) -> str | None:
     The preamble is a plain Bash shebang, then comments, blank lines, the default ``set`` line and the default
     ``cd`` line. A script without that shebang, or whose first command comes before the ``set`` line, has none.
     """
-    # Bash ends a line only at a newline, so a Unicode line separator stays inside its line, as in a comment.
+    # Bash ends a line only at a newline, so a carriage return or a Unicode line separator stays inside its line, as
+    # in a comment. A line with a carriage return at its end matches no line of the preamble, so it fails closed.
     lines = text.split('\n')
-    if not lines or lines[0].strip() not in _SHEBANGS:
+    if not lines or lines[0].strip(' \t') not in _SHEBANGS:
         return None
     stops_on_failure = False
     for line in lines[1:]:
-        stripped = line.strip()
+        stripped = line.strip(' \t')
         if not stripped or stripped.startswith('#') or stripped == _DEFAULT_CD:
             continue
         if stripped == _DEFAULT_SET:
