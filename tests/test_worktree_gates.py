@@ -1022,10 +1022,13 @@ def test_land_refuses_a_record_without_a_verdict(group, capsys):
     assert group.main() == group.work.base
 
 
-def test_land_refuses_evidence_that_fails_check_docs_and_leaves_no_worktree(group, capsys):
-    """The gates never saw the appended text, so land checks it before main moves."""
+@pytest.mark.parametrize(
+    'example', ['', '\n```markdown\n> ```\n> example\n> ```\n```\n'], ids=['plain', 'after-example'],
+)
+def test_land_refuses_evidence_that_fails_check_docs_and_leaves_no_worktree(group, capsys, example):
+    """The gates never saw the appended text, so land checks it before main moves, also after a code example."""
     with (group.work.repo / Group.RECORDS[0]).open('a', encoding='utf-8') as file:
-        file.write('\n' + ' '.join(['word'] * 36) + '.\n')
+        file.write(example + '\n' + ' '.join(['word'] * 36) + '.\n')
     commit = group.evidence(*Group.RECORDS)
     before = group.work.worktrees()
     assert group.land(commit, *Group.RECORDS) == 1

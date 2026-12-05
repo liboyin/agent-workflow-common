@@ -186,6 +186,34 @@ def test_a_link_in_indented_code_or_in_a_quoted_fence_stays_as_it_is(repo):
     assert repo.read('README.md') == f'# Readme\n\nSee [T1](tasks/closed/T1.md).\n\n{code}'
 
 
+OPEN_LINK = '[T1](tasks/open/T1.md)'
+
+
+@pytest.mark.parametrize('block', [
+    pytest.param(f'```markdown\n> ```\n> {OPEN_LINK}\n> ```\n```\n', id='quoted-fence-in-a-fence'),
+    pytest.param(f'> ```markdown\n> > ```\n> > {OPEN_LINK}\n> > ```\n> ```\n', id='nested-quote-in-a-quoted-fence'),
+    pytest.param(f'-     {OPEN_LINK}\n', id='code-on-a-list-marker-line'),
+    pytest.param(f'- Item.\n# Heading\n    {OPEN_LINK}\n', id='code-after-a-heading-that-ends-a-list'),
+    pytest.param(f'10. Item.\n\n    > ```\n    > {OPEN_LINK}\n    > ```\n', id='quoted-fence-in-a-list-item'),
+])
+def test_code_examples_keep_their_links_and_the_link_after_them_is_rewritten(repo, block):
+    """A quote marker inside a fence is text, and list items bound code (review of v5.3.1, findings 1 and 2)."""
+    repo.write('README.md', f'# Readme\n\n{block}\nSee {OPEN_LINK}.\n')
+    repo.git('add', '.')
+    repo.git('commit', '-q', '-m', 'examples')
+    assert testee.main(['T1', '--repo', str(repo.root)]) == 0
+    assert repo.read('README.md') == f'# Readme\n\n{block}\nSee [T1](tasks/closed/T1.md).\n'
+
+
+def test_a_lazy_continuation_of_a_quote_is_rewritten(repo):
+    """An indented line that continues a quoted paragraph is prose, not code (review of v5.3.1, finding 3)."""
+    repo.write('README.md', f'# Readme\n\n> See this task.\n    See {OPEN_LINK}.\n')
+    repo.git('add', '.')
+    repo.git('commit', '-q', '-m', 'quote')
+    assert testee.main(['T1', '--repo', str(repo.root)]) == 0
+    assert repo.read('README.md').endswith('    See [T1](tasks/closed/T1.md).\n')
+
+
 def test_a_file_below_a_symlink_is_skipped(repo, capsys, tmp_path, monkeypatch):
     """An edit through a linked directory could reach a file outside the checkout."""
     outside = tmp_path / 'outside'
