@@ -174,6 +174,18 @@ def test_a_link_whose_label_holds_code_is_rewritten(repo):
     )
 
 
+def test_a_link_in_indented_code_or_in_a_quoted_fence_stays_as_it_is(repo):
+    """Indented code and a fence inside a block quote are code too (review of youtube-collector's T72, finding 1)."""
+    code = (
+        'Example:\n\n    See [T1](tasks/open/T1.md).\n\n> A quote:\n>\n> ```text\n> [T1](tasks/open/T1.md)\n> ```\n'
+    )
+    repo.write('README.md', f'# Readme\n\nSee [T1](tasks/open/T1.md).\n\n{code}')
+    repo.git('add', '.')
+    repo.git('commit', '-q', '-m', 'code examples')
+    assert testee.main(['T1', '--repo', str(repo.root)]) == 0
+    assert repo.read('README.md') == f'# Readme\n\nSee [T1](tasks/closed/T1.md).\n\n{code}'
+
+
 def test_a_file_below_a_symlink_is_skipped(repo, capsys, tmp_path, monkeypatch):
     """An edit through a linked directory could reach a file outside the checkout."""
     outside = tmp_path / 'outside'

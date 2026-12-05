@@ -74,6 +74,7 @@ SENTENCE_WORDS, PARAGRAPH_SENTENCES = 35, 7
 
 _ITEM = re.compile(r'\s*(?:[-*+]|\d+\.)\s+')
 _FENCE = re.compile(r'\s*(`{3,}|~{3,})(.*)')
+_QUOTE = re.compile(r' {0,3}> ?')
 _CODE = re.compile(r'`[^`]*`')
 # A destination is in angle brackets, or it has no spaces and at most one level of balanced parentheses.
 _DESTINATION = r'(<[^<>]*>|(?:[^()\s]|\([^()\s]*\))*)'
@@ -272,15 +273,31 @@ def classify(text: str) -> list[tuple[int, str, str]]:
 
     The kinds are ``item`` for a list item, ``prose`` for other running text, ``quiet`` for a line with
     links but no style rules (a table row, a heading, a block quote or a link definition) and ``skip``
-    for code, YAML front matter and blank lines. A code block ends only at a fence of the character that
-    opened it, at least as long, with nothing after it.
+    for code, YAML front matter and blank lines. A fenced code block ends only at a fence of the character
+    that opened it, at least as long, with nothing after it, or where the block quote that holds it ends.
+
+    An indented code block, as in CommonMark, follows a blank line and is indented four columns past the
+    content of the list item that holds it, or past the margin outside a list. It ends at a line indented
+    less. Both kinds of code count inside a block quote too.
     """
     lines = text.splitlines()
     result = []
-    fence = ''
+    fence, fence_depth = '', 0
+    # The content columns of the open list items, innermost last, and the column of an open indented block.
+    items: list[int] = []
+    indented: int | None = None
+    blank, depth = True, 0
     front = bool(lines) and lines[0] == '---'
     for number, line in enumerate(lines, start=1):
-        marker = _FENCE.match(line)
+        content, quotes = _unquote(line)
+        if quotes != depth:
+            # A block quote that opens or closes ends the lists and the code of the level that it leaves.
+            items, indented, blank, depth = [], None, True, quotes
+        if fence and quotes < fence_depth:
+            fence = ''
+        marker = _FENCE.match(content)
+        expanded = content.expandtabs(4)
+        width = len(expanded) - len(expanded.lstrip(' '))
         if front:
             front = number == 1 or line != '---'
             kind = 'skip'
@@ -288,17 +305,53 @@ def classify(text: str) -> list[tuple[int, str, str]]:
             closes = marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip()
             fence = '' if closes else fence
             kind = 'skip'
-        elif marker:
-            fence = marker[1]
+        elif not content.strip():
             kind = 'skip'
-        elif not line.strip():
+        elif indented is not None and width >= indented:
             kind = 'skip'
-        elif line.lstrip().startswith(('|', '#', '>')) or _DEFINITION.match(line):
-            kind = 'quiet'
         else:
-            kind = 'item' if _ITEM.match(line) else 'prose'
+            indented = None
+            if blank:
+                # After a blank line, a line indented less than an item's content leaves that item.
+                while items and width < items[-1]:
+                    items.pop()
+            margin = items[-1] if items else 0
+            item = _ITEM.match(content)
+            if blank and width >= margin + 4:
+                indented, kind = margin + 4, 'skip'
+            elif marker:
+                fence, fence_depth, kind = marker[1], quotes, 'skip'
+            elif quotes or content.lstrip().startswith(('|', '#')) or _DEFINITION.match(content):
+                kind = 'quiet'
+            else:
+                kind = 'item' if item else 'prose'
+            if item and kind != 'skip':
+                while items and width < items[-1]:
+                    items.pop()
+                items.append(_content_column(item[0].expandtabs(4)))
+        blank = kind == 'skip' and not content.strip()
         result.append((number, kind, line))
     return result
+
+
+def _unquote(line: str) -> tuple[str, int]:
+    """Return a line without its block-quote markers, and how many it had."""
+    depth = 0
+    while True:
+        match = _QUOTE.match(line)
+        if not match:
+            return line, depth
+        line, depth = line[match.end():], depth + 1
+
+
+def _content_column(marker: str) -> int:
+    """Return the column where a list item's content starts, from its indent, its marker and the spaces after it.
+
+    As in CommonMark, five or more spaces after the marker count as one, because the rest begins indented code.
+    """
+    stripped = marker.rstrip(' ')
+    spaces = len(marker) - len(stripped)
+    return len(stripped) + (1 if spaces > 4 else spaces)
 
 
 def anchors(text: str) -> set[str]:

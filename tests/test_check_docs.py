@@ -321,6 +321,23 @@ def test_a_code_block_ends_only_at_its_matching_fence(repo, capsys, block, clean
     assert (status, [line.split(': ')[1] for line in lines]) == ((0, []) if clean else (1, ['semicolon']))
 
 
+@pytest.mark.parametrize(('block', 'problems'), [
+    ('Text.\n\n    Bad; [a](missing.md)\n\n    Bad; text.\nBad; text.\n', ['README.md:8: semicolon']),
+    ('Text.\n    Bad; text.\n', ['README.md:4: line', 'README.md:4: semicolon']),
+    ('- Item.\n\n    Bad; text.\n\n        Bad; [a](missing.md)\n', ['README.md:5: semicolon']),
+    ('1. Item.\n   - Nested.\n\n     Bad; text.\n\n         [a](missing.md)\n', ['README.md:6: semicolon']),
+    ('- Item.\n\nBad; text.\n\n    [a](missing.md)\n', ['README.md:5: semicolon']),
+    ('> Quote.\n>\n>     [a](missing.md)\n', []),
+    ('> ```\n> [a](missing.md)\n> ```\n> [b](missing.md)\n', ['README.md:6: link']),
+    ('> ```\n> [a](missing.md)\n[b](missing.md)\n', ['README.md:5: link']),
+])
+def test_indented_code_and_code_in_a_block_quote_are_skipped(repo, capsys, block, problems):
+    """Indented code follows a blank line, four columns past its list item's content, and a quote's end ends a fence."""
+    repo.write('README.md', f'# Project\n\n{block}')
+    status, lines = repo.check(capsys)
+    assert (status, [': '.join(line.split(': ')[:2]) for line in lines]) == (1 if problems else 0, problems)
+
+
 def test_prose_and_list_items_share_the_35_word_sentence_limit(repo, capsys):
     """Thirty-five words pass in both prose and list items, while thirty-six words fail in both."""
     thirty_five = ' '.join(['word'] * 35) + '.'

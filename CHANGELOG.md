@@ -12,6 +12,16 @@ This file lists the changes of each release and the update steps that a project 
 
 The sections before `v5.2.0` restate the messages of their tags.
 
+## Unreleased
+
+### Changes
+
+- `check_docs.py` treats indented code and a fenced block inside a block quote as code, as CommonMark does. It checks no link or style rule in them, and `close_task.py` rewrites no link in them ([T53](tasks/closed/T53.md)).
+
+### Update steps
+
+None beyond the sync.
+
 ## v5.3.0
 
 ### Changes
