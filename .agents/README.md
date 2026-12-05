@@ -121,12 +121,12 @@ This section owns what a project does to install a release, to update to one and
 
 `sync.py --check` runs the rules of `.agents/tools/conformance.py` on the project's own files, after it checks the synced files. Each rule checks the end state that the installed release requires, so its result does not depend on the version that the project held before.
 
-- `gate-script`: `scripts/run-gates.sh` is a regular executable file, and runs `.agents/tools/sync.py --check`.
-- `todo-sections`: `tasks/TODO.md` has the headings `## Open tasks` and `## Deferred findings`.
-- `agents-link`: AGENTS.md links to WORKFLOW.md.
+- `gate-script`: `scripts/run-gates.sh` is a regular executable file, and runs `.agents/tools/sync.py --check` outside a comment.
+- `todo-sections`: `tasks/TODO.md` has the headings `## Open tasks` and `## Deferred findings`, outside code.
+- `agents-link`: AGENTS.md links to WORKFLOW.md, outside code.
 - `retired-paths`: AGENTS.md, README.md, `.dockerignore`, `Dockerfile` and the workflows under `.github/workflows/` name no path that a release retired. Each problem names the line and the current path.
 
-Each problem names its rule and its fix. A project skips a rule only in `agent-workflow.json`, with its reason, as [Configuration](#configuration) shows. The rules read only the files that they name, and run no Git command.
+Each problem names its rule and its fix. A project skips a rule only in `agent-workflow.json`, with its reason, as [Configuration](#configuration) shows. The rules read only the files that they name, and run no Git command. A file that is a symlink, or lies below one, counts as missing.
 
 ### The checklist
 
@@ -139,7 +139,7 @@ These items need judgment, so no rule checks them. Each change to them adds a li
 5. **`pyproject.toml`** excludes `.agents` from Ruff, with `extend-exclude = [".agents"]` under `[tool.ruff]`, and sets `branch = true` under `[tool.coverage.run]`. `.python-version` pins the project's Python.
 6. **A first install over old copies** replaces each old copy at a published path. Read the diff of each replaced copy with `git diff HEAD`, and move the project's own rules into its local files first.
 7. **A first install over old copies** leaves the old copies that the release no longer publishes. Delete each one after you confirm that it copies a file of agent-workflow-common. Never delete a project's own file or an ignored file.
-8. **A first install over old copies** leaves the project's tests of the shared tools. Before you delete them, run `scripts/audit_tests.py` on them from a checkout of agent-workflow-common at the release. It maps each test to a test of the release, or to the rename or retirement that `tests/lineage.json` records. Probe the release for the guard of each unmatched test, and report each gap as a task in agent-workflow-common.
+8. **A first install over old copies** leaves the project's tests of the shared tools. Before you delete them, run `scripts/audit_tests.py` on them from a checkout of agent-workflow-common at the release. It maps each test to a test of the release, or to the rename or retirement that `tests/lineage.json` records. For each `SAME` row, check that the named test covers the same tool. For each `AMBIGUOUS` row, read the old test and find the one that does. Probe the release for the guard of each unmatched test, and report each gap that the probe confirms as a task in agent-workflow-common. Keep the old test, and land the switch-over only on a release that fixes the gap.
 9. **A first install over old copies** leaves the references to the old paths of the tools, and the links to the headings that the reduced AGENTS.md lost. `check_docs.py` lists the broken links. WORKFLOW.md has the same headings, so [relink.py](#relinkpy) repoints each one, such as `relink.py AGENTS.md#tests WORKFLOW.md#tests`.
 10. **Before the first review**, check the reviewer's prompt with `dispatch.py --dry-run` on a prepared reviewer worktree.
 
@@ -176,7 +176,9 @@ Run `.agents/tools/check_docs.py` from a repository.
 - `relink.py AGENTS.md#tests WORKFLOW.md#tests` repoints the links to one heading. `relink.py docs/a.md docs/b.md` repoints the links to a file, and each keeps its fragment.
 - A label that is exactly the old file's name, such as `AGENTS.md` in code or not, becomes the new file's name. Any other label stays.
 - `check_docs.py` counts neither change as a changed line, so the edit brings no old text into the scope of the style rules.
-- It reads the Markdown files that `check_docs.py` checks, leaves links in code alone and skips a file below a symlink. It prints each file that it changed.
+- A link to the old heading from inside its own file, such as `[the tests](#tests)`, follows the heading. When a whole file moves, such a link stays.
+- A new destination with a space or a parenthesis is written in angle brackets, so it stays a link.
+- It reads the Markdown files that `check_docs.py` checks, leaves links in code alone and skips a file below a symlink. It replaces each file atomically and keeps its mode, so a failed write leaves the file whole. It prints each file that it changed.
 - It refuses a path outside the repository, and a file moved to one heading. The exit status is 0 on success and 2 on a refusal or a failed Git command.
 
 ## dispatch.py

@@ -9,14 +9,20 @@ script from a checkout of this repository at the release, and name the project's
 
 It reads each test function's name from the files, and sorts each one:
 
-- ``SAME``: a test of the same name exists in ``tests/`` here.
+- ``SAME``: one test of the same name exists in ``tests/`` here. The row names its file and class. Check that
+  it tests the same tool, because two tools can have tests of the same name.
 - ``RENAMED``: ``tests/lineage.json`` names its counterparts, with the release and the reason.
 - ``RETIRED``: the lineage names no counterpart, because a release removed the feature by design.
+- ``AMBIGUOUS``: the name belongs to more than one test here, or to more than one lineage entry. Read the old
+  test, and find the one that tests its tool.
 - ``UNMATCHED``: no test and no lineage entry. Read the test, and probe the release for the guard that it
   protects. Report each gap as a task here.
 
-Module-level probe sources, such as a ``test_*`` function inside a string, are not tests and are not read. The
-exit status is 0 when every test matched, 1 when one is unmatched, and 2 when a file cannot be read or parsed.
+A lineage entry's key is a test ID, ``FILE::NAME`` or ``FILE::CLASS::NAME``, for a test that this repository
+removed. ``release_check.py prep`` requires one for each such test. A key of a bare name is a test of a
+project's own copies, which never existed here. Module-level probe sources, such as a ``test_*`` function
+inside a string, are not tests and are not read. The exit status is 0 when every test matched once, 1 when one
+is ambiguous or unmatched, and 2 when a file cannot be read or parsed.
 The script needs Python 3.9 or later. It uses only the standard library and runs no Git command.
 """
 
@@ -32,28 +38,54 @@ ROOT = Path(__file__).resolve().parents[1]
 LINEAGE = 'tests/lineage.json'
 
 
+def _tests(source: str) -> list[tuple[str | None, str]]:
+    """Return the class, or None, and the name of each test function of a Python source.
+
+    A test is a module-level function, or a method of a test class, whose name starts with ``test``.
+
+    Raises:
+        SyntaxError: If the source does not parse.
+    """
+    found: list[tuple[str | None, str]] = []
+    for node in ast.parse(source).body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith('test'):
+            found.append((None, node.name))
+        elif isinstance(node, ast.ClassDef) and node.name.startswith('Test'):
+            found += [(node.name, item.name) for item in node.body
+                      if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith('test')]
+    return found
+
+
 def test_names(source: str) -> set[str]:
     """Return the names of the test functions of a Python source: module-level ones and methods of test classes.
 
     Raises:
         SyntaxError: If the source does not parse.
     """
-    names = set()
-    for node in ast.parse(source).body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith('test'):
-            names.add(node.name)
-        elif isinstance(node, ast.ClassDef) and node.name.startswith('Test'):
-            names.update(item.name for item in node.body
-                         if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name.startswith('test'))
-    return names
+    return {name for _, name in _tests(source)}
 
 
-def release_tests(root: Path) -> set[str]:
-    """Return the names of every test in ``tests/`` of the checkout at ``root``."""
-    names: set[str] = set()
+def test_ids(path: str, source: str) -> set[str]:
+    """Return the ID of each test of the source of the file ``path``: ``path::name`` or ``path::Class::name``.
+
+    Raises:
+        SyntaxError: If the source does not parse.
+    """
+    return {'::'.join(part for part in (path, cls, name) if part) for cls, name in _tests(source)}
+
+
+def release_tests(root: Path) -> dict[str, list[str]]:
+    """Return each test name in ``tests/`` of the checkout at ``root``, with the sorted IDs of its tests."""
+    found: dict[str, list[str]] = {}
     for path in sorted((root / 'tests').glob('test_*.py')):
-        names |= test_names(path.read_text(encoding='utf-8'))
-    return names
+        for test_id in test_ids(f'tests/{path.name}', path.read_text(encoding='utf-8')):
+            found.setdefault(bare_name(test_id), []).append(test_id)
+    return {name: sorted(ids) for name, ids in found.items()}
+
+
+def bare_name(key: str) -> str:
+    """Return the function name of a test ID or of a bare name."""
+    return key.rsplit('::', 1)[-1]
 
 
 def load_lineage(root: Path) -> dict[str, dict[str, object]]:
@@ -69,16 +101,25 @@ def load_lineage(root: Path) -> dict[str, dict[str, object]]:
     return tests
 
 
-def classify(old: set[str], current: set[str], lineage: dict[str, dict[str, object]]) -> list[tuple[str, str, str]]:
+def classify(old: set[str], current: dict[str, list[str]],
+             lineage: dict[str, dict[str, object]]) -> list[tuple[str, str, str]]:
     """Return each old test, sorted by name, with its kind and the detail that explains it."""
     rows = []
     for name in sorted(old):
-        entry = lineage.get(name)
         if name in current:
-            rows.append((name, 'SAME', ''))
-        elif entry is None:
+            ids = current[name]
+            if len(ids) == 1:
+                rows.append((name, 'SAME', f'in {ids[0]}'))
+            else:
+                rows.append((name, 'AMBIGUOUS', f"in {', '.join(ids)}; read the old test to find its tool's"))
+            continue
+        keys = sorted(key for key in lineage if bare_name(key) == name)
+        if not keys:
             rows.append((name, 'UNMATCHED', 'probe the release for the guard that it protects'))
+        elif len(keys) > 1:
+            rows.append((name, 'AMBIGUOUS', f"lineage {', '.join(keys)}; read the old test to find its tool's"))
         else:
+            entry = lineage[keys[0]]
             now = entry.get('now')
             detail = f"{entry.get('since', '?')}: {entry.get('note', '')}"
             if isinstance(now, list) and now:
@@ -95,7 +136,8 @@ def main(argv: list[str] | None = None) -> int:
         argv: CLI arguments, defaulting to the process arguments.
 
     Returns:
-        Zero when every test matched, one when a test is unmatched, two when a file cannot be read.
+        Zero when every test matched once, one when a test is ambiguous or unmatched, two when a file cannot be
+        read.
     """
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('files', nargs='+', type=Path, help="the project's old test files")
@@ -110,9 +152,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     for name, kind, detail in rows:
         print(f'{kind} {name} {detail}'.rstrip())
-    counts = {kind: sum(row[1] == kind for row in rows) for kind in ('SAME', 'RENAMED', 'RETIRED', 'UNMATCHED')}
+    kinds = ('SAME', 'RENAMED', 'RETIRED', 'AMBIGUOUS', 'UNMATCHED')
+    counts = {kind: sum(row[1] == kind for row in rows) for kind in kinds}
     print('audit_tests: ' + ', '.join(f'{count} {kind.lower()}' for kind, count in counts.items()))
-    return 1 if counts['UNMATCHED'] else 0
+    return 1 if counts['AMBIGUOUS'] or counts['UNMATCHED'] else 0
 
 
 if __name__ == '__main__':

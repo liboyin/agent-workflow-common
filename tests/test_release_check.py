@@ -487,7 +487,9 @@ def _write_prep_files(worktree, *, pyproject='1.1.0', lock='1.1.0', design='v1.1
     )
     (worktree / 'README.md').write_text(f'# README\n\n`<tag>` is the release, {readme}.\n', encoding='utf-8')
     (worktree / '.agents').mkdir(exist_ok=True)
-    (worktree / '.agents/README.md').write_text(f'# Tools\n\n.agents/tools/sync.py PROJECT {tools}\n', encoding='utf-8')
+    (worktree / '.agents/README.md').write_text(
+        f'# Tools\n\n.agents/tools/sync.py PROJECT {tools}\n\n### The checklist\n\n1. **AGENTS.md** first.\n',
+        encoding='utf-8')
     names = ['pyproject.toml', 'uv.lock', 'DESIGN.md', 'tasks/TODO.md', 'README.md', '.agents/README.md']
     if changelog is not None:
         (worktree / 'CHANGELOG.md').write_text(changelog, encoding='utf-8')
@@ -546,11 +548,33 @@ def test_prep_fails_when_any_release_metadata_item_drifts(release, capsys, overr
     ('Reduce the Gates line of AGENTS.md (checklist item 2).', True),
     ('Add a section to TODO.', False),
     ('Follow the conformance rules.', False),
-], ids=['sync', 'gates', 'rule', 'checklist', 'uncited', 'vague'])
-def test_an_update_step_is_standard_or_cites_its_requirement(step, cited):
-    """A step that changes a project's own files names the rule or the checklist item that holds it."""
+    ('Add an integration-test gate to `scripts/run-gates.sh`.', False),
+    ('Add a section to TODO, as conformance rule `missing-rule` describes.', False),
+    ('Reduce the Gates line (checklist item 2, then checklist item 99).', False),
+], ids=['sync', 'gates', 'rule', 'checklist', 'uncited', 'vague', 'names-a-gate', 'unknown-rule', 'unknown-item'])
+def test_an_update_step_is_standard_or_cites_an_existing_requirement(step, cited):
+    """A step that changes a project's own files names a rule or a checklist item that .agents/README.md defines."""
     section = f'### Changes\n\n- A change.\n\n### Update steps\n\n1. {step}\n\n### Notes\n\n2. Not a step.\n'
-    assert release_check.uncited_steps(section) == ([] if cited else [step])
+    assert release_check.uncited_steps(section, {'todo-sections'}, {'1', '2'}) == ([] if cited else [step])
+
+
+def test_the_requirements_are_the_rules_and_items_that_the_tools_readme_defines():
+    """Only the bullets of the rules and the numbered items of the checklist count, each in its own section."""
+    readme = ('# Tools\n\n### The conformance rules\n\n- `gate-script`: the script.\n- `todo-sections`: TODO.\n\n'
+              'A note.\n\n### The checklist\n\n1. **AGENTS.md** first.\n2. **More.**\n\n## Other\n\n3. Not an item.\n'
+              '- `not-a-rule`: elsewhere.\n')
+    assert release_check.requirements(readme) == ({'gate-script', 'todo-sections'}, {'1', '2'})
+
+
+def test_the_tools_readme_documents_each_conformance_rule():
+    """Each rule of conformance.py is listed in .agents/README.md, so a step can cite it, and no other is."""
+    tools = Path(release_check.__file__).resolve().parents[1] / '.agents'
+    spec = importlib.util.spec_from_file_location('conformance_rules', tools / 'tools/conformance.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    rules, items = release_check.requirements((tools / 'README.md').read_text(encoding='utf-8'))
+    assert rules == set(module.RULES)
+    assert items == {str(number) for number in range(1, len(items) + 1)}
 
 
 @pytest.mark.parametrize('recorded', [True, False], ids=['in-lineage', 'missing'])
@@ -564,7 +588,7 @@ def test_prep_requires_a_lineage_entry_for_each_test_that_the_release_removed(re
     git(release.release, 'commit', '-q', '-m', 'tests')
     git(release.release, 'tag', '-a', '-m', 'v1.0.0', 'v1.0.0')
     (release.release / 'tests/test_tool.py').write_text('def test_kept():\n    pass\n', encoding='utf-8')
-    entries = {'test_gone': {'since': 'v1.1.0', 'now': [], 'note': 'Retired.'}} if recorded else {}
+    entries = {'tests/test_tool.py::test_gone': {'since': 'v1.1.0', 'now': [], 'note': 'Retired.'}} if recorded else {}
     (release.release / 'tests/lineage.json').write_text(json.dumps({'tests': entries}), encoding='utf-8')
     git(release.release, 'add', 'tests')
     git(release.release, 'commit', '-q', '-m', 'remove a test')
@@ -574,9 +598,27 @@ def test_prep_requires_a_lineage_entry_for_each_test_that_the_release_removed(re
     assert status == (0 if recorded else 1)
 
 
+@pytest.mark.parametrize('entry', [None, 'test_runs', 'tests/test_b.py::test_runs'], ids=['none', 'bare', 'other-file'])
+def test_prep_names_a_removed_test_by_its_file_so_a_namesake_does_not_cover_it(release, capsys, entry):
+    """Another tool's test of the same name, or an entry for another file, does not account for a removed test."""
+    (release.release / 'tests').mkdir()
+    for name in ('test_a.py', 'test_b.py'):
+        (release.release / 'tests' / name).write_text('def test_runs():\n    pass\n', encoding='utf-8')
+    git(release.release, 'add', 'tests')
+    git(release.release, 'commit', '-q', '-m', 'tests')
+    git(release.release, 'tag', '-a', '-m', 'v1.0.0', 'v1.0.0')
+    (release.release / 'tests/test_a.py').write_text('def test_other():\n    pass\n', encoding='utf-8')
+    entries = {} if entry is None else {entry: {'since': 'v1.1.0', 'now': [], 'note': 'Retired.'}}
+    (release.release / 'tests/lineage.json').write_text(json.dumps({'tests': entries}), encoding='utf-8')
+    git(release.release, 'add', 'tests')
+    git(release.release, 'commit', '-q', '-m', 'remove a test')
+    _write_prep_files(release.release)
+    status, results = release.run('prep', capsys)
+    assert (status, results['lineage']) == (1, 'FAIL')
+
+
 def test_the_previous_release_is_the_newest_tag_below_the_version(release):
     """Only release tags count, ordered as numbers, and none at or above the version."""
     for tag in ('v0.9.0', 'v0.10.0', 'v1.1.0', 'v2.0.0', 'latest'):
         git(release.repo, 'tag', tag)
     assert release_check.previous_release(release.repo, VERSION) == 'v0.10.0'
-

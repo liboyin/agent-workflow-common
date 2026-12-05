@@ -25,35 +25,47 @@ def test_test_names_reads_functions_and_test_class_methods_but_not_probe_sources
         'class Other:\n    def test_d(self):\n        pass\n\n\nPROBE = """\ndef test_e():\n    pass\n"""\n'
     )
     assert audit_tests.test_names(source) == {'test_a', 'test_b', 'test_c'}
+    assert audit_tests.test_ids('tests/test_x.py', source) == {
+        'tests/test_x.py::test_a', 'tests/test_x.py::test_b', 'tests/test_x.py::TestThing::test_c'}
 
 
 def test_classify_sorts_each_old_test_by_what_the_release_holds():
-    """A test is the same, renamed with its counterparts, retired with its reason, or unmatched."""
+    """A test is the same, renamed with its counterparts, retired with its reason, ambiguous or unmatched."""
     lineage = {
         'test_old': {'since': 'v3.0.0', 'now': ['test_new', 'test_other'], 'note': 'Each run has a new copy.'},
-        'test_gone': {'since': 'v3.0.0', 'now': [], 'note': 'Retired: the flag was removed.'},
+        'tests/test_x.py::test_gone': {'since': 'v3.0.0', 'now': [], 'note': 'Retired: the flag was removed.'},
+        'tests/test_x.py::test_twice': {'since': 'v3.0.0', 'now': [], 'note': 'Retired.'},
+        'tests/test_y.py::test_twice': {'since': 'v3.0.0', 'now': [], 'note': 'Retired.'},
     }
-    rows = audit_tests.classify({'test_same', 'test_old', 'test_gone', 'test_lost'}, {'test_same', 'test_new'},
-                                lineage)
-    assert rows == [
+    current = {'test_same': ['tests/test_x.py::test_same'], 'test_new': ['tests/test_x.py::test_new'],
+               'test_shared': ['tests/test_x.py::test_shared', 'tests/test_y.py::TestY::test_shared']}
+    old = {'test_same', 'test_old', 'test_gone', 'test_lost', 'test_shared', 'test_twice'}
+    assert audit_tests.classify(old, current, lineage) == [
         ('test_gone', 'RETIRED', '(v3.0.0: Retired: the flag was removed.)'),
         ('test_lost', 'UNMATCHED', 'probe the release for the guard that it protects'),
         ('test_old', 'RENAMED', '-> test_new, test_other (v3.0.0: Each run has a new copy.)'),
-        ('test_same', 'SAME', ''),
+        ('test_same', 'SAME', 'in tests/test_x.py::test_same'),
+        ('test_shared', 'AMBIGUOUS',
+         "in tests/test_x.py::test_shared, tests/test_y.py::TestY::test_shared; read the old test to find its tool's"),
+        ('test_twice', 'AMBIGUOUS',
+         "lineage tests/test_x.py::test_twice, tests/test_y.py::test_twice; read the old test to find its tool's"),
     ]
 
 
 def test_a_current_test_counts_as_the_same_even_with_a_lineage_entry():
     """A name that the release still holds needs no mapping, whatever the lineage says."""
-    assert audit_tests.classify({'test_a'}, {'test_a'}, {'test_a': {'now': []}}) == [('test_a', 'SAME', '')]
+    current = {'test_a': ['tests/test_x.py::test_a']}
+    assert audit_tests.classify({'test_a'}, current, {'test_a': {'now': []}}) == [
+        ('test_a', 'SAME', 'in tests/test_x.py::test_a')]
 
 
 @pytest.mark.parametrize(('source', 'status', 'summary'), [
     ('def test_classify_sorts_each_old_test_by_what_the_release_holds():\n    pass\n', 0,
-     '1 same, 0 renamed, 0 retired, 0 unmatched'),
-    ('def test_never_existed_anywhere():\n    pass\n', 1, '0 same, 0 renamed, 0 retired, 1 unmatched'),
-], ids=['matched', 'unmatched'])
-def test_the_script_exits_1_only_for_an_unmatched_test(tmp_path, monkeypatch, capsys, source, status, summary):
+     '1 same, 0 renamed, 0 retired, 0 ambiguous, 0 unmatched'),
+    ('def test_the_tool_runs_as_a_program():\n    pass\n', 1, '0 same, 0 renamed, 0 retired, 1 ambiguous, 0 unmatched'),
+    ('def test_never_existed_anywhere():\n    pass\n', 1, '0 same, 0 renamed, 0 retired, 0 ambiguous, 1 unmatched'),
+], ids=['matched', 'ambiguous', 'unmatched'])
+def test_the_script_exits_1_for_an_ambiguous_or_unmatched_test(tmp_path, monkeypatch, capsys, source, status, summary):
     """The audit of an owned old test file against this checkout prints each test and a summary."""
     old = tmp_path / 'test_old.py'
     old.write_text(source, encoding='utf-8')
@@ -85,11 +97,14 @@ def test_a_lineage_without_a_tests_object_is_refused(tmp_path):
 def test_the_lineage_names_only_old_tests_and_current_counterparts():
     """Each entry is a test that no longer exists, and each counterpart that it names exists now.
 
-    A rename of a counterpart without an update of the lineage fails here, so the map stays true.
+    A key with a file is a test that this repository removed, so no current test has its ID. A bare key is a
+    test of a project's own copies, so no current test has its name. A rename of a counterpart without an
+    update of the lineage fails here, so the map stays true.
     """
     current = audit_tests.release_tests(ROOT)
+    ids = {test_id for found in current.values() for test_id in found}
     lineage = json.loads((ROOT / audit_tests.LINEAGE).read_text(encoding='utf-8'))['tests']
-    assert sorted(name for name in lineage if name in current) == []
+    assert sorted(key for key in lineage if key in ids or key in current) == []
     named = {re.sub(r'\[.*\]$', '', now) for entry in lineage.values() for now in entry['now']}
-    assert sorted(named - current) == []
+    assert sorted(name for name in named if name not in ids and name not in current) == []
     assert all(re.fullmatch(r'v\d+\.\d+\.\d+', entry['since']) and entry['note'] for entry in lineage.values())

@@ -299,4 +299,3 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - A synced file installed unchanged needs no second diff review in the project. A first install still needs the review of what it removes from the old copies.
 - `scripts/run-gates.sh` is the one list of the gates. AGENTS.md named them too, and the two drifted apart.
 - A completion record holds evidence, not instructions for future work.
-

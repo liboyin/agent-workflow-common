@@ -86,7 +86,56 @@ def test_a_percent_encoded_destination_stays_encoded(repo):
     assert (repo / 'README.md').read_text(encoding='utf-8') == '[x](new%20file.md#a)\n'
 
 
-def test_a_file_below_a_symlink_is_skipped(repo, tmp_path):
+def test_a_link_inside_the_old_file_follows_its_heading(repo):
+    """A link of only a fragment targets its own file, so it moves with the heading, and stays when the file moves."""
+    (repo / 'AGENTS.md').write_text('# Agents\n\nSee [tests](#tests) and [safety](#safety).\n', encoding='utf-8')
+    (repo / 'docs/notes.md').write_text('[here](#tests)\n', encoding='utf-8')
+    testee.relink(repo, 'AGENTS.md#tests', 'WORKFLOW.md#tests')
+    assert (repo / 'AGENTS.md').read_text(encoding='utf-8').endswith(
+        'See [tests](WORKFLOW.md#tests) and [safety](#safety).\n')
+    assert (repo / 'docs/notes.md').read_text(encoding='utf-8') == '[here](#tests)\n'
+    (repo / 'WORKFLOW.md').write_text('# Workflow\n\n## Testing\n\n[Up](#tests)\n', encoding='utf-8')
+    testee.relink(repo, 'WORKFLOW.md#tests', 'WORKFLOW.md#testing')
+    assert (repo / 'WORKFLOW.md').read_text(encoding='utf-8').endswith('[Up](#testing)\n')
+    testee.relink(repo, 'WORKFLOW.md', 'docs/WORKFLOW.md')
+    assert (repo / 'WORKFLOW.md').read_text(encoding='utf-8').endswith('[Up](#testing)\n')
+
+
+@pytest.mark.parametrize(('new', 'expected'), [
+    ('new guide.md', '[x](<new guide.md#a>)'),
+    ('guide (old).md', '[x](<guide (old).md#a>)'),
+], ids=['space', 'parenthesis'])
+def test_a_destination_that_needs_brackets_stays_a_link(repo, new, expected):
+    """A new destination with a space or a parenthesis is bracketed, so the documentation check still sees it."""
+    (repo / 'README.md').write_text('[x](AGENTS.md#a)\n', encoding='utf-8')
+    testee.relink(repo, 'AGENTS.md#a', f'{new}#a')
+    text = (repo / 'README.md').read_text(encoding='utf-8')
+    assert text == expected + '\n'
+    assert [value for _, _, value in testee.check_docs.links(text)] == [expected[4:-1]]
+
+
+def test_a_failed_write_leaves_the_file_whole_and_a_rewrite_keeps_its_mode(repo, monkeypatch):
+    """A file is replaced atomically, so an untracked file that Git cannot restore survives a failed write."""
+    readme = repo / 'README.md'
+    readme.chmod(0o640)
+    real_fdopen = testee.common.os.fdopen
+
+    def short_write(descriptor, mode):
+        handle = real_fdopen(descriptor, mode)
+        handle.write = lambda content: (_ for _ in ()).throw(OSError(27, 'File too large'))
+        return handle
+
+    monkeypatch.setattr(testee.common.os, 'fdopen', short_write)
+    with pytest.raises(OSError, match='File too large'):
+        testee.relink(repo, 'AGENTS.md#tests', 'WORKFLOW.md#tests')
+    assert readme.read_text(encoding='utf-8') == README
+    assert sorted(path.name for path in repo.iterdir() if path.name.startswith('.relink-')) == []
+    monkeypatch.undo()
+    testee.relink(repo, 'AGENTS.md#tests', 'WORKFLOW.md#tests')
+    assert oct(readme.stat().st_mode & 0o777) == oct(0o640)
+
+
+def test_relink_skips_a_file_below_a_symlink(repo, tmp_path):
     """A link could carry the edit outside the repository, so a tracked file below a symlink is not edited."""
     subprocess.run(['git', 'add', '.'], cwd=repo, check=True)
     outside = tmp_path / 'outside'
@@ -110,7 +159,7 @@ def test_invalid_arguments_change_nothing(repo, capsys, old, new, message):
     assert (repo / 'README.md').read_text(encoding='utf-8') == README
 
 
-def test_the_tool_runs_as_a_program(repo, monkeypatch, capsys):
+def test_relink_runs_as_a_program(repo, monkeypatch, capsys):
     """The script prints each changed file and its summary, and exits 0."""
     monkeypatch.setattr(sys, 'argv', [str(SCRIPT), 'AGENTS.md#tests', 'WORKFLOW.md#tests', '--repo', str(repo)])
     with pytest.raises(SystemExit) as exit_info:

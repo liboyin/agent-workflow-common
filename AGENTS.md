@@ -44,7 +44,7 @@ This repository publishes the shared agent workflow that its projects install at
 - No test reaches the network or the real Codex CLI.
 - Each guard in `sync.py` that protects a project's files is a high-impact invariant, and it needs mutation evidence.
 - A tool or a guard that comes from a project keeps the project's tests of it. The completion record names each test that is left out, and why.
-- A change that removes or renames a test adds its entry to [tests/lineage.json](tests/lineage.json), with the release and the reason. A project's audit of its old tests reads it, and `release_check.py prep` checks it.
+- A change that removes or renames a test adds its entry to [tests/lineage.json](tests/lineage.json), keyed by the test's ID, such as `tests/test_sync.py::test_name`, with the release and the reason. A project's audit of its old tests reads it, and `release_check.py prep` checks it.
 
 **Review.** The user chooses the main harness, and every formal review uses Codex ([D12](DESIGN.md#d12)).
 

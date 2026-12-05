@@ -43,7 +43,11 @@ def test_a_conforming_project_has_no_problem(project):
     ('symlink', ['gate-script: scripts/run-gates.sh is missing; write it from the default script']),
     ('not-executable', ['gate-script: scripts/run-gates.sh is not executable; run chmod +x']),
     ('no-sync-check', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
-], ids=['missing', 'symlink', 'not-executable', 'no-sync-check'])
+    ('commented', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
+    ('trailing-comment', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
+    ('symlinked-directory', ['gate-script: scripts/run-gates.sh is missing; write it from the default script']),
+], ids=['missing', 'symlink', 'not-executable', 'no-sync-check', 'commented', 'trailing-comment',
+        'symlinked-directory'])
 def test_the_gate_script_must_exist_run_and_check_the_synced_files(project, tmp_path, change, expected):
     """The one gate command is a regular executable file that runs the check of the synced files."""
     gates = project / 'scripts/run-gates.sh'
@@ -55,6 +59,14 @@ def test_the_gate_script_must_exist_run_and_check_the_synced_files(project, tmp_
         gates.symlink_to(tmp_path / 'elsewhere.sh')
     elif change == 'not-executable':
         gates.chmod(0o644)
+    elif change == 'commented':
+        gates.write_text(GATES.replace('.agents/tools/sync.py', '# .agents/tools/sync.py'), encoding='utf-8')
+    elif change == 'trailing-comment':
+        gates.write_text(GATES.replace('.agents/tools/sync.py --check', 'true # .agents/tools/sync.py --check'),
+                         encoding='utf-8')
+    elif change == 'symlinked-directory':
+        (project / 'scripts').rename(tmp_path / 'scripts')
+        (project / 'scripts').symlink_to(tmp_path / 'scripts')
     else:
         gates.write_text(GATES.replace('.agents/tools/sync.py --check\n', ''), encoding='utf-8')
     problems = conformance.check(project, {})
@@ -68,7 +80,10 @@ def test_the_gate_script_must_exist_run_and_check_the_synced_files(project, tmp_
     ('# TODO\n\n## Deferred findings\n', ['lacks the heading "## Open tasks"']),
     ('# TODO\n\n### Open tasks\n\n## Deferred findings later\n',
      ['lacks the heading "## Open tasks"', 'lacks the heading "## Deferred findings"']),
-], ids=['missing', 'no-deferred-findings', 'no-open-tasks', 'near-misses'])
+    ('# TODO\n\n## Open tasks\n\n```markdown\n## Deferred findings\n```\n',
+     ['lacks the heading "## Deferred findings"']),
+    ('# TODO\n\n## Open tasks\n\n> ## Deferred findings\n', ['lacks the heading "## Deferred findings"']),
+], ids=['missing', 'no-deferred-findings', 'no-open-tasks', 'near-misses', 'fenced', 'quoted'])
 def test_the_todo_index_must_hold_both_sections(project, text, missing):
     """TODO holds the index of open tasks and the index of deferred findings, each under its exact heading."""
     path = project / 'tasks/TODO.md'
@@ -87,8 +102,11 @@ def test_a_trailing_space_after_a_todo_heading_still_counts(project):
     assert conformance.check(project, {}) == []
 
 
-@pytest.mark.parametrize('text', [None, '# Project\n\nRead WORKFLOW.md.\n', '[rules](docs/WORKFLOW.md)\n'],
-                         ids=['missing', 'no-link', 'other-file'])
+@pytest.mark.parametrize('text', [
+    None, '# Project\n\nRead WORKFLOW.md.\n', '[rules](docs/WORKFLOW.md)\n',
+    '# Project\n\n```markdown\nRead [WORKFLOW.md](WORKFLOW.md).\n```\n', 'Write `[WORKFLOW.md](WORKFLOW.md)`.\n',
+    '[rules][missing]\n',
+], ids=['missing', 'no-link', 'other-file', 'fenced', 'inline-code', 'undefined-reference'])
 def test_agents_md_must_link_to_workflow_md(project, text):
     """AGENTS.md tells every agent to read WORKFLOW.md, through a link that the documentation check resolves."""
     path = project / 'AGENTS.md'
@@ -101,9 +119,13 @@ def test_agents_md_must_link_to_workflow_md(project, text):
     assert problems[0].startswith('agents-link: AGENTS.md')
 
 
-def test_a_link_to_a_heading_of_workflow_md_counts(project):
-    """A link to a section of WORKFLOW.md is still a link to it."""
-    (project / 'AGENTS.md').write_text('Read [the rules](WORKFLOW.md#scope-and-decisions).\n', encoding='utf-8')
+@pytest.mark.parametrize('text', [
+    'Read [the rules](WORKFLOW.md#scope-and-decisions).\n', 'Read [the rules](./WORKFLOW.md).\n',
+    'Read [the rules](<WORKFLOW.md>).\n', 'Read [the rules][w].\n\n[w]: WORKFLOW.md\n',
+], ids=['heading', 'dot-slash', 'bracketed', 'reference'])
+def test_each_form_of_a_link_to_workflow_md_counts(project, text):
+    """A link to WORKFLOW.md counts in each form that the documentation check resolves, and with a heading."""
+    (project / 'AGENTS.md').write_text(text, encoding='utf-8')
     assert conformance.check(project, {}) == []
 
 
@@ -126,6 +148,20 @@ def test_a_retired_path_is_reported_with_its_line_and_its_new_place(project, nam
     assert len(problems) == 1
     assert problems[0].startswith(f'retired-paths: {name}:{number} names {what}')
     assert '; it is ' in problems[0]
+
+
+def test_a_reference_file_below_a_symlinked_directory_is_not_read(project, tmp_path):
+    """A rule never reads outside the project, so a workflow behind a symlinked directory counts as absent."""
+    outside = tmp_path / 'outside/workflows'
+    outside.mkdir(parents=True)
+    (outside / 'ci.yml').write_text('      - run: ./run-gates.sh\n', encoding='utf-8')
+    (project / '.github').mkdir()
+    (project / '.github/workflows').symlink_to(outside)
+    assert conformance.check(project, {}) == []
+    (project / '.github/workflows').unlink()
+    (project / '.github').rmdir()
+    (project / '.github').symlink_to(tmp_path / 'outside')
+    assert conformance.check(project, {}) == []
 
 
 def test_current_paths_and_other_files_are_not_reported(project):

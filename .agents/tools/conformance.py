@@ -7,8 +7,9 @@ Each problem names its rule and its fix. A project skips a rule only through the
 
     {"conformance": {"skip": {"todo-sections": "This project keeps its tasks in an issue tracker."}}}
 
-The rules read only the files that they name, and run no Git command. The checklist of requirements that need
-judgment is in ``.agents/README.md``, under "Conform to the release".
+The rules read only the files that they name, and run no Git command. A file that is a symlink, or lies below
+one, counts as missing. Neither code in Markdown nor a comment in the gate script counts. The checklist of
+requirements that need judgment is in ``.agents/README.md``, under "Conform to the release".
 
 The module runs on Python 3.9 or later using only the standard library, on POSIX platforms (Linux and macOS).
 """
@@ -16,17 +17,33 @@ The module runs on Python 3.9 or later using only the standard library, on POSIX
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 import stat
+import sys
 from pathlib import Path
 from typing import Callable
+from urllib.parse import unquote
+
+_TOOLS_DIR = str(Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+# Write no bytecode beside the tools, as check_docs.py explains (T29).
+_WROTE_BYTECODE, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+try:
+    import check_docs  # noqa: E402
+    import common  # noqa: E402
+finally:
+    sys.dont_write_bytecode = _WROTE_BYTECODE
 
 GATE_SCRIPT = 'scripts/run-gates.sh'
 SYNC_CHECK = '.agents/tools/sync.py --check'
 TODO_FILE = 'tasks/TODO.md'
 TODO_SECTIONS = ('## Open tasks', '## Deferred findings')
 AGENTS_FILE = 'AGENTS.md'
-_WORKFLOW_LINK = re.compile(r'\]\(WORKFLOW\.md(?:#[^)\s]*)?\)')
+WORKFLOW_FILE = 'WORKFLOW.md'
+# A shell comment: a ``#`` at the start of the line or after whitespace, to the end of the line.
+_SHELL_COMMENT = re.compile(r'(?:^|\s)#.*')
 # Files that name commands and paths for people and builds. Completion records are history, so they are left out.
 REFERENCE_FILES = ('AGENTS.md', 'README.md', '.dockerignore', 'Dockerfile')
 WORKFLOW_DIRECTORY = '.github/workflows'
@@ -44,15 +61,18 @@ Rule = Callable[[Path, dict[str, object]], list[str]]
 
 
 def _text(project: Path, name: str) -> str | None:
-    """Return the UTF-8 text of a regular file below ``project``, or None if it is missing or not a regular file."""
+    """Return the UTF-8 text of a regular file below ``project``, or None if it is missing or not a regular file.
+
+    A file that is a symlink, or lies below one, counts as missing, so no rule reads outside the project.
+    """
     path = project / name
-    if path.is_symlink() or not path.is_file():
+    if common.has_symlink_parent(project, name) or path.is_symlink() or not path.is_file():
         return None
     return path.read_text(encoding='utf-8', errors='replace')
 
 
 def gate_script(project: Path, config: dict[str, object]) -> list[str]:
-    """Require the one gate command, executable, and running the check of the synced files."""
+    """Require the one gate command, executable, and running the check of the synced files outside a comment."""
     path = project / GATE_SCRIPT
     text = _text(project, GATE_SCRIPT)
     if text is None:
@@ -60,30 +80,37 @@ def gate_script(project: Path, config: dict[str, object]) -> list[str]:
     problems = []
     if not os.stat(path).st_mode & stat.S_IXUSR:
         problems.append(f'{GATE_SCRIPT} is not executable; run chmod +x {GATE_SCRIPT}')
-    if SYNC_CHECK not in text:
+    if not any(SYNC_CHECK in _SHELL_COMMENT.sub('', line) for line in text.splitlines()):
         problems.append(f'{GATE_SCRIPT} does not run {SYNC_CHECK}; add it as the first gate')
     return problems
 
 
 def todo_sections(project: Path, config: dict[str, object]) -> list[str]:
-    """Require the two indexes of ``tasks/TODO.md``: the open tasks and the deferred findings."""
+    """Require the two indexes of ``tasks/TODO.md``, the open tasks and the deferred findings, outside code."""
     text = _text(project, TODO_FILE)
     if text is None:
         return [f'{TODO_FILE} is missing; create it from the template of agent-workflow-common']
-    headings = {line.rstrip() for line in text.splitlines()}
+    headings = {line.rstrip() for _, kind, line in check_docs.classify(text) if kind != 'skip'}
     return [f'{TODO_FILE} lacks the heading "{section}"; add the section, as tasks/README.md describes'
             for section in TODO_SECTIONS if section not in headings]
 
 
 def agents_link(project: Path, config: dict[str, object]) -> list[str]:
-    """Require AGENTS.md to link to WORKFLOW.md, which every agent must read."""
+    """Require AGENTS.md to link to WORKFLOW.md, which every agent must read, in a link outside code."""
     text = _text(project, AGENTS_FILE)
     if text is None:
         return [f'{AGENTS_FILE} is missing; create it from the template of agent-workflow-common']
-    if _WORKFLOW_LINK.search(text) is None:
+    if not any(_names_workflow(value) for _, kind, value in check_docs.links(text) if kind != 'undefined'):
         return [f'{AGENTS_FILE} does not link to WORKFLOW.md; add the template\'s first bullet, which tells '
                 'every agent to read it']
     return []
+
+
+def _names_workflow(destination: str) -> bool:
+    """Return whether a link destination of AGENTS.md at the root names WORKFLOW.md at the root."""
+    value = destination[1:-1] if destination.startswith('<') and destination.endswith('>') else destination
+    path = value.partition('#')[0]
+    return bool(path) and posixpath.normpath(unquote(path)) == WORKFLOW_FILE
 
 
 def retired_paths(project: Path, config: dict[str, object]) -> list[str]:
