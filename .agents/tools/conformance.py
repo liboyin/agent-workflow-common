@@ -66,7 +66,8 @@ RETIRED_PATHS = (
     ('check-coverage.sh', re.compile(r'check-coverage\.sh'), '.agents/tools/check_coverage.py'),
     ('the tools of an agent-workflow-common checkout', re.compile(r'agent-workflow-common/tools/'),
      '.agents/tools/ in the project'),
-    ('a clone of agent-workflow-common', re.compile(r'git clone\b.*agent-workflow-common'),
+    ('a clone of agent-workflow-common',
+     re.compile(r'git clone\b.*(?<![\w.-])agent-workflow-common(?:\.git)?(?![\w.-])'),
      'the synced release, so remove the clone'),
 )
 

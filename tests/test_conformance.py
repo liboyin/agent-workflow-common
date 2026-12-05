@@ -243,7 +243,9 @@ def test_current_paths_and_other_files_are_not_reported(project):
     (project / '.devcontainer/hooks').mkdir(parents=True)
     (project / '.devcontainer/hooks/old.sh').write_text('./run-gates.sh\n', encoding='utf-8')
     (project / '.devcontainer/postCreateCommand.sh').write_text(
-        '# Updates install https://github.com/liboyin/agent-workflow-common by its tag.\n', encoding='utf-8',
+        '# Updates install https://github.com/liboyin/agent-workflow-common by its tag.\n'
+        'git clone https://github.com/liboyin/agent-workflow-common-examples.git examples\n'
+        'git clone https://github.com/liboyin/my-agent-workflow-common.git mine\n', encoding='utf-8',
     )
     assert conformance.check(project, {}) == []
 

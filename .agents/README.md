@@ -112,12 +112,14 @@ This section owns what a project does to install a release, to update to one and
 
 ### Install or update
 
-1. On a work branch, with a clean working tree in the paths that the release manages, run `.agents/tools/sync.py . --ref <tag>`. A first install has no `sync.py` yet. It runs one from a disposable clone of the tag, and names the project:
+1. On a work branch, with a clean working tree in the paths that the release manages, run `.agents/tools/sync.py . --ref <tag>`. A first install has no `sync.py` yet. It runs one from a disposable checkout of the tag, and names the project. The fetch names the tag's full reference, so a branch of the same name cannot stand in for it:
 
    ```sh
    : "${TAG:?set TAG to the release tag}"
    bootstrap="$(mktemp -d)"
-   git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$TAG" https://github.com/liboyin/agent-workflow-common.git "$bootstrap"
+   git -C "$bootstrap" init --quiet
+   git -C "$bootstrap" fetch --quiet --depth 1 https://github.com/liboyin/agent-workflow-common.git "refs/tags/$TAG:refs/tags/$TAG"
+   git -C "$bootstrap" -c advice.detachedHead=false checkout --quiet "refs/tags/$TAG"
    "$bootstrap/.agents/tools/sync.py" . --ref "$TAG" && rm -rf "$bootstrap"
    ```
 2. Run `.agents/tools/sync.py --check`. Fix each problem of a conformance rule that it reports.
@@ -146,7 +148,7 @@ These items need judgment, so no rule checks them. Each change to them adds a li
 5. **`pyproject.toml`** excludes `.agents` from Ruff, with `extend-exclude = [".agents"]` under `[tool.ruff]`, and sets `branch = true` under `[tool.coverage.run]`. `.python-version` pins the project's Python.
 6. **A first install over old copies** replaces each old copy at a published path. Read the diff of each replaced copy with `git diff HEAD`, and move the project's own rules into its local files first.
 7. **A first install over old copies** leaves the old copies that the release no longer publishes. Delete each one after you confirm that it copies a file of agent-workflow-common. Never delete a project's own file or an ignored file. Remove a step that clones agent-workflow-common, such as in a dev container's creation hook, because the synced release replaces the clone. Remove only the tests of the clone, and keep the checks of the hook's other behavior, such as its mounts.
-8. **A first install over old copies** leaves the project's tests of the shared tools. Before you delete them, run `scripts/audit_tests.py` on them from a checkout of agent-workflow-common at the release. It maps each test to a test of the release, or to the rename or retirement that `tests/lineage.json` records. Check that each `SAME` row names a test of the same tool, and find that test for each `AMBIGUOUS` row. Probe the release for the guard of each unmatched test, record the probe in the completion record, and report each confirmed gap as a task in agent-workflow-common. Land the switch-over only on a release that fixes it, unless the user accepts the gap as a deferred finding. Until the fix, keep the old test if it still runs against the synced tool, and otherwise name it and the gap in the record.
+8. **A first install over old copies** leaves the project's tests of the shared tools. Before you delete them, run `scripts/audit_tests.py` on them from a checkout of agent-workflow-common at the release, which maps each test to a test of the release or to a rename or retirement in `tests/lineage.json`. Check each `SAME` row's tool, and find the test for each `AMBIGUOUS` row. Probe the release for the guard of each unmatched test, and record the probe in the completion record. A gap that the probe confirms, or that a lineage note names, is reported as a task in agent-workflow-common. Land the switch-over only on a release that fixes it, unless the user accepts the gap as a deferred finding. Until the fix, keep the old test if it still runs against the synced tool, and otherwise name it and the gap in the record.
 9. **Every install** can leave references to a file that a release moved, and links to a heading that it renamed or removed. A first install over old copies leaves the links to the headings that the reduced AGENTS.md lost, and `v5.4.0` removed `.agents/README.md#update-to-a-release`. Search every file of the project for the callers of a moved script, such as a Makefile target, because the rule of retired paths reads only the files that it names. `check_docs.py` lists the broken links, and [relink.py](#relinkpy) repoints each one, such as `relink.py AGENTS.md#tests WORKFLOW.md#tests`.
 10. **Before the first review**, check the reviewer's prompt with `dispatch.py --dry-run` on a prepared reviewer worktree.
 
