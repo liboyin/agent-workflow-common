@@ -313,3 +313,9 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - A first install runs `sync.py` from a disposable checkout of the tag's full reference, in a subshell that stops at the first failure.
 - The rule of retired paths also reads the dev container's files, where a creation hook calls scripts and may clone this repository.
 - A switch-over may land before a release that fixes a gap in the release that its audit uncovers, if the user accepts the gap as a deferred finding. [T66](tasks/open/T66.md) holds such a gap.
+
+## 16. Decisions for v5.5.1
+
+<a id="d46"></a>**D46: no conformance rule opens an environment file.** On 5 December 2026, the review of handbrake-daemon's update to `v5.5.0` found that the rule of retired paths would open a `.devcontainer/.env`, which every project forbids reading. The user chose to skip environment files by name, over an allowlist of suffixes, and to release the fix as `v5.5.1` ([T68](tasks/closed/T68.md)).
+
+- The rule skips `.env`, `.env.*` and `*.env` in each directory that it lists, before it opens any file. Where the names overlap the workflow suffixes, such as `.env.yml`, the skip takes precedence.
