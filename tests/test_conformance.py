@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-TOOLS = Path(__file__).resolve().parents[1] / '.agents' / 'tools'
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ROOT / '.agents' / 'tools'
 SPEC = importlib.util.spec_from_file_location('conformance', TOOLS / 'conformance.py')
 conformance = importlib.util.module_from_spec(SPEC)
 sys.modules['conformance'] = conformance
@@ -38,22 +39,17 @@ def test_a_conforming_project_has_no_problem(project):
     assert conformance.check(project, {}) == []
 
 
+DEFAULT_GATES = (ROOT / 'templates/scripts/run-gates.sh').read_text(encoding='utf-8')
+
+
 @pytest.mark.parametrize(('change', 'expected'), [
-    ('missing', ['gate-script: scripts/run-gates.sh is missing; write it from the default script']),
-    ('symlink', ['gate-script: scripts/run-gates.sh is missing; write it from the default script']),
-    ('not-executable', ['gate-script: scripts/run-gates.sh is not executable; run chmod +x']),
-    ('no-sync-check', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
-    ('commented', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
-    ('trailing-comment', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
-    ('symlinked-directory', ['gate-script: scripts/run-gates.sh is missing; write it from the default script']),
-    ('printed', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
-    ('quoted', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
-    ('here-document', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
-    ('unclosed-quote', ['gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check']),
-], ids=['missing', 'symlink', 'not-executable', 'no-sync-check', 'commented', 'trailing-comment',
-        'symlinked-directory', 'printed', 'quoted', 'here-document', 'unclosed-quote'])
-def test_the_gate_script_must_exist_run_and_check_the_synced_files(project, tmp_path, change, expected):
-    """The one gate command is a regular executable file that runs the check of the synced files."""
+    ('missing', 'is missing; write it from the default script'),
+    ('symlink', 'is missing; write it from the default script'),
+    ('symlinked-directory', 'is missing; write it from the default script'),
+    ('not-executable', 'is not executable; run chmod +x'),
+], ids=['missing', 'symlink', 'symlinked-directory', 'not-executable'])
+def test_the_gate_script_must_be_a_regular_executable_file(project, tmp_path, change, expected):
+    """The one gate command is a regular executable file inside the project."""
     gates = project / 'scripts/run-gates.sh'
     if change == 'missing':
         gates.unlink()
@@ -61,32 +57,49 @@ def test_the_gate_script_must_exist_run_and_check_the_synced_files(project, tmp_
         (tmp_path / 'elsewhere.sh').write_text(GATES, encoding='utf-8')
         gates.unlink()
         gates.symlink_to(tmp_path / 'elsewhere.sh')
-    elif change == 'not-executable':
-        gates.chmod(0o644)
-    elif change == 'commented':
-        gates.write_text(GATES.replace('.agents/tools/sync.py', '# .agents/tools/sync.py'), encoding='utf-8')
-    elif change == 'trailing-comment':
-        gates.write_text(GATES.replace('.agents/tools/sync.py --check', 'true # .agents/tools/sync.py --check'),
-                         encoding='utf-8')
-    elif change == 'printed':
-        gates.write_text(GATES.replace('.agents/tools/sync.py --check', 'echo running .agents/tools/sync.py --check'),
-                         encoding='utf-8')
-    elif change == 'quoted':
-        printed = 'printf "usage | .agents/tools/sync.py --check"'
-        gates.write_text(GATES.replace('.agents/tools/sync.py --check', printed), encoding='utf-8')
-    elif change == 'here-document':
-        gates.write_text(GATES.replace('.agents/tools/sync.py --check',
-                                       "cat <<-'USAGE'\n\t.agents/tools/sync.py --check\n\tUSAGE"), encoding='utf-8')
-    elif change == 'unclosed-quote':
-        gates.write_text(GATES + 'echo "unclosed\n', encoding='utf-8')
     elif change == 'symlinked-directory':
         (project / 'scripts').rename(tmp_path / 'scripts')
         (project / 'scripts').symlink_to(tmp_path / 'scripts')
     else:
-        gates.write_text(GATES.replace('.agents/tools/sync.py --check\n', ''), encoding='utf-8')
+        gates.chmod(0o644)
     problems = conformance.check(project, {})
-    assert len(problems) == len(expected)
-    assert all(problem.startswith(prefix) for problem, prefix in zip(problems, expected))
+    assert len(problems) == 1
+    assert problems[0].startswith(f'gate-script: scripts/run-gates.sh {expected}')
+
+
+@pytest.mark.parametrize('text', [
+    DEFAULT_GATES,
+    '#!/usr/bin/env bash\n\n# Gates.\nset -e -o pipefail\nset +x\n'
+    '.agents/tools/sync.py --check  # the release\nruff check .\n',
+    './.agents/tools/sync.py --check\n',
+], ids=['default-script', 'preamble-variants', 'dot-slash'])
+def test_the_sync_check_as_the_first_command_passes(project, text):
+    """The sync check passes on a line of its own after the default script's preamble, or after nothing."""
+    (project / 'scripts/run-gates.sh').write_text(text, encoding='utf-8')
+    assert conformance.check(project, {}) == []
+
+
+@pytest.mark.parametrize('text', [
+    GATES.replace('.agents/tools/sync.py --check\n', ''),
+    GATES.replace('.agents/tools/sync.py', '# .agents/tools/sync.py'),
+    GATES.replace('.agents/tools/sync.py --check', 'echo running .agents/tools/sync.py --check'),
+    GATES.replace('.agents/tools/sync.py --check', 'printf "usage | .agents/tools/sync.py --check"'),
+    GATES.replace('.agents/tools/sync.py --check', "cat <<'GATE-HELP'\n.agents/tools/sync.py --check\nGATE-HELP"),
+    GATES.replace('.agents/tools/sync.py --check', 'python3 --version .agents/tools/sync.py --check'),
+    GATES.replace('.agents/tools/sync.py --check', 'true && .agents/tools/sync.py --check'),
+    GATES.replace('.agents/tools/sync.py --check', 'if false; then\n.agents/tools/sync.py --check\nfi'),
+    GATES.replace('.agents/tools/sync.py --check', 'echo "start\n.agents/tools/sync.py --check\n"'),
+    GATES.replace('.agents/tools/sync.py --check', '.agents/tools/sync.py --check || true'),
+    'ruff check .\n.agents/tools/sync.py --check\n',
+], ids=['absent', 'commented', 'printed', 'quoted-pipe', 'here-document', 'argument', 'after-another', 'in-a-branch',
+        'in-a-string', 'ignored-failure', 'not-first'])
+def test_a_sync_check_that_is_not_the_first_command_on_its_own_line_fails(project, text):
+    """A static reading cannot tell whether other forms run, so only the first command on its own line counts."""
+    (project / 'scripts/run-gates.sh').write_text(text, encoding='utf-8')
+    problems = conformance.check(project, {})
+    assert len(problems) == 1
+    assert problems[0].startswith('gate-script: scripts/run-gates.sh does not run .agents/tools/sync.py --check as its '
+                                  'first command')
 
 
 @pytest.mark.parametrize(('text', 'missing'), [
@@ -163,25 +176,6 @@ def test_a_retired_path_is_reported_with_its_line_and_its_new_place(project, nam
     assert len(problems) == 1
     assert problems[0].startswith(f'retired-paths: {name}:{number} names {what}')
     assert '; it is ' in problems[0]
-
-
-@pytest.mark.parametrize('line', [
-    'UV_PYTHON=3.9 .agents/tools/sync.py --check', './.agents/tools/sync.py --check',
-    'exec .agents/tools/sync.py --check', 'python3 .agents/tools/sync.py --check',
-    'uv run -q python .agents/tools/sync.py --check', 'ruff check . && .agents/tools/sync.py --check',
-    '  .agents/tools/sync.py --check  # the release',
-    "cat <<'EOF'\nnotes\nEOF\n.agents/tools/sync.py --check",
-    'cat <<-EOF\n\tnotes\n\tEOF\n.agents/tools/sync.py --check',
-    'echo "a | b" | tee x; .agents/tools/sync.py --check',
-    'if true; then\n  .agents/tools/sync.py --check\nfi', 'if true; then .agents/tools/sync.py --check; fi',
-], ids=['assignment', 'dot-slash', 'exec', 'python', 'uv-run', 'after-another', 'indented', 'after-here-document',
-        'after-indented-here-document',
-        'after-quoted-pipe', 'in-a-block', 'after-then'])
-def test_each_form_of_the_sync_command_counts(project, line):
-    """The sync check counts as a command in each form that runs it."""
-    gates = GATES.replace('.agents/tools/sync.py --check', line)
-    (project / 'scripts/run-gates.sh').write_text(gates, encoding='utf-8')
-    assert conformance.check(project, {}) == []
 
 
 def test_a_reference_file_below_a_symlinked_directory_is_not_read(project, tmp_path, monkeypatch):
