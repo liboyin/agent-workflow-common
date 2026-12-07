@@ -27,7 +27,6 @@ The [v1.0.0 review](../project-reviews.md#findings-and-acceptance-checks) produc
 - [T23](open/T23.md) — Low, deferred. Revisit the package setting after deployment on the macOS project.
 - [T36](open/T36.md) — Low, deferred. Check the values in a worktree record.
 - [T64](open/T64.md) — Low. Drop the old fragment when a heading becomes a whole file.
-- [T66](open/T66.md) — Low. Refuse a symlink whose resolution depends on the checkout's location.
 
 ## Deferred findings
 
