@@ -1,6 +1,9 @@
 {
   "files": [
     ".agents/README.md",
+    ".agents/languages/python.md",
+    ".agents/languages/swift.md",
+    ".agents/languages/typescript.md",
     ".agents/skills/adversarial-review/SKILL.md",
     ".agents/skills/adversarial-review/references/evidence-reuse.md",
     ".agents/skills/adversarial-review/references/mutate.py",

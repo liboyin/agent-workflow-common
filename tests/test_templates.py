@@ -62,8 +62,8 @@ def release(tmp_path):
     return source
 
 
-def test_a_project_built_from_the_templates_passes_the_documentation_check(tmp_path, release, monkeypatch, capsys):
-    """The templates hold every local file that the synced documents link to, so the new project has no problem."""
+def build(tmp_path, release, configure=lambda project: None):
+    """Create a project from the templates, apply ``configure`` to it, install the release and return its root."""
     project = tmp_path / 'project'
     project.mkdir()
     git(project, 'init', '-q', '-b', 'main')
@@ -71,11 +71,18 @@ def test_a_project_built_from_the_templates_passes_the_documentation_check(tmp_p
         target = project / project_path(template)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(template, target)
+    configure(project)
     git(project, 'add', '.')
     git(project, 'commit', '-q', '-m', 'local files')
     assert sync.main([str(project), '--source', str(release)]) == 0
     git(project, 'add', '.')
     git(project, 'commit', '-q', '-m', 'install')
+    return project
+
+
+def test_a_project_built_from_the_templates_passes_the_documentation_check(tmp_path, release, monkeypatch, capsys):
+    """The templates hold every local file that the synced documents link to, so the new project has no problem."""
+    project = build(tmp_path, release)
     capsys.readouterr()
 
     assert check_docs.main(['--repo', str(project)]) == 0, capsys.readouterr().out
@@ -85,6 +92,42 @@ def test_a_project_built_from_the_templates_passes_the_documentation_check(tmp_p
     configuration = json.loads((project / 'agent-workflow.json').read_text(encoding='utf-8'))
     assert configuration['package'] == 'my_app'
     assert dispatch.load_config(project).model == 'gpt-6.2-sol'
+
+
+@pytest.mark.parametrize(('languages', 'package', 'accepted'), [
+    (['swift'], None, True), (['python', 'typescript'], 'backend', False), (None, 'my_app', False),
+], ids=['swift', 'hybrid', 'default'])
+def test_a_project_in_other_languages_installs_and_passes_its_checks(
+    tmp_path, release, monkeypatch, capsys, languages, package, accepted,
+):
+    """A project needs no Python package, and only a Swift project may call its own gate check-coverage.sh.
+
+    The stale path of a sibling checkout fails in every project, so the exemption reaches nothing else.
+    """
+    def configure(project):
+        path = project / 'agent-workflow.json'
+        configuration = json.loads(path.read_text(encoding='utf-8'))
+        for key, value in (('languages', languages), ('package', package)):
+            configuration.pop(key)
+            if value is not None:
+                configuration[key] = value
+        path.write_text(json.dumps(configuration), encoding='utf-8')
+        (project / 'README.md').write_text('# Project\n\nIt has no gate of its own yet.\n', encoding='utf-8')
+
+    project = build(tmp_path, release, configure)
+    monkeypatch.chdir(project)
+    assert check_docs.main(['--repo', str(project)]) == 0, capsys.readouterr().out
+    assert sync.main(['--check']) == 0
+
+    readme = project / 'README.md'
+    readme.write_text('Run `scripts/check-coverage.sh`.\n', encoding='utf-8')
+    capsys.readouterr()
+    assert sync.main(['--check']) == (0 if accepted else 1)
+    assert ('README.md:1 names check-coverage.sh' in capsys.readouterr().err) is not accepted
+
+    readme.write_text('Run ../agent-workflow-common/tools/check_docs.py.\n', encoding='utf-8')
+    assert sync.main(['--check']) == 1
+    assert 'README.md:1 names the tools of an agent-workflow-common checkout' in capsys.readouterr().err
 
 
 def test_the_templates_create_each_local_file_and_no_synced_file():
@@ -99,9 +142,12 @@ def test_the_templates_create_each_local_file_and_no_synced_file():
 
 
 def test_the_template_gate_script_is_the_default_of_the_tool_reference():
-    """The tool reference shows the default scripts/run-gates.sh, and the template must not drift from it."""
-    reference = (ROOT / '.agents' / 'README.md').read_text(encoding='utf-8')
-    [script] = re.findall(r'```sh\n(#! /bin/bash\n.*?)```', reference, flags=re.DOTALL)
+    """The tool reference shows the start of every gate script, and the Python guide adds its commands to it."""
+    pattern = r'```sh\n(.*?)```'
+    reference = (ROOT / '.agents/README.md').read_text(encoding='utf-8')
+    [start] = [block for block in re.findall(pattern, reference, flags=re.DOTALL) if block.startswith('#! /bin/bash')]
+    guide = (ROOT / '.agents/languages/python.md').read_text(encoding='utf-8')
+    commands = re.search(pattern, guide.split('## Gates\n')[1], flags=re.DOTALL).group(1)
     template = TEMPLATES / 'scripts/run-gates.sh'
-    assert template.read_text(encoding='utf-8') == script.replace('<package>', 'my_app')
+    assert template.read_text(encoding='utf-8') == start + commands.replace('<package>', 'my_app')
     assert template.stat().st_mode & 0o111

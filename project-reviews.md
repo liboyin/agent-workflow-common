@@ -54,7 +54,7 @@ Decide which layouts the framework supports. For the original project layout, st
 
 ### 6. Low priority — The dependency updater promises a direct PyPI connection
 
-The tool reference says updates contact PyPI directly. The script invokes `uv lock` and `uv sync --locked` without selecting an index. Its commands leave index selection to uv configuration. [Update instructions](.agents/README.md#updating-dependencies) and [update script](scripts/update-dependencies.sh).
+The tool reference says updates contact PyPI directly. The script invokes `uv lock` and `uv sync --locked` without selecting an index. Its commands leave index selection to uv configuration. [Update instructions](.agents/languages/python.md#updating-dependencies) and [update script](scripts/update-dependencies.sh).
 
 Decide who owns index selection. If direct PyPI access is required, enforce the choice and test it with a configured mirror and a stubbed command. Otherwise, document how the script inherits the project's uv settings.
 

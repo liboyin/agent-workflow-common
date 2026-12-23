@@ -10,8 +10,8 @@ The shared agent workflow of the author's projects: the rules, the review and ta
 
 A project installs a release by its tag, such as `v5.5.2`. It installs, updates to a later release and conforms to it as [Conform to the release](.agents/README.md#conform-to-the-release) describes. That section is synced, so each project holds the guidance of its installed release. It lists the conformance rules that `sync.py --check` runs, and the checklist of the steps that need judgment.
 
-- **Requirements.** A POSIX environment (Linux or macOS), Git, and [uv](https://docs.astral.sh/uv/) for `scripts/update-dependencies.sh`. Windows is not supported ([D25](DESIGN.md#d25)). [.agents/README.md](.agents/README.md#python-versions) lists the Python versions and the test packages, and the default gates need mypy and Ruff.
-- **One package.** The project has one package at its root ([D13](DESIGN.md#d13)), which matches `pyproject.toml`'s `[project].name` with dashes as underscores. A `src/` layout is not supported.
+- **Requirements.** A POSIX environment (Linux or macOS), Git, and [uv](https://docs.astral.sh/uv/) for `scripts/update-dependencies.sh` in a Python project. Windows is not supported ([D25](DESIGN.md#d25)). [.agents/README.md](.agents/README.md#python-versions) lists the Python versions. The guide of each language names the tools that its gates need.
+- **Languages.** Python, Swift, and TypeScript or JavaScript, alone or together ([D48](DESIGN.md#d48)). Each has a [guide](.agents/README.md#language-guides) with its setup and gates. A Python project has one package at its root, and its name matches the project name ([D13](DESIGN.md#d13)).
 - **The reviewer.** The user chooses the main harness, and every formal review uses Codex ([D12](DESIGN.md#d12)). Under another harness, `dispatch.py` runs the Codex CLI without its sandbox, so the user decides before the first review whether to accept that.
 
 ### Start a new project
@@ -25,8 +25,8 @@ A project installs a release by its tag, such as `v5.5.2`. It installs, updates 
 | `tests/README.md.template` | `tests/README.md` | The conventions of the tests |
 | `.agents/review-profile.md.template` | `.agents/review-profile.md` | The review focus areas and the scratch-copy safety rules |
 | `tasks/TODO.md.template`, `tasks/open/`, `tasks/closed/` | The same paths | The task index and the task directories |
-| `scripts/run-gates.sh` | `scripts/run-gates.sh` | The default gate script |
-| `agent-workflow.json` | `agent-workflow.json` | The `package` key and the reviewer's `dispatch` settings |
+| `scripts/run-gates.sh` | `scripts/run-gates.sh` | The default gate script of a Python project |
+| `agent-workflow.json` | `agent-workflow.json` | The `languages` and `package` keys and the reviewer's `dispatch` settings |
 
 1. Commit the project's current state, so that the install starts from a clean working tree.
 2. Copy the templates into the project, from the root of this repository. `PROJECT` is the project's path:
@@ -39,7 +39,7 @@ A project installs a release by its tag, such as `v5.5.2`. It installs, updates 
    done
    ```
 
-3. Replace each placeholder in angle brackets. Replace each `my_app`, in `scripts/run-gates.sh` and `agent-workflow.json`, with the package.
+3. Replace each placeholder in angle brackets. Replace each `my_app`, in `scripts/run-gates.sh` and `agent-workflow.json`, with the package. If the project is not in Python alone, set `languages`, and give `scripts/run-gates.sh` the gate commands of each language's guide. Without Python, remove the `package` key and the last three commands of the script.
 4. Commit the local files. The install refuses an uncommitted `agent-workflow.json`, because Git holds no copy of it.
 5. Follow [Conform to the release](.agents/README.md#conform-to-the-release) from the project's root.
 

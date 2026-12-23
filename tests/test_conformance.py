@@ -1,6 +1,7 @@
 """Exercise the conformance rules of sync.py --check on owned projects, never a real checkout."""
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -287,3 +288,47 @@ def test_an_invalid_skip_is_a_problem_and_skips_nothing(project, table, message)
     problems = conformance.check(project, {'conformance': table})
     assert any(message in problem for problem in problems)
     assert any(problem.startswith('todo-sections: ') for problem in problems)
+
+
+def test_a_swift_project_may_name_its_own_coverage_script(project):
+    """A Swift project's active gate may be check-coverage.sh, and every other retired path still fails."""
+    (project / 'README.md').write_text(
+        'Run `scripts/check-coverage.sh`.\nRun ../agent-workflow-common/tools/check_docs.py.\nRun ./run-gates.sh.\n',
+        encoding='utf-8',
+    )
+    problems = conformance.check(project, {'languages': ['swift']})
+    assert [problem.split(' names ')[0] for problem in problems] == [
+        'retired-paths: README.md:2', 'retired-paths: README.md:3',
+    ]
+    assert conformance.check(project, {'languages': ['typescript', 'swift']}) == problems
+
+
+@pytest.mark.parametrize('config', [
+    {}, {'languages': ['python']}, {'languages': ['typescript']}, {'languages': ['python', 'typescript']},
+], ids=['default', 'python', 'typescript', 'hybrid'])
+def test_the_old_coverage_script_stays_retired_without_swift(project, config):
+    """A project without Swift has no gate of that name, so a mention of it is a leftover of an old release."""
+    (project / 'README.md').write_text('Run ./check-coverage.sh.\n', encoding='utf-8')
+    problems = conformance.check(project, config)
+    assert len(problems) == 1
+    assert problems[0].startswith('retired-paths: README.md:1 names check-coverage.sh')
+
+
+@pytest.mark.parametrize('value', [
+    'swift', [], {}, None, ['swift', 'rust'], ['swift', 'swift'], ['swift', 1], ['Swift'], ['swift', ['python']],
+], ids=['string', 'empty', 'object', 'null', 'unknown', 'repeated', 'number', 'wrong-case', 'nested'])
+def test_an_invalid_language_list_is_one_problem_and_exempts_nothing(project, value):
+    """A list that the tools cannot trust fails the check, and no language in it relaxes a rule."""
+    (project / 'README.md').write_text('Run ./check-coverage.sh.\n', encoding='utf-8')
+    problems = conformance.check(project, {'languages': value})
+    assert len(problems) == 2
+    assert problems[0].startswith('agent-workflow.json: languages must list one or more of python, swift, typescript')
+    assert problems[1].startswith('retired-paths: README.md:1 names check-coverage.sh')
+
+
+def test_each_language_has_a_published_guide():
+    """Every language that a project can list has a guide in the release, and the release has no other guide."""
+    published = json.loads((ROOT / 'release.json').read_text(encoding='utf-8'))['files']
+    guides = {name for name in published if name.startswith('.agents/languages/')}
+    assert guides == {f'.agents/languages/{language}.md' for language in conformance.LANGUAGES}
+    assert all((ROOT / guide).is_file() for guide in guides)

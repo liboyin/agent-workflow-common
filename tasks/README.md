@@ -73,7 +73,7 @@ Close a task in the candidate, before its review. Do these steps in the closing 
 
 These rules apply to the record:
 
-- Before the review, the record names which invariants need mutation evidence and omits the final review, gate and mutation sections instead of writing `Pending.` placeholders. Run `mutate.py --repo <reviewer-worktree>` after `prepare` so the digest matches the committed tip, and put the results in the working record. After the review passes, append the verdict and evidence to the record and change nothing else.
+- Before the review, the record names which invariants need mutation evidence and omits the final review, gate and mutation sections instead of writing `Pending.` placeholders. Run the [scratch runner](../.agents/skills/adversarial-review/references/scratch-testing.md#the-scratch-runner) against the reviewer worktree after `prepare`, so that the evidence matches the committed tip, and put the results in the working record. After the review passes, append the verdict and evidence to the record and change nothing else.
 - Before the review, the record cites no commit of the candidate, because a squash before the review can rewrite them.
 - The appended evidence MAY cite the reviewed tip and the candidate's commits, because the landing keeps them.
 - If a check or the review was not performed, state that and the reason. A review waiver is not a passed review.

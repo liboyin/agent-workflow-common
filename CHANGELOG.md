@@ -12,6 +12,24 @@ This file lists the changes of each release and the update steps that a project 
 
 The sections before `v5.2.0` restate the messages of their tags.
 
+## Unreleased
+
+### Changes
+
+- A project lists its languages in the new `languages` key of `agent-workflow.json`: `python`, `swift` or `typescript`, which covers JavaScript. Without the key, a project counts as Python. An invalid list fails `sync.py --check` ([D48](DESIGN.md#d48), [T71](tasks/closed/T71.md)).
+- `.agents/languages/` holds a new synced guide for each language, with its setup, gates, coverage and mutation testing. WORKFLOW.md lists the guides among the governance files. The sections `check_coverage.py` and "Updating dependencies" of `.agents/README.md` moved to `python.md` ([T71](tasks/closed/T71.md)).
+- WORKFLOW.md: the coverage threshold of 90% applies to the metrics of each language's guide, for each file and for the project. A project overrides it in AGENTS.md with a reason. Each language passes on its own, and a gate fails if it leaves a source file unmeasured ([T71](tasks/closed/T71.md)).
+- The review skill requires a scratch runner that meets a stated contract, instead of `mutate.py` in every project. The scratch-testing recipe holds the contract, and a procedure by hand for a language without a runner ([T71](tasks/closed/T71.md)).
+- The rule of retired paths allows `check-coverage.sh` in a project that lists `swift` ([T71](tasks/closed/T71.md)).
+
+### Update steps
+
+1. Run `.agents/tools/sync.py . --ref <tag>` on a work branch, then `.agents/tools/sync.py --check` (install steps 1 and 2).
+2. If the project is not in Python alone, set `languages` in `agent-workflow.json`, and follow the guide of each language. A Python project needs no change (checklist items 4 and 5).
+3. If `COVERAGE_THRESHOLD` or another setting lowers a coverage threshold, record it in AGENTS.md with its reason (checklist item 5).
+4. Repoint each link to a moved heading with `.agents/tools/relink.py .agents/README.md#check_coveragepy .agents/languages/python.md#check_coveragepy` and `.agents/tools/relink.py .agents/README.md#updating-dependencies .agents/languages/python.md#updating-dependencies` (checklist item 9).
+5. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change (install step 4).
+
 ## v5.5.2
 
 ### Changes

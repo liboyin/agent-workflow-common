@@ -1,4 +1,5 @@
 {
+  "languages": ["python"],
   "package": "my_app",
   "dispatch": {
     "model": "gpt-6.2-sol",

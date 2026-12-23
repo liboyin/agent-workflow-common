@@ -8,6 +8,7 @@ This file describes the shared tools, the shared scripts and their configuration
 
 - `WORKFLOW.md`, `STYLE.md` and `tasks/README.md`.
 - The three skills under `.agents/skills/`: `adversarial-review` (with its references, `mutate.py` and `worktree_gates.py`), `grouped-task-execution` and `project-review`.
+- The [language guides](#language-guides) under `.agents/languages/`: `python.md`, `swift.md` and `typescript.md`.
 - This file and the tools under `.agents/tools/`: `common.py`, `conformance.py`, `sync.py`, `check_docs.py`, `close_task.py`, `relink.py`, `dispatch.py` and `check_coverage.py`.
 - `scripts/update-dependencies.sh`.
 
@@ -26,12 +27,23 @@ All tools and scripts target Linux and macOS on a filesystem that preserves POSI
 
 Python 3.9 stays supported for host tools because macOS 27 Golden Gate provides it.
 
+## Language guides
+
+The `languages` list of `agent-workflow.json` names the languages of the project. Each one has a guide, which holds its setup, its gate commands, its coverage metrics and its mutation testing:
+
+- `python`: [languages/python.md](languages/python.md).
+- `swift`: [languages/swift.md](languages/swift.md).
+- `typescript`: [languages/typescript.md](languages/typescript.md), which covers JavaScript too.
+
+Every release installs every guide, and an agent reads only the guides of the listed languages. A project in several languages follows each of their guides, such as a Python backend with a JavaScript frontend. List a language if the project's gates measure its code. A helper script in another language needs no entry.
+
 ## Configuration
 
-A project configures the tools in `agent-workflow.json`, at the root of its repository. Each tool reads only its own part. Every key is optional, except the reviewer's model and effort and, for the review tools, the package.
+A project configures the tools in `agent-workflow.json`, at the root of its repository. Each tool reads only its own part. Every key is optional, except the reviewer's model and effort and, for a Python project, the package.
 
 ```json
 {
+  "languages": ["python"],
   "package": "my_app",
   "check_docs": {
     "changed_lines_only": ["DESIGN.md", "tasks/closed/"],
@@ -56,7 +68,8 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 }
 ```
 
-- `package` names the application package. `mutate.py` checks that its modules come from the scratch copy. It equals the `pyproject.toml` project name with dashes replaced by underscores, and `check_coverage.py` refuses a key that differs.
+- `languages` lists the project's languages: `python`, `swift` and `typescript`, each at most once. The default is `["python"]`. An unknown language or an empty list fails `sync.py --check`.
+- `package` names the application package of a Python project. `mutate.py` checks that its modules come from the scratch copy. It equals the `pyproject.toml` project name with dashes replaced by underscores, and `check_coverage.py` refuses a key that differs.
 - `check_docs.changed_lines_only` lists path prefixes of the files whose style is checked on changed lines only. The default is none.
 - A line whose only change is a link destination does not count as changed. Repointing the links to a moved file then brings no old text into scope.
 - `check_docs.tasks.id` is a regular expression that matches a whole task ID. The default is `T\d+`.
@@ -137,7 +150,7 @@ This section owns what a project does to install a release, to update to one and
 - `gate-script`: `scripts/run-gates.sh` is a regular executable file. Its first command is `.agents/tools/sync.py --check`, on a line of its own, after only the preamble of the default script. That preamble is a Bash shebang without options, comments, blank lines, the required `set -euo pipefail` line and the default `cd` line. No other `set` line may come first, so a failed check always stops the script. A static reading cannot tell in general whether another line of a shell script runs, so a project with another form skips the rule with a reason.
 - `todo-sections`: `tasks/TODO.md` has the headings `## Open tasks` and `## Deferred findings`, outside code.
 - `agents-link`: AGENTS.md links to WORKFLOW.md, outside code.
-- `retired-paths`: AGENTS.md, README.md, `.dockerignore`, `Dockerfile`, the workflows under `.github/workflows/` and the files directly in `.devcontainer/` name no path that a release retired, and clone no agent-workflow-common. Each problem names the line and the current path. The rule never opens an environment file there, such as `.env`, `.env.local` or `dev.env`.
+- `retired-paths`: AGENTS.md, README.md, `.dockerignore`, `Dockerfile`, the workflows under `.github/workflows/` and the files directly in `.devcontainer/` name no path that a release retired, and clone no agent-workflow-common. In a project that lists `swift`, `check-coverage.sh` is no retired path, because it can be the project's own gate. Each problem names the line and the current path. The rule never opens an environment file there, such as `.env`, `.env.local` or `dev.env`.
 
 Each problem names its rule and its fix. A project skips a rule only in `agent-workflow.json`, with its reason, as [Configuration](#configuration) shows. The rules read only the files that they name, and run no Git command. A file that is a symlink, or lies below one, counts as missing.
 
@@ -148,8 +161,8 @@ These items need judgment, so no rule checks them. Each change to them adds a li
 1. **AGENTS.md** keeps only the project's own sections, as the template of agent-workflow-common shows. They name the environment, the further documents, the public interfaces and the external services that no test reaches. Each section is a heading, as in the template, so a link to one, such as `AGENTS.md#safety`, resolves.
 2. **AGENTS.md** also names the high-impact invariants, the main harness and the user's acceptance of unsandboxed dispatch, the host data and the actions that need the user's authorization. Its Gates line names only what the project adds to the default script or changes in it.
 3. **`.agents/review-profile.md`** names the review focus areas and the scratch-copy safety rules. It says that a scratch copy does not isolate settings, services or host data.
-4. **`agent-workflow.json`** sets `package`, and the reviewer's `dispatch` model and effort. A project with older records sets `check_docs` too, as [Configuration](#configuration) describes.
-5. **`pyproject.toml`** excludes `.agents` from Ruff, with `extend-exclude = [".agents"]` under `[tool.ruff]`, and sets `branch = true` under `[tool.coverage.run]`. `.python-version` pins the project's Python.
+4. **`agent-workflow.json`** sets `languages`, `package` for a Python project, and the reviewer's `dispatch` model and effort. A project with older records sets `check_docs` too, as [Configuration](#configuration) describes.
+5. **Each language** that the project lists is set up as the Setup section of its [guide](#language-guides) says, and its coverage gate follows the Coverage section. AGENTS.md records each override of the 90% threshold, with its reason.
 6. **A first install over old copies** replaces each old copy at a published path. Read the diff of each replaced copy with `git diff HEAD`, and move the project's own rules into its local files first.
 7. **A first install over old copies** leaves the old copies that the release no longer publishes. Delete each one after you confirm that it copies a file of agent-workflow-common. Never delete a project's own file or an ignored file. Remove a step that clones agent-workflow-common, such as in a dev container's creation hook, because the synced release replaces the clone. Remove only the tests of the clone, and keep the checks of the hook's other behavior, such as its mounts.
 8. **A first install over old copies** leaves the project's tests of the shared tools. Before you delete them, run `scripts/audit_tests.py` on them from a checkout of agent-workflow-common at the release, which maps each test to a test of the release or to a rename or retirement in `tests/lineage.json`. Check each `SAME` row's tool, and find the test for each `AMBIGUOUS` row. Probe the release for the guard of each unmatched test, and record the probe in the completion record. A gap that the probe confirms, or that a lineage note names, is reported as a task in agent-workflow-common. Land the switch-over only on a release that fixes it, unless the user accepts the gap as a deferred finding. Until the fix, keep the old test if it still runs against the synced tool, and otherwise name it and the gap in the record.
@@ -234,12 +247,12 @@ The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Ea
 A project keeps its scripts in `scripts/`. Each one changes into the root of the repository first, so it runs from any working directory. It clears `CDPATH` for that `cd`, because an exported `CDPATH` would resolve the relative `scripts/..` elsewhere.
 
 - `scripts/run-gates.sh` is the project's own gate command, which the next section describes.
-- `scripts/update-dependencies.sh` is synced, and [Updating dependencies](#updating-dependencies) describes it.
+- `scripts/update-dependencies.sh` is synced, and the [Python guide](languages/python.md#updating-dependencies) describes it. It updates Python packages only, so a project without Python leaves it unused.
 - A project MAY add its own scripts there.
 
 ## run-gates.sh
 
-`scripts/run-gates.sh` is the project's one gate command, under the rules in [WORKFLOW.md](../WORKFLOW.md#validation-and-review). The project owns it, and a sync never touches it. This is the default script of a Python project:
+`scripts/run-gates.sh` is the project's one gate command, under the rules in [WORKFLOW.md](../WORKFLOW.md#validation-and-review). The project owns it, and a sync never touches it. Every project's script starts like this:
 
 ```sh
 #! /bin/bash
@@ -248,12 +261,9 @@ set -euo pipefail
 CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 .agents/tools/sync.py --check
 .agents/tools/check_docs.py
-ruff check .
-mypy <package>
-.agents/tools/check_coverage.py
 ```
 
-- Replace `<package>` with the `package` key of `agent-workflow.json`.
+- Then add the commands of the Gates section of each [language guide](#language-guides) that the project lists.
 - A project MAY add gates. It MUST keep `sync.py --check` as the first gate. AGENTS.md names only what the project adds to this script or changes in it.
 
 ### Check GitHub CI
@@ -266,32 +276,3 @@ gh run view <run-id> --json jobs,url
 ```
 
 If the run succeeded for the revision and jobs you need, cite its URL instead of repeating those checks just to learn their status. A pending run can be checked again. A missing run gives no evidence for that commit.
-
-## check_coverage.py
-
-`.agents/tools/check_coverage.py [pytest options...]` runs `sys.executable -m pytest` from the project's root and enforces the coverage policy.
-
-- Statement coverage and branch coverage must each reach the threshold, for every measured file and for the project. The default is 90.
-- `COVERAGE_THRESHOLD` sets another threshold, from 0 to 100, for a project whose existing coverage is lower. pytest's own `--cov-fail-under`, where a project sets it, still floors the total, so lower both together.
-- It refuses a running Python interpreter that does not match `.python-version`.
-- It derives the package from the `pyproject.toml` project name, with dashes replaced by underscores. It refuses a package that resolves outside the working directory.
-- If `agent-workflow.json` has a `package` key, the key must name the same package. The gate refuses a different key, a symlink and a file that is not a JSON object, before pytest runs.
-- It refuses a report without branch data. Set `branch = true` under `[tool.coverage.run]`.
-- It always measures the package: it passes `--cov=<package>` to pytest, and the sources that the project's own options name stay measured too.
-- It fails when the report lacks a module of the package. A bare `--cov`, an `omit` pattern or `--cov-reset` can drop one, and so can a directory of the package without `__init__.py`.
-- It refuses a symlinked directory in the package, a symlink whose target it cannot inspect, and a directory of the package that it cannot list. A module there could go unmeasured.
-- Pass pytest options, not test paths. A selection of tests makes the per-file check meaningless.
-
-## Updating dependencies
-
-`pyproject.toml` declares the dependencies, and `uv.lock` pins the full resolution. The lock changes only through deliberate commands: `uv lock`, `scripts/update-dependencies.sh` or `uv add`.
-
-```sh
-scripts/update-dependencies.sh             # move every package to the newest version pyproject.toml allows
-scripts/update-dependencies.sh requests    # move only the named packages
-```
-
-- The script locks, and then applies the new lock to the venv with `uv sync --locked`.
-- It selects no index. uv's own settings, such as `UV_DEFAULT_INDEX`, `uv.toml` and `[tool.uv]` in `pyproject.toml`, choose where the lock resolves.
-- A lock resolved through a mirror records the mirror's URLs. A project that needs a direct connection to PyPI keeps the mirror out of uv's settings when it runs the script.
-- After an update, review the `uv.lock` diff, run the gates, and commit `pyproject.toml` and `uv.lock` together.

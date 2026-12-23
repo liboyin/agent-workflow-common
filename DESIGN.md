@@ -326,3 +326,16 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 
 - The project review is a read-only assessment, which WORKFLOW.md exempts from the formal review, so the rule that every formal review uses Codex does not apply to it.
 - The main agent reviews in its own session, and MAY give a lens to a subagent of its own harness. It dispatches another harness, such as Codex, only if the user asks.
+
+## 18. Decisions for the next release
+
+<a id="d48"></a>**D48: one release with a guide for each language.** On 24 December 2026, the user chose this for projects outside Python, and for a project in several languages ([T71](tasks/closed/T71.md)). ClipboardTTS (Swift), menu-ai (TypeScript) and meme-ai (a Python backend with a JavaScript frontend) are the cases in view.
+
+- The `languages` list of `agent-workflow.json` names a project's languages. Without it, a project counts as Python, so an existing project needs no change.
+- Each language has a guide under `.agents/languages/`, with its setup, gates, coverage and mutation testing. The rules that every agent reads name no language's tools ([D44](#d44)). Every release installs every guide, so [D1](#d1) and [D2](#d2) stay as they are.
+- The user preferred guides to settings that each project writes for itself, so that they need not remember or update each project's settings.
+- Three branches, one for each language, were rejected. 18 of the 21 files that `v5.5.2` publishes are shared, so most changes would need three ports, reviews and releases. A project in two languages would need two branches at once.
+- The coverage threshold is 90% in every language, for each file and for the project. A project may override either. Each language uses the metrics that its tools report, and in a project with several languages each one passes on its own.
+- `check-coverage.sh` stays a retired path, except in a project that lists `swift`, where it can be the active gate.
+- [D13](#d13) stays. The user chose that meme-ai renames its project to `backend`, the name of its package, over a `package` key that may differ from the project name.
+- Shared coverage and mutation tools for Swift and TypeScript are left to [T73](tasks/open/T73.md).

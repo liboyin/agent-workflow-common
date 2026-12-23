@@ -22,7 +22,7 @@ Replace each placeholder in angle brackets. The sections below add what is speci
 
 ## Gates
 
-`scripts/run-gates.sh` is the default script, with no gate added or changed.
+`scripts/run-gates.sh` is the default script, with no gate added or changed. <Each override of the 90% coverage threshold, with its reason.>
 
 ## Tests
 

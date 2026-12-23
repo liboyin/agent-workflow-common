@@ -13,7 +13,7 @@ The [v1.0.0 review](../project-reviews.md#findings-and-acceptance-checks) produc
 1. Switch the remaining projects over with the [adoption guide](../README.md#switch-over-a-project-with-its-own-copies). The [switch-over notes of T1](closed/T1.md#switch-over-notes) and its [lessons](closed/T1.md#lessons-of-the-first-switch-over) hold the specifics.
 2. Update the switched-over projects to `v5.5.2`, with the update steps in [CHANGELOG.md](../CHANGELOG.md).
 
-[T7](open/T7.md) (upgrades in a clean clone), [T23](open/T23.md) (revisit the package setting after macOS deployment) and [T36](open/T36.md) (check the values in a worktree record) wait for their revisit triggers.
+[T7](open/T7.md) (upgrades in a clean clone), [T23](open/T23.md) (revisit the package setting after macOS deployment) and [T36](open/T36.md) (check the values in a worktree record) wait for their revisit triggers. [T73](open/T73.md) (shared tools for Swift and TypeScript) waits until a project in one of these languages installs the guides.
 
 ## Shared constraints
 
@@ -27,7 +27,7 @@ The [v1.0.0 review](../project-reviews.md#findings-and-acceptance-checks) produc
 - [T23](open/T23.md) — Low, deferred. Revisit the package setting after deployment on the macOS project.
 - [T36](open/T36.md) — Low, deferred. Check the values in a worktree record.
 - [T64](open/T64.md) — Low. Drop the old fragment when a heading becomes a whole file.
-- [T71](open/T71.md) — Medium. Support projects with native coverage and mutation tools.
+- [T73](open/T73.md) — Low. Share coverage and mutation tools for Swift and TypeScript.
 
 ## Deferred findings
 

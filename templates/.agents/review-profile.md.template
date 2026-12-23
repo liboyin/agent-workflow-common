@@ -17,4 +17,5 @@ Classify findings against realistic use of this project:
 ## Scratch-copy safety
 
 - A scratch copy does not isolate settings, services or host data. The safety rules of [AGENTS.md](../AGENTS.md) apply to every scratch run.
+- <The project's own scratch runner, for each language whose guide names none.>
 - <How a probe or a mutant keeps away from each external service and from the host data.>
