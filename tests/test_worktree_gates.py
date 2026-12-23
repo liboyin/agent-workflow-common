@@ -121,7 +121,8 @@ def test_prepare_gates_the_tip_elsewhere_and_gives_the_reviewer_a_fresh_worktree
     assert f'BASE {work.base}\nTIP {work.tip}\n' in out
     assert 'PASSED scripts/run-gates.sh' in out
     [(directory, pythonpath)] = work.gate_runs()
-    assert pythonpath == directory
+    # macOS reaches its temporary directory through the symlink /var, which only the shell's directory resolves.
+    assert Path(pythonpath).resolve() == Path(directory).resolve()
     assert Path(directory) != work.reviewer.resolve()
     assert not Path(directory).exists()
     assert work.worktrees() == [str(work.repo), str(work.reviewer.resolve())]

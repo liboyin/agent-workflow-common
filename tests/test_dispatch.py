@@ -406,7 +406,8 @@ def substitute(source, tmp_path):
 
 def change_base(source, tmp_path):
     """Rewrite the base of the record, as a substituted worktree with another base at the same tip would hold."""
-    return f'sed -i "s/{source.base}/{"0" * 40}/" "$(git rev-parse --absolute-git-dir)/{worktree_gates.RECORD}"'
+    # The attached suffix is the one in-place form that both GNU sed and the BSD sed of macOS accept.
+    return f'sed -i.bak "s/{source.base}/{"0" * 40}/" "$(git rev-parse --absolute-git-dir)/{worktree_gates.RECORD}"'
 
 
 def move_tip(source, tmp_path):
