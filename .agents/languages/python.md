@@ -22,7 +22,7 @@ mypy <package>
 
 ## Coverage
 
-The metrics are statement coverage and branch coverage. [check_coverage.py](#check_coveragepy) is the gate. `COVERAGE_THRESHOLD` overrides the threshold of the files and of the project. To hold the project to a higher threshold than its files, set pytest's `--cov-fail-under` too.
+The metrics are statement coverage and branch coverage. [check_coverage.py](#check_coveragepy) is the gate. `COVERAGE_THRESHOLD` replaces the 90% with one other threshold, for each file and for the project alike. A project that needs a different threshold for the two adds a gate that checks each metric of the total. pytest's `--cov-fail-under` is no such gate, because it combines statements and branches into one percentage, which can hide low branch coverage.
 
 ## check_coverage.py
 

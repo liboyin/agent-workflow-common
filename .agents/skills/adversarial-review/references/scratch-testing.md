@@ -27,11 +27,12 @@ git -C "$copy" remote remove origin
 git -C "$copy" rev-parse HEAD   # must print the tip
 ```
 
-1. Install the dependencies in the copy, as the guide describes, and run the selected tests without a mutant.
-2. Apply one mutant, and save `git -C "$copy" diff` as its exact replacement.
-3. Run the same tests, and save the command and its output.
-4. Restore the candidate with `git -C "$copy" restore .`, and check that `git -C "$copy" status --porcelain` prints nothing. Repeat from step 2.
-5. Delete the copy after you save the evidence.
+1. Install the dependencies in the copy, as the guide describes. If the tests need a guard or a probe, add it and commit it in the copy, so that step 5 keeps it. Save that commit's diff.
+2. Run the selected tests without a mutant.
+3. Apply one mutant, and save `git -C "$copy" diff` as its exact replacement.
+4. Run the same tests, and save the command and its output.
+5. Restore the copy with `git -C "$copy" restore .`, and check that `git -C "$copy" status --porcelain` prints nothing. Repeat from step 3.
+6. Delete the copy after you save the evidence.
 
 ## Choose the tests
 

@@ -22,7 +22,7 @@ npm --prefix <directory> run test:coverage
 
 - The review runs the gates in a fresh worktree, which holds no `node_modules`, so the script installs it.
 - A project with a production build adds `npm --prefix <directory> run build`.
-- If the project has TypeScript files that neither the build nor the linter type-checks, add `tsc --noEmit`.
+- If the project has TypeScript files that neither the build nor the linter type-checks, define a `typecheck` script in `package.json` as `tsc --noEmit`. Add `npm --prefix <directory> run typecheck`, which uses the configuration and the compiler of `<directory>`.
 
 ## Coverage
 
