@@ -5,7 +5,7 @@ This guide applies to a project whose `languages` list in `agent-workflow.json` 
 ## Setup
 
 - The project needs macOS with Xcode. The shared tools run on the Python 3.9 that Xcode provides, and the project needs no Python package.
-- The tests live in `tests/`, in lower case, beside `tests/README.md`. A usual macOS volume cannot hold both `Tests/` and `tests/`, and a link to the wrong one fails the documentation check. To rename `Tests/`, run `git mv Tests tests-new` and then `git mv tests-new tests`, and update the project's configuration.
+- The tests live in `tests/`, in lower case, beside `tests/README.md`. A usual macOS volume cannot hold both `Tests/` and `tests/`, and a link to the wrong one fails the documentation check. To rename `Tests/`, run `git mv Tests tests-new` and then `git mv tests-new tests`, and update the project's configuration. If a case-sensitive volume already holds both directories, move the files of `Tests/` into `tests/` instead.
 - `agent-workflow.json` sets no `package` key, unless the project also lists `python`.
 - `scripts/update-dependencies.sh` updates Python packages only, so this project does not run it.
 
