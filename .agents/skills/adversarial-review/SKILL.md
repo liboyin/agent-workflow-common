@@ -25,7 +25,7 @@ If you want to reuse earlier mutation evidence, such as after a cosmetic fix, re
 - Replace the reviewer only for unrelated work, a substantial redesign or an unavailable reviewer. Record the reason, and transfer the open findings and dispositions.
 - Compaction or a new user turn alone is not a reason to replace the reviewer.
 
-The `dispatch` object of `agent-workflow.json` names the reviewer's `model` and `effort`. Both ways of starting the reviewer use those values, unless the user selects otherwise. How to start it depends on the main agent's harness:
+The `dispatch` object of `agent-workflow.json` names the reviewer's `model` and `effort`. Both ways of starting the reviewer use those values, unless the user selects another model or effort for a review. That choice then covers the review and its follow-ups, and `dispatch.py` takes it as `--model` and `--effort`. How to start it depends on the main agent's harness:
 
 - **Codex:** use `spawn_agent` with `fork_turns: "none"`, and pass the configured model as `model` and the effort as `reasoning_effort`. Continue the recorded reviewer with `followup_task`.
 - **Any other harness,** such as Claude Code or Gemini CLI: run `.agents/tools/dispatch.py` from the repository root. It reads the same configuration, writes the prompt, starts or resumes the Codex CLI, and prints the session ID and the report. Its `--help` text lists the arguments.

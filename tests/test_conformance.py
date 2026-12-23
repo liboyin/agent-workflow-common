@@ -332,3 +332,19 @@ def test_each_language_has_a_published_guide():
     guides = {name for name in published if name.startswith('.agents/languages/')}
     assert guides == {f'.agents/languages/{language}.md' for language in conformance.LANGUAGES}
     assert all((ROOT / guide).is_file() for guide in guides)
+
+
+def test_an_unknown_top_level_key_is_reported(project):
+    """A misspelled key would otherwise leave its setting at the default without a word."""
+    problems = conformance.check(project, {'langauges': ['swift'], 'package': 'app', 'extra': 1})
+    assert problems == [
+        f'agent-workflow.json: unknown key {key!r}; the keys are check_docs, conformance, dispatch, languages, '
+        'package, sync, worktree_gates' for key in ('extra', 'langauges')
+    ]
+
+
+def test_every_documented_key_is_known(project):
+    """The example configuration of the tool reference uses each key that a project may set."""
+    reference = (ROOT / '.agents/README.md').read_text(encoding='utf-8')
+    example = json.loads(reference.split('```json\n')[1].split('```')[0])
+    assert set(example) | {'sync'} == set(conformance.CONFIG_KEYS)

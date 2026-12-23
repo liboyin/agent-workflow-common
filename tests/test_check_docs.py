@@ -166,6 +166,30 @@ def test_a_broken_link_is_reported_in_each_inline_form(repo, capsys, link):
     assert lines == ['README.md:3: link: missing.md does not exist']
 
 
+@pytest.mark.parametrize('link', ['guides/a.md', 'guides/', 'Guides/A.md', '../Guides/A.md#top'],
+                         ids=['directory-case', 'directory', 'file-case', 'fragment'])
+def test_a_link_in_another_case_is_reported_on_every_filesystem(repo, capsys, link):
+    """A usual macOS volume ignores case and Linux does not, so a link in another case breaks only on some machines."""
+    repo.write('Guides/a.md', '# Top\n')
+    source = 'docs/index.md' if link.startswith('..') else 'README.md'
+    repo.write(source, f'[guide]({link})\n')
+    repo.commit()
+    status, lines = repo.check(capsys)
+    assert status == 1
+    assert len(lines) == 1
+    assert lines[0].startswith(f'{source}:1: link: {link}')
+
+
+def test_the_spelling_of_a_path_is_compared_with_the_paths_that_git_lists():
+    """The check itself needs no case-insensitive filesystem: only a path that differs in case has another spelling."""
+    paths = {'Guides', 'Guides/a.md', 'tests', 'tests/README.md', 'Tests', 'Tests/A.swift'}
+    assert testee.other_spelling(paths, 'guides/A.md') == 'Guides/a.md'
+    assert testee.other_spelling(paths, 'guides') == 'Guides'
+    assert testee.other_spelling(paths, 'Guides/a.md') is None
+    assert testee.other_spelling(paths, 'tests/README.md') is None
+    assert testee.other_spelling(paths, 'build/ignored.txt') is None
+
+
 def test_valid_link_forms_pass(repo, capsys):
     """Titles, angle brackets and balanced parentheses in a destination resolve to the right file."""
     repo.write('docs/guide_(v1).md', '# Guide\n\n## Part\n')

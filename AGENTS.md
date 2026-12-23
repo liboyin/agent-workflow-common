@@ -25,8 +25,8 @@ This repository publishes the shared agent workflow that its projects install at
 
 **Python versions.**
 
-- Host tools (`.agents/tools/common.py`, `sync.py`, `check_docs.py`, `dispatch.py`, `worktree_gates.py` and `scripts/release_check.py`) MUST run on Python 3.9 with only the standard library ([D24](DESIGN.md#d24)).
 - Project-Python tools (`check_coverage.py` and `mutate.py`) MAY require a newer version. [.agents/README.md](.agents/README.md#python-versions) lists the minimum of each file and records POSIX-only support ([D25](DESIGN.md#d25)).
+- Every other Python tool is a host tool. Host tools MUST run on Python 3.9 with only the standard library ([D24](DESIGN.md#d24)).
 - A test of a 3.11+ file skips below that minimum, and the skip states the reason.
 - Confirm with the user any change to a minimum version.
 
@@ -34,7 +34,7 @@ This repository publishes the shared agent workflow that its projects install at
 
 - It runs no `sync.py --check`, because this repository is the source of a release.
 - `worktree_gates.py prepare` runs it in a gate worktree, as for a project.
-- CI keeps its own jobs and does not run `scripts/run-gates.sh`, because it also tests every Python version between 3.9 and the newest ([D10](DESIGN.md#d10)). Change the two files together.
+- CI keeps its own jobs and does not run `scripts/run-gates.sh`, because it also tests every Python version between 3.9 and the newest ([D10](DESIGN.md#d10)), on Linux and at both ends on macOS ([D49](DESIGN.md#d49)). Change the two files together.
 
 **Coverage.** `pyproject.toml` requires 90% statement coverage and branch coverage ([D28](DESIGN.md#d28)). Confirm a change of that threshold with the user.
 

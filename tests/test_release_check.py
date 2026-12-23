@@ -473,8 +473,9 @@ CHANGELOG = '# Changelog\n\n## v1.1.0\n\n### Update steps\n\nNone beyond the syn
 STEPS_ELSEWHERE = '# Changelog\n\n## v1.1.0\n\n### Changes\n\n## v1.0.0\n\n### Update steps\n'
 
 
-def _write_prep_files(worktree, *, pyproject='1.1.0', lock='1.1.0', design='v1.1.0', todo='`v1.1.0`',
-                      upgrade='v1.1.0', readme='such as `v1.1.0`', tools='--ref v1.1.0', changelog=CHANGELOG):
+def _write_prep_files(worktree, *, pyproject='1.1.0', lock='1.1.0', design='v1.1.0',
+                      todo='Update the switched-over projects to', upgrade='v1.1.0',
+                      readme='such as `v1.1.0`', tools='--ref v1.1.0', changelog=CHANGELOG):
     """Write release-preparation metadata files into ``worktree`` and commit them."""
     (worktree / 'pyproject.toml').write_text(f'[project]\nversion = "{pyproject}"\n', encoding='utf-8')
     (worktree / 'uv.lock').write_text(
@@ -483,7 +484,7 @@ def _write_prep_files(worktree, *, pyproject='1.1.0', lock='1.1.0', design='v1.1
     (worktree / 'DESIGN.md').write_text(f'# Design\n\n## 9. Decisions for {design}\n', encoding='utf-8')
     (worktree / 'tasks').mkdir(exist_ok=True)
     (worktree / 'tasks/TODO.md').write_text(
-        f'# TODO\n\n{todo} ships.\n\n1. Update the switched-over projects to `{upgrade}`.\n', encoding='utf-8',
+        f'# TODO\n\n1. {todo} `{upgrade}`.\n', encoding='utf-8',
     )
     (worktree / 'README.md').write_text(f'# README\n\n`<tag>` is the release, {readme}.\n', encoding='utf-8')
     (worktree / '.agents').mkdir(exist_ok=True)
@@ -519,7 +520,7 @@ def test_prep_passes_offline_when_all_release_metadata_matches(release, capsys, 
     ({'pyproject': '1.0.0'}, 'version'),
     ({'lock': '1.0.0'}, 'lock'),
     ({'design': 'v1.0.0'}, 'design'),
-    ({'todo': '`v1.0.0`'}, 'todo'),
+    ({'todo': 'Move the projects to'}, 'todo'),
     ({'upgrade': 'v1.0.0'}, 'todo'),
     ({'readme': 'such as `v1.0.0`'}, 'readme tags'),
     ({'tools': '--ref v1.0.0'}, 'tools tags'),
@@ -531,7 +532,7 @@ def test_prep_passes_offline_when_all_release_metadata_matches(release, capsys, 
     ({'changelog': CHANGELOG.replace('None beyond the sync.\n', '1. Add a section to TODO.\n')}, 'update steps'),
     ({'changelog': CHANGELOG.replace('None beyond the sync.\n', '1. Run `scripts/run-gates.sh` (install step 1).\n')},
      'update steps'),
-], ids=['pyproject', 'uv-lock', 'design-heading', 'todo', 'todo-upgrade', 'readme-tag', 'tools-tag',
+], ids=['pyproject', 'uv-lock', 'design-heading', 'todo-reworded', 'todo-upgrade', 'readme-tag', 'tools-tag',
         'missing-tools-tag', 'no-changelog', 'no-changelog-section', 'no-update-steps', 'unreleased-left',
         'uncited-step', 'install-step-not-in-readme'])
 def test_prep_fails_when_any_release_metadata_item_drifts(release, capsys, override, failing):

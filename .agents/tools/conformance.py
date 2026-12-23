@@ -8,7 +8,8 @@ Each problem names its rule and its fix. A project skips a rule only through the
     {"conformance": {"skip": {"todo-sections": "This project keeps its tasks in an issue tracker."}}}
 
 The top-level ``languages`` list of the same file names the project's languages, such as ``["python", "typescript"]``.
-Without it, the project counts as Python. ``.agents/languages/`` holds a guide for each language.
+Without it, the project counts as Python. ``.agents/languages/`` holds a guide for each language. A top-level key
+that no tool reads is a problem too, because a misspelled key would leave its setting at the default.
 
 The rules read only the files that they name, and run no Git command. A file that is a symlink, or lies below
 one, counts as missing. Code in Markdown does not count. The gate script runs the sync check as its first
@@ -61,6 +62,8 @@ REFERENCE_FILES = ('AGENTS.md', 'README.md', '.dockerignore', 'Dockerfile')
 WORKFLOW_DIRECTORY = '.github/workflows'
 # The dev container's files, such as its creation hook, call scripts and set up tools too.
 DEVCONTAINER_DIRECTORY = '.devcontainer'
+# Every top-level key of the configuration that a tool reads or writes.
+CONFIG_KEYS = ('check_docs', 'conformance', 'dispatch', 'languages', 'package', 'sync', 'worktree_gates')
 # The languages that a project can list, each with a guide in .agents/languages/.
 LANGUAGES = ('python', 'swift', 'typescript')
 DEFAULT_LANGUAGES = ('python',)
@@ -198,6 +201,12 @@ def languages(config: dict[str, object]) -> tuple[tuple[str, ...], list[str]]:
                                'once']
 
 
+def unknown_keys(config: dict[str, object]) -> list[str]:
+    """Return a problem for each top-level key that no tool reads, such as a misspelled one."""
+    return [f'agent-workflow.json: unknown key {key!r}; the keys are {", ".join(CONFIG_KEYS)}'
+            for key in sorted(set(config) - set(CONFIG_KEYS))]
+
+
 def retired_paths(project: Path, config: dict[str, object]) -> list[str]:
     """Report each mention of a retired path in the files that name commands and paths."""
     used, _ = languages(config)
@@ -249,7 +258,7 @@ def skipped(config: dict[str, object]) -> tuple[dict[str, str], list[str]]:
 def check(project: Path, config: dict[str, object]) -> list[str]:
     """Return a problem for each invalid setting, and for each rule that the project fails, with the rule's name."""
     skip, problems = skipped(config)
-    problems += languages(config)[1]
+    problems += languages(config)[1] + unknown_keys(config)
     for name, rule in RULES.items():
         if name not in skip:
             problems += [f'{name}: {problem}' for problem in rule(project, config)]

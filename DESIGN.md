@@ -50,7 +50,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 
 <a id="d9"></a>**D9: each file states its minimum Python.**
 
-- The tools, `sync.py` and `worktree_gates.py` run on Python 3.9 and use only the standard library. Python 3.9 stays supported because macOS 27 Golden Gate provides it. A Swift project on macOS 27 has a Python testing framework that may require this repository ([D24](#d24)).
+- The tools, `sync.py` and `worktree_gates.py` run on Python 3.9 and use only the standard library. Python 3.9 stays supported because Xcode provides it on macOS. A Swift project on macOS 27 has a Python testing framework that may require this repository ([D24](#d24)).
 - `.agents/tools/check_coverage.py` (which replaced `check-coverage.sh` in [D26](#d26)) and `mutate.py` run on the project's Python. Their minimum is 3.11, because `check_coverage.py` uses `tomllib` and the projects range from 3.11 to 3.15.
 - CI runs the tests on every minor version from 3.9 to the newest stable release.
 
@@ -155,7 +155,7 @@ This file owns the release model of the shared workflow, the layout that a proje
 
 - Python 3.9 stays the host-tool minimum ([D9](#d9)), because a Swift project on macOS 27 still has a Python testing framework that may require this repository.
 - Replacing `check-coverage.sh` with a Python tool waited past `v2.0.0` and was implemented for `v3.0.0` ([D26](#d26), [T17](tasks/closed/T17.md)).
-- On 29 November 2026, the user kept host Python 3.9 and deferred reconsideration of D24 until deployment on the macOS project. Its actual environment will inform the package-setting decision in [T23](tasks/open/T23.md).
+- On 29 November 2026, the user kept host Python 3.9 and deferred reconsideration of D24 until deployment on the macOS project. [D49](#d49) ends that deferral ([T23](tasks/closed/T23.md)).
 
 ## 6. Decisions for v3.0.0
 
@@ -327,7 +327,7 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - The project review is a read-only assessment, which WORKFLOW.md exempts from the formal review, so the rule that every formal review uses Codex does not apply to it.
 - The main agent reviews in its own session, and MAY give a lens to a subagent of its own harness. It dispatches another harness, such as Codex, only if the user asks.
 
-## 18. Decisions for the next release
+## 18. Decisions for v5.6.0
 
 <a id="d48"></a>**D48: one release with a guide for each language.** On 24 December 2026, the user chose this for projects outside Python, and for a project in several languages ([T71](tasks/closed/T71.md)). ClipboardTTS (Swift), menu-ai (TypeScript) and meme-ai (a Python backend with a JavaScript frontend) are the cases in view.
 
@@ -339,3 +339,13 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - `check-coverage.sh` stays a retired path, except in a project that lists `swift`, where it can be the active gate.
 - [D13](#d13) stays. The user chose that meme-ai renames its project to `backend`, the name of its package, over a `package` key that may differ from the project name.
 - Shared coverage and mutation tools for Swift and TypeScript are left to [T73](tasks/open/T73.md).
+
+<a id="d49"></a>**D49: fixes and simplifications from the review after `v5.5.2`.** On 24 December 2026, the user accepted these after the [project review](project-reviews.md#project-review-after-v552) ([T74](tasks/closed/T74.md)).
+
+- **CI tests macOS too.** It runs the oldest and the newest Python there. [D25](#d25) supports macOS, and two tests had failed on it unnoticed ([T72](tasks/closed/T72.md)).
+- **The user may select a reviewer for one review.** `dispatch.py` takes `--model` and `--effort`, and [D8](#d8) keeps the default in the configuration. The user kept that default, after one review with another model.
+- **A Swift project keeps its tests in `tests/`.** The user chose this over a move of the shared file to `TESTING.md`, which every Python project would have to follow. `check_docs.py` compares the case of each link, so that macOS and Linux report the same problems.
+- **An unknown top-level key fails `sync.py --check`.** A misspelled `languages` left a project on the rules of Python without a word.
+- **TODO holds no release history.** CHANGELOG.md owns it, and the copy went stale twice.
+- **A release is prepared in the candidate of its last change,** as [D32](#d32) says. Seven releases had a separate preparation task, each with its own gates and review.
+- **The package setting stays explicit.** [T23](tasks/closed/T23.md) waited for the macOS project, which sets no package since [D48](#d48). [T7](tasks/closed/T7.md), an upgrade in a clean clone, closes too, because youtube-collector has updated in place six times.

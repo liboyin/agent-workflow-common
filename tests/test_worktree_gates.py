@@ -196,6 +196,25 @@ def test_prepare_refuses_a_reviewer_worktree_inside_or_containing_the_repository
     assert git(work.repo, 'status', '--porcelain', '--untracked-files=all') == ''
 
 
+@pytest.mark.parametrize('kind', ['file', 'directory'])
+def test_prepare_refuses_an_occupied_path_before_any_gate(work, capsys, kind):
+    """Git would refuse the path only after the gates, so a forgotten worktree would cost a whole run."""
+    if kind == 'file':
+        work.reviewer.write_text('mine\n', encoding='utf-8')
+    else:
+        work.reviewer.mkdir()
+        (work.reviewer / 'mine.txt').write_text('mine\n', encoding='utf-8')
+    assert work.prepare() == 2
+    assert 'already exists; name a new path' in capsys.readouterr().err
+    assert work.gate_runs() == []
+
+
+def test_prepare_accepts_an_empty_directory(work):
+    """Git creates a worktree in an empty directory, such as one that mktemp made."""
+    work.reviewer.mkdir()
+    assert work.prepare() == 0
+
+
 def test_prepare_needs_no_configuration(work):
     """A project without agent-workflow.json declares no local path."""
     git(work.repo, 'rm', '-q', 'agent-workflow.json')

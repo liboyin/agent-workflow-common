@@ -65,6 +65,23 @@ def test_a_moved_file_keeps_each_links_fragment(repo):
     assert '[AGENTS.md](docs/AGENTS.md#safety), [the file](docs/AGENTS.md)' in readme
 
 
+def test_a_heading_that_becomes_a_whole_file_drops_its_fragment(repo):
+    """The new file has no heading of the old name, so the links target the file, and other links stay."""
+    testee.relink(repo, 'AGENTS.md#tests', 'docs/tests.md')
+    readme = (repo / 'README.md').read_text(encoding='utf-8')
+    assert '[tests.md](docs/tests.md), [`tests.md`](docs/tests.md) and [the rules](docs/tests.md)' in readme
+    assert '[AGENTS.md](AGENTS.md#safety), [the file](AGENTS.md)' in readme
+    assert (repo / 'docs/notes.md').read_text(encoding='utf-8') == 'See [tests.md](tests.md) and [x](<tests.md>).\n'
+
+
+def test_a_removed_heading_in_the_same_file_leaves_a_link_to_the_file(repo):
+    """A link without a path would become empty, so it names its own file instead."""
+    (repo / 'AGENTS.md').write_text('# Agents\n\nSee [the tests](#tests).\n', encoding='utf-8')
+    testee.relink(repo, 'AGENTS.md#tests', 'AGENTS.md')
+    assert (repo / 'AGENTS.md').read_text(encoding='utf-8') == '# Agents\n\nSee [the tests](AGENTS.md).\n'
+    assert '[the rules](AGENTS.md)' in (repo / 'README.md').read_text(encoding='utf-8')
+
+
 def test_a_link_to_another_fragment_or_file_is_left_alone(repo):
     """Only the named heading moves: a link without the fragment or to another heading keeps its target."""
     testee.relink(repo, 'AGENTS.md#safety', 'WORKFLOW.md#safety')

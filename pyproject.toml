@@ -1,6 +1,6 @@
 [project]
 name = "agent-workflow-common"
-version = "5.5.2"
+version = "5.6.0"
 description = "Shared tooling for agent-driven repositories"
 requires-python = ">=3.9"
 

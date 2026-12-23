@@ -12,7 +12,7 @@ This file lists the changes of each release and the update steps that a project 
 
 The sections before `v5.2.0` restate the messages of their tags.
 
-## Unreleased
+## v5.6.0
 
 ### Changes
 
@@ -21,6 +21,12 @@ The sections before `v5.2.0` restate the messages of their tags.
 - WORKFLOW.md: the coverage threshold of 90% applies to the metrics of each language's guide, for each file and for the project. A project overrides it in AGENTS.md with a reason. Each language passes on its own, and a gate fails if it leaves a source file unmeasured ([T71](tasks/closed/T71.md)).
 - The review skill requires a scratch runner that meets a stated contract, instead of `mutate.py` in every project. The scratch-testing recipe holds the contract, and a procedure by hand for a language without a runner ([T71](tasks/closed/T71.md)).
 - The rule of retired paths allows `check-coverage.sh` in a project that lists `swift` ([T71](tasks/closed/T71.md)).
+- `sync.py --check` fails on a top-level key of `agent-workflow.json` that no tool reads, such as a misspelled one ([D49](DESIGN.md#d49), [T74](tasks/closed/T74.md)).
+- `check_docs.py` reports a link whose path differs from the file only in case. Linux does not find such a file ([T74](tasks/closed/T74.md)).
+- `dispatch.py` takes `--model` and `--effort` for one run, and prints the values that it used on a `REVIEWER` line. It passes the effort with the `--effort` option of the Codex CLI, because the CLI deprecated the old form ([T74](tasks/closed/T74.md)).
+- `worktree_gates.py prepare` refuses a path that already holds something before it runs the gates ([T74](tasks/closed/T74.md)).
+- `relink.py` drops the fragment when a heading becomes a whole file ([T64](tasks/closed/T64.md)).
+- The Swift guide puts the tests in `tests/`, in lower case ([D49](DESIGN.md#d49), [T74](tasks/closed/T74.md)).
 
 ### Update steps
 
@@ -28,7 +34,9 @@ The sections before `v5.2.0` restate the messages of their tags.
 2. If the project is not in Python alone, set `languages` in `agent-workflow.json`, and follow the guide of each language. A Python project needs no change (checklist items 4 and 5).
 3. If `COVERAGE_THRESHOLD` or another setting lowers a coverage threshold, record it in AGENTS.md with its reason (checklist item 5).
 4. Repoint each link to a moved heading with `.agents/tools/relink.py .agents/README.md#check_coveragepy .agents/languages/python.md#check_coveragepy` and `.agents/tools/relink.py .agents/README.md#updating-dependencies .agents/languages/python.md#updating-dependencies` (checklist item 9).
-5. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change (install step 4).
+5. Remove each unknown top-level key of `agent-workflow.json` that `sync.py --check` names, or correct its spelling (checklist item 4).
+6. Check that `codex exec --help` lists `--effort`, and update the Codex CLI if it does not (checklist item 10).
+7. Run `.agents/tools/check_docs.py`, and correct each link that differs from its file in case. Run `scripts/run-gates.sh`, and commit the update as one change (install step 4).
 
 ## v5.5.2
 

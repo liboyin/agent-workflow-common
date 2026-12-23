@@ -201,13 +201,13 @@ def test_dispatch_names_the_range_of_the_reviewer_worktree(tmp_path, source, mon
     assert git(target, 'diff', '--name-only', source.base, tip).split() == ['one.txt', 'two.txt']
     assert 'In-scope paths: every path that the range changes.\n' in arguments
     assert 'gpt-6.2-sol' in arguments
-    assert 'model_reasoning_effort="high"' in arguments
+    assert '--effort\nhigh\n' in arguments
     assert f'Read {target}/.agents/skills/adversarial-review/SKILL.md and perform step 3' in arguments
     assert "under the skill's rules.\n" in arguments
     assert 'Do not rerun passing gates or hash-matched mutation evidence' in arguments
     assert 'Accepted boundary: tasks/open/T1.md\n' in arguments
     output = capsys.readouterr()
-    assert output.out.startswith(f'SESSION abc\n{VERDICT}\nFINISH ')
+    assert output.out.startswith(f'REVIEWER gpt-6.2-sol high\nSESSION abc\n{VERDICT}\nFINISH ')
     assert output.err == ''
     assert 'thread.started' in log.read_text(encoding='utf-8')
     # The worktree was started before the CLI ran, and only the main agent's finish marks it.
@@ -282,7 +282,7 @@ def test_dispatch_uses_the_settings_of_the_target(tmp_path, repo, monkeypatch):
     assert dispatch.main([*FIRST, '--target', str(repo), '--log', str(tmp_path / 'log')]) == 0
     arguments = record.read_text(encoding='utf-8')
     assert '--model\nmodel-x\n' in arguments
-    assert 'model_reasoning_effort="high"' in arguments
+    assert '--effort\nhigh\n' in arguments
     assert f'Read {repo}/docs/REVIEW.md and perform step 3' in arguments
     assert "under the skill's rules. Never call the bank.\n" in arguments
     assert 'the dispatch arguments are model-x and high' in arguments
@@ -433,7 +433,7 @@ def test_dispatch_refuses_a_verdict_on_another_candidate(tmp_path, source, monke
     capsys.readouterr()
     assert dispatch.main([*FIRST, '--target', str(target), '--log', str(tmp_path / 'log')]) == 1
     output = capsys.readouterr()
-    assert output.out == f'SESSION abc\n{VERDICT}\n'
+    assert output.out == f'REVIEWER gpt-6.2-sol high\nSESSION abc\n{VERDICT}\n'
     assert message in output.err
     assert 'The report is not a verdict on the prepared candidate. Do not accept it' in output.err
     assert not record(target).get('reviewed')
@@ -454,6 +454,56 @@ def test_dispatch_never_marks_the_worktree_whatever_the_report_says(tmp_path, so
     assert record(target)['started'] is True
     assert 'reviewed' not in record(target)
     assert source.run('prepare', str(tmp_path / 'follow-up'), '--previous', str(target)) == 2
+
+
+@pytest.mark.parametrize(('options', 'model', 'effort'), [
+    (['--model', 'other-model', '--effort', 'medium'], 'other-model', 'medium'),
+    (['--model', 'other-model'], 'other-model', 'high'),
+    (['--effort', 'medium'], 'gpt-6.2-sol', 'medium'),
+], ids=['both', 'model', 'effort'])
+def test_the_user_can_select_another_reviewer_for_one_run(
+    tmp_path, source, monkeypatch, capsys, options, model, effort,
+):
+    """An option replaces its configured value in the command, the prompt and the report, and changes no file."""
+    target = source.prepare(tmp_path / 'reviewer')
+    calls = stub_codex(tmp_path, monkeypatch, STARTED, REPORT)
+    capsys.readouterr()
+    assert dispatch.main([*FIRST, '--target', str(target), '--log', str(tmp_path / 'log'), *options]) == 0
+    assert capsys.readouterr().out.startswith(f'REVIEWER {model} {effort}\nSESSION abc\n')
+    arguments = calls.read_text(encoding='utf-8').splitlines()
+    assert arguments[arguments.index('--model') + 1] == model
+    assert arguments[arguments.index('--effort') + 1] == effort
+    assert f'the dispatch arguments are {model} and {effort}.' in calls.read_text(encoding='utf-8')
+    assert dispatch.load_config(target) == dispatch.Config('gpt-6.2-sol', 'high')
+
+
+def test_a_follow_up_uses_the_selected_reviewer(tmp_path, source, monkeypatch, capsys):
+    """A resumed session takes the options too, because each run reads the configuration again."""
+    previous = source.review(tmp_path / 'previous')
+    source.commit('three.txt', 'three\n')
+    target = source.prepare(tmp_path / 'follow-up', '--previous', str(previous))
+    calls = stub_codex(tmp_path, monkeypatch, STARTED, REPORT)
+    capsys.readouterr()
+    assert dispatch.main([
+        '--record', 'rec.md', '--resume', 'abc', '--delta', 'A fix.', '--target', str(target),
+        '--log', str(tmp_path / 'log'), '--model', 'other-model', '--effort', 'medium',
+    ]) == 0
+    arguments = calls.read_text(encoding='utf-8').splitlines()
+    assert arguments[:2] == ['exec', 'resume']
+    assert arguments[arguments.index('--model') + 1] == 'other-model'
+    assert arguments[arguments.index('--effort') + 1] == 'medium'
+
+
+@pytest.mark.parametrize('option', ['--model', '--effort'])
+def test_a_blank_reviewer_option_is_refused(tmp_path, source, monkeypatch, capsys, option):
+    """A blank value, such as from an unset shell variable, never reaches the CLI."""
+    target = source.prepare(tmp_path / 'reviewer')
+    calls = stub_codex(tmp_path, monkeypatch, STARTED, REPORT)
+    with pytest.raises(SystemExit) as stop:
+        dispatch.main([*FIRST, '--target', str(target), '--log', str(tmp_path / 'log'), option, ' '])
+    assert stop.value.code == 2
+    assert f'{option} must not be blank' in capsys.readouterr().err
+    assert not calls.exists()
 
 
 def test_retry_requires_a_fresh_worktree_after_a_finished_review(tmp_path, source, monkeypatch):

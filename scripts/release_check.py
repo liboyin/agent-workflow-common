@@ -6,9 +6,10 @@ as ``PASS``, ``WAIT`` or ``FAIL`` with its evidence, and exits 0 only when every
 
 - ``prep``: locally on ``release/VERSION``, before pushing or opening the pull request. Checks the committed
   metadata of step 1 offline (no network or ``gh``): ``pyproject.toml`` and ``uv.lock`` set the version,
-  ``DESIGN.md`` has a ``Decisions for VERSION`` heading, ``tasks/TODO.md`` names ``VERSION``, the example
-  tags in ``README.md`` and ``.agents/README.md`` match ``VERSION``, and ``CHANGELOG.md`` has a ``## VERSION``
-  section with an ``### Update steps`` heading and no ``## Unreleased`` section. Each numbered update step
+  ``DESIGN.md`` has a ``Decisions for VERSION`` heading, the upgrade step of ``tasks/TODO.md`` names
+  ``VERSION``, the example tags in ``README.md`` and ``.agents/README.md`` match ``VERSION``, and
+  ``CHANGELOG.md`` has a ``## VERSION`` section with an ``### Update steps`` heading and no ``## Unreleased``
+  section. Each numbered update step
   cites the ``install step N``, the ``conformance rule `NAME``` or the ``checklist item N`` of
   ``.agents/README.md`` that holds its requirement, and each citation names one that it defines. Each test of
   the previous release that the version removed, named by its file, its class and its function, has an entry
@@ -345,14 +346,7 @@ def prep_checks(repo: Path, commit: str, version: str, number: str) -> list[Resu
     has_changelog = bool(_git(repo, 'ls-tree', commit, '--', 'CHANGELOG.md'))
     changelog = _git(repo, 'show', f'{commit}:CHANGELOG.md') if has_changelog else ''
     design_ok = bool(re.search(rf'^## \d+\. Decisions for {re.escape(version)}$', design, re.MULTILINE))
-    stale_upgrades = [tag for tag in _TODO_UPGRADE_RE.findall(todo) if tag != version]
-    has_history = f'`{version}`' in _TODO_UPGRADE_RE.sub('', todo)
-    todo_ok = has_history and not stale_upgrades
-    todo_detail = (
-        f'tasks/TODO.md still directs upgrades to {stale_upgrades}, not `{version}`'
-        if stale_upgrades
-        else f'tasks/TODO.md {"names" if has_history else "does not name"} `{version}` in its history'
-    )
+    upgrades = _TODO_UPGRADE_RE.findall(todo)
     section = re.search(rf'^## {re.escape(version)}[ \t]*\n(.*?)(?=^## |\Z)', changelog, re.MULTILINE | re.DOTALL)
     steps = section is not None and re.search(r'^### Update steps[ \t]*$', section.group(1), re.MULTILINE) is not None
     unreleased = re.search(r'^## Unreleased[ \t]*$', changelog, re.MULTILINE) is not None
@@ -377,7 +371,11 @@ def prep_checks(repo: Path, commit: str, version: str, number: str) -> list[Resu
             'PASS' if design_ok else 'FAIL', 'design',
             f'DESIGN.md {"has" if design_ok else "lacks"} heading "Decisions for {version}"',
         ),
-        Result('PASS' if todo_ok else 'FAIL', 'todo', todo_detail),
+        # A step in other words has no tag to compare, so it fails too instead of hiding a stale one.
+        Result(
+            'PASS' if upgrades and set(upgrades) == {version} else 'FAIL', 'todo',
+            f'tasks/TODO.md: "Update the switched-over projects to" names {upgrades or "no tag"}, expected [{version}]',
+        ),
         Result(
             'PASS' if readme_tags and set(readme_tags) == {version} else 'FAIL', 'readme tags',
             f'README.md example tags are {readme_tags or "absent"}, expected [{version}]',

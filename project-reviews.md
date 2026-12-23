@@ -70,7 +70,7 @@ Dispositions of the design choices:
 
 1. Accepted as [D10](DESIGN.md#d10), with `run-gates.sh` as the command in every project. [T3](tasks/closed/T3.md) implements it.
 2. Accepted as [D11](DESIGN.md#d11), without the freeze for uncommitted work. [T4](tasks/closed/T4.md) implements it.
-3. Deferred until a few projects have used the framework. [T7](tasks/open/T7.md) holds it.
+3. Deferred until a few projects have used the framework. [T7](tasks/closed/T7.md) holds it.
 
 ## Verification and limits
 
@@ -95,7 +95,7 @@ Because no consumer project has migrated yet, changes to published paths, `agent
 3. **Run [check_docs.py](.agents/tools/check_docs.py) in `run-gates.sh` and CI, keeping mechanical style rules and adding `--base`.** Accepted ([D23](DESIGN.md#d23), [T15](tasks/closed/T15.md)).
 4. **Keep Python 3.9 for host tools.** Accepted ([D9](DESIGN.md#d9), [D24](DESIGN.md#d24)). A Swift project on macOS 27 still has a Python testing framework that may require this repository.
 5. **Defer replacing `check-coverage.sh` with a Python tool past `v2.0.0`.** Accepted ([D24](DESIGN.md#d24), [T17](tasks/closed/T17.md)).
-6. **Keep `agent-workflow.json`'s `package` key required until Python 3.11 or later.** Accepted ([D24](DESIGN.md#d24), [T23](tasks/open/T23.md)).
+6. **Keep `agent-workflow.json`'s `package` key required until Python 3.11 or later.** Accepted ([D24](DESIGN.md#d24), [T23](tasks/closed/T23.md)).
 7. **Make `pytest-randomly` a mandatory prerequisite.** Accepted ([D22](DESIGN.md#d22), [T16](tasks/closed/T16.md)).
 8. **Update `templates/` with risk appetite and scoped dispatch approval before consumer migration.** Accepted ([T16](tasks/closed/T16.md)).
 9. **Apply breaking CLI cleanups while keeping `finish`'s `--root`, `--base` and `--tip` flags.** Accepted ([D22](DESIGN.md#d22), [T14](tasks/closed/T14.md)). `mutate.py` drops `--untracked`, and `dispatch.py` refuses finished worktrees during `--dry-run` and conflicting flags.
@@ -204,12 +204,12 @@ Reviewed on 29 November 2026 at `06a3b7f` on `main`, thirteen commits after `v2.
 
 ### Simplifications and documentation ergonomics
 
-- **Defer the package-setting decision until macOS deployment.** Both readers of `package` already run on project Python 3.11 or newer. The user kept Python 3.9 for host tools and will consider D24 again after deployment on the macOS project. [D24](DESIGN.md#d24) and [T23](tasks/open/T23.md).
+- **Defer the package-setting decision until macOS deployment.** Both readers of `package` already run on project Python 3.11 or newer. The user kept Python 3.9 for host tools and will consider D24 again after deployment on the macOS project. [D24](DESIGN.md#d24) and [T23](tasks/closed/T23.md).
 - **Give the coverage arithmetic one owner.** The publisher and consumer separately parse the same four counters and apply the same per-file and total thresholds. Keep the publisher's Python matrix and the consumer's whole-package discovery. Extract the pure report evaluation into a Python 3.9-compatible helper, with one set of tests for statement-only and branch-only shortfalls. [Publisher gate](tests/check_repo_coverage.py) and [consumer gate](.agents/tools/check_coverage.py).
 - **Shorten the review instructions around the actual commands.** Keep the sequence and responsibility for each step in the procedure. Link to CLI help for argument details and keep rare cases in references. For example, preparation closes a recorded task, yet dispatch still offers its open-task path. Use the closed path present at the reviewed tip.
 
   Link to the gate template from the publisher guide and describe only the required calls in the installed reference. The project currently tests a second, verbatim shell script embedded in prose. [Review procedure](.agents/skills/adversarial-review/SKILL.md#procedure), [gate reference](.agents/README.md#run-gatessh) and [template tests](tests/test_templates.py).
-- **Keep the larger trade-offs separate from the release fixes.** The separate gate and reviewer worktrees prevent ignored gate output from affecting the review. The exact-tip parent check prevents unreviewed content from landing. Both have concrete purposes. Revisit disposable-clone upgrades after real consumers have exercised the current installer, as T7 already requests. [D18](DESIGN.md#d18), [D19](DESIGN.md#d19) and [T7](tasks/open/T7.md).
+- **Keep the larger trade-offs separate from the release fixes.** The separate gate and reviewer worktrees prevent ignored gate output from affecting the review. The exact-tip parent check prevents unreviewed content from landing. Both have concrete purposes. Revisit disposable-clone upgrades after real consumers have exercised the current installer, as T7 already requests. [D18](DESIGN.md#d18), [D19](DESIGN.md#d19) and [T7](tasks/closed/T7.md).
 
 ### Proposed work for the first deployment
 
@@ -306,7 +306,7 @@ Reviewed on 4 December 2026 at `a28ceb8` (`v5.0.0`) on `main` under the [project
 - **Non-blocking — `worktree_gates.local_only` misses directory entries with a trailing slash.** `_is_local` builds `f'{path}/'` without stripping trailing slashes, so an entry such as `.devcontainer/` never matches `.devcontainer/compose.yaml`.
 - **Non-blocking — `check_docs.py` silently ignores a broken symlink or directory at `agent-workflow.json`.** Unlike the other five tools, `load_config` checks `is_file()` instead of calling `common.load_json_object`, so broken symlinks and directories fall back to defaults with exit 0.
 - **Nit — Stale example tag `v4.1.0` in published `sync.py`.** `sync.py --ref` help text still names `v4.1.0` after [T43](tasks/closed/T43.md) updated the Markdown docs to `v5.0.0`.
-- **Nit — `tasks/TODO.md` and `tasks/open/T7.md` wording drift.** [tasks/TODO.md](tasks/TODO.md) still uses present tense for `v5.0.0`, and [T7](tasks/open/T7.md) still cites T2 to T6 as pending dependencies.
+- **Nit — `tasks/TODO.md` and `tasks/open/T7.md` wording drift.** [tasks/TODO.md](tasks/TODO.md) still uses present tense for `v5.0.0`, and [T7](tasks/closed/T7.md) still cites T2 to T6 as pending dependencies.
 - **Nit — `gh pr create` in `README.md` assumes an interactive terminal.** Step 3 omits `--title` and `--body` (or `--fill`).
 - **Nit — `scripts/release_check.py` leaves `TypeError` uncaught in `pull_request()`.** Stubbed JSON `null` or `123` raises an uncaught `TypeError` instead of `CannotCheck`.
 - **Nit — Untested `LC_ALL=C.UTF-8` on macOS.** `mutate.py` and three test files hard-code `C.UTF-8`, which macOS does not ship.
@@ -325,3 +325,32 @@ The user asked on 4 December 2026 to fix every finding except the interactive `g
 ### Verification and limits at v5.0.0
 
 The review read all governance documents, `DESIGN.md`, `README.md`, `.agents/README.md`, skills, tools, scripts, CI, templates, open tasks and tests. `check_docs.py` passed across 60 files (0.336 s, 674 reads, 509 anchor parses), `ruff` and both `mypy` runs passed, and `mutate.py --tests tests` passed 660 tests in 108.15 s on CPython 3.15.2 with verified provenance. Isolated `/tmp` probes confirmed the four code findings. The review did not run macOS, Python 3.9 to 3.14 pytest legs, or live GitHub and Codex calls, and it left the repository clean.
+
+## Project review after v5.5.2
+
+Reviewed on 24 December 2026 at `da7993f` on local `main`, which holds [T71](tasks/closed/T71.md) and [T72](tasks/closed/T72.md) above `v5.5.2`, under the [project review skill](.agents/skills/project-review/SKILL.md). Claude Opus 5.6 reviewed in the main session. The repository is healthy with no Blocking findings. The main gap is macOS, which is supported but which CI never tested.
+
+### Findings after v5.5.2
+
+- **Non-blocking — CI never runs on macOS.** Every job of [CI.yaml](.github/workflows/CI.yaml) used Ubuntu, so the two failures that [T72](tasks/closed/T72.md) fixed went unnoticed.
+- **Non-blocking — No way to select a reviewer for one review.** The review skill allows the user's choice, but `dispatch.py` had no option for it. The review of T71 needed a private wrapper.
+- **Non-blocking — `dispatch.py` passes a deprecated setting.** Codex CLI 0.180.0 warns that `-c model_reasoning_effort` is deprecated in favor of `--effort`.
+- **Non-blocking — `Tests/` of a Swift project clashes with `tests/README.md`.** The documentation check passes on a usual macOS volume. A clone on a case-sensitive volume had three broken links in WORKFLOW.md.
+- **Non-blocking — A misspelled `languages` key is ignored.** With `langauges`, `sync.py --check` passed, and a Swift project counted as Python.
+- **Nit — `prepare` finds an occupied path only after the gates.** The gates take more than two minutes.
+- **Nit — Stale pointers in `scripts/update-dependencies.sh`.** T71 moved the section that its comments name.
+- **Nit — AGENTS.md lists six of the ten host tools.** It leaves out `conformance.py`, `close_task.py`, `relink.py` and `audit_tests.py`.
+- **Nit — The source of Python 3.9 on macOS.** The documents name macOS 27. On the reviewed host, Xcode provides it.
+- **Nit — Stale release history in `tasks/TODO.md`.** It says that `v5.5.2` ships, after its release.
+
+### Strategic proposals and dispositions after v5.5.2
+
+1. **Remove the release history from `tasks/TODO.md`.** Accepted on 24 December 2026 ([D49](DESIGN.md#d49)).
+2. **Prepare a release in the candidate of its last change.** Seven releases had a separate preparation task. Accepted on 24 December 2026 ([D49](DESIGN.md#d49)).
+3. **Close [T7](tasks/closed/T7.md) and [T23](tasks/closed/T23.md), do [T64](tasks/closed/T64.md), and keep [T36](tasks/open/T36.md) and [T73](tasks/open/T73.md).** Accepted on 24 December 2026.
+
+The user asked on 24 December 2026 to fix every finding. [T74](tasks/closed/T74.md) implements them.
+
+### Verification and limits after v5.5.2
+
+The review read the tools, the scripts, CI, the skills, the guides, the templates, the open tasks and the governance documents, and parts of the larger test files. On macOS arm64, 900 tests passed on CPython 3.15.3 in 57 s. Probes in throwaway repositories confirmed the findings on `Tests/`, the misspelled key and the occupied path. Two runs of pytest side by side took about as long as one after the other, so no cheap gain in gate speed was found. Nothing ran on Linux. The review left the repository clean.

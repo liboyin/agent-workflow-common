@@ -20,12 +20,12 @@ All tools and scripts target Linux and macOS on a filesystem that preserves POSI
 
 | File | Minimum Python | Runs on |
 |---|---|---|
-| `.agents/tools/common.py`, `conformance.py`, `sync.py`, `check_docs.py`, `close_task.py`, `relink.py`, `dispatch.py` | 3.9, standard library only | Any Python, including the one that macOS 27 Golden Gate provides |
+| `.agents/tools/common.py`, `conformance.py`, `sync.py`, `check_docs.py`, `close_task.py`, `relink.py`, `dispatch.py` | 3.9, standard library only | Any Python, including the one that Xcode provides on macOS |
 | `worktree_gates.py` | 3.9, standard library only | Any Python |
 | `.agents/tools/check_coverage.py` | 3.11, with pytest and pytest-cov | The project's Python |
 | `mutate.py` | 3.11, with pytest, pytest-cov and pytest-randomly | The project's Python |
 
-Python 3.9 stays supported for host tools because macOS 27 Golden Gate provides it.
+Python 3.9 stays supported for host tools because Xcode provides it on macOS, where `/usr/bin/python3` runs it.
 
 ## Language guides
 
@@ -81,6 +81,7 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 - `worktree_gates.local_only` lists the paths whose local changes the review's preparation accepts, such as a file that must never be committed. An entry also covers the paths below it, with or without a trailing slash. The default is none. Where it can, a project moves such content into an ignored file instead.
 - `conformance.skip` maps each [conformance rule](#the-conformance-rules) that the project skips to its reason. A skip without a reason, or of a rule that does not exist, fails the check. The default is none.
 - `sync` is the manifest that `sync.py` writes. Never edit it by hand.
+- Any other top-level key, such as a misspelled one, fails `sync.py --check`.
 
 ## common.py
 
@@ -92,8 +93,8 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 
 ```sh
 .agents/tools/sync.py --check                 # the gate: run from the project's root
-.agents/tools/sync.py PROJECT --ref v5.5.2    # install a release from GitHub
-.agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v5.5.2  # install a tag from that checkout
+.agents/tools/sync.py PROJECT --ref v5.6.0    # install a release from GitHub
+.agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v5.6.0  # install a tag from that checkout
 ```
 
 The [shared workflow release policy](../WORKFLOW.md#shared-workflow-releases) covers project installs. To test an unreleased candidate in a disposable checkout, pass `--source ../agent-workflow-common` without `--ref`. The installer uses the source checkout's committed `HEAD` and reports that choice.
@@ -161,19 +162,20 @@ These items need judgment, so no rule checks them. Each change to them adds a li
 1. **AGENTS.md** keeps only the project's own sections, as the template of agent-workflow-common shows. They name the environment, the further documents, the public interfaces and the external services that no test reaches. Each section is a heading, as in the template, so a link to one, such as `AGENTS.md#safety`, resolves.
 2. **AGENTS.md** also names the high-impact invariants, the main harness and the user's acceptance of unsandboxed dispatch, the host data and the actions that need the user's authorization. Its Gates line names only what the project adds to the default script or changes in it.
 3. **`.agents/review-profile.md`** names the review focus areas and the scratch-copy safety rules. It says that a scratch copy does not isolate settings, services or host data.
-4. **`agent-workflow.json`** sets `languages`, `package` for a Python project, and the reviewer's `dispatch` model and effort. A project with older records sets `check_docs` too, as [Configuration](#configuration) describes.
+4. **`agent-workflow.json`** sets `languages`, `package` for a Python project, and the reviewer's `dispatch` model and effort. It holds no key that [Configuration](#configuration) does not list. A project with older records sets `check_docs` too, as [Configuration](#configuration) describes.
 5. **Each language** that the project lists is set up as the Setup section of its [guide](#language-guides) says, and its coverage gate follows the Coverage section. AGENTS.md records each override of the 90% threshold, with its reason.
 6. **A first install over old copies** replaces each old copy at a published path. Read the diff of each replaced copy with `git diff HEAD`, and move the project's own rules into its local files first.
 7. **A first install over old copies** leaves the old copies that the release no longer publishes. Delete each one after you confirm that it copies a file of agent-workflow-common. Never delete a project's own file or an ignored file. Remove a step that clones agent-workflow-common, such as in a dev container's creation hook, because the synced release replaces the clone. Remove only the tests of the clone, and keep the checks of the hook's other behavior, such as its mounts.
 8. **A first install over old copies** leaves the project's tests of the shared tools. Before you delete them, run `scripts/audit_tests.py` on them from a checkout of agent-workflow-common at the release, which maps each test to a test of the release or to a rename or retirement in `tests/lineage.json`. Check each `SAME` row's tool, and find the test for each `AMBIGUOUS` row. Probe the release for the guard of each unmatched test, and record the probe in the completion record. A gap that the probe confirms, or that a lineage note names, is reported as a task in agent-workflow-common. Land the switch-over only on a release that fixes it, unless the user accepts the gap as a deferred finding. Until the fix, keep the old test if it still runs against the synced tool, and otherwise name it and the gap in the record.
 9. **Every install** can leave references to a file that a release moved, and links to a heading that it renamed or removed. A first install over old copies leaves the links to the headings that the reduced AGENTS.md lost, and `v5.4.0` removed `.agents/README.md#update-to-a-release`. Search every file of the project for the callers of a moved script, such as a Makefile target, because the rule of retired paths reads only the files that it names. `check_docs.py` lists the broken links, and [relink.py](#relinkpy) repoints each one, such as `relink.py AGENTS.md#tests WORKFLOW.md#tests`.
-10. **Before the first review**, check the reviewer's prompt with `dispatch.py --dry-run` on a prepared reviewer worktree.
+10. **Before the first review**, check that `codex exec --help` lists `--effort`, and update the Codex CLI if it does not. Then check the reviewer's prompt with `dispatch.py --dry-run` on a prepared reviewer worktree.
 
 ## check_docs.py
 
 Run `.agents/tools/check_docs.py` from a repository.
 
 - It checks that each relative link resolves inside the repository. Each anchor must be a heading or an HTML anchor tag, such as `<a id="d54"></a>`, in its target.
+- A link spells its path in the case that Git lists. Linux tells `Tests/` from `tests/`, and a usual macOS volume does not.
 - It checks the task files under `tasks/open/` and `tasks/closed/` against the index in `tasks/TODO.md`.
 - It checks the style rules that need no judgment: sentence length, paragraph length, semicolons, alternatives joined by a slash, and one source line for each paragraph.
 - Pass `--base COMMIT` to diff `changed_lines_only` files against `COMMIT` instead of `HEAD`, so committed edits in a branch stay in scope.
@@ -199,7 +201,7 @@ Run `.agents/tools/check_docs.py` from a repository.
 
 `.agents/tools/relink.py OLD NEW` repoints every link to a moved file or heading. `OLD` and `NEW` are paths from the root, each with an optional `#fragment`.
 
-- `relink.py AGENTS.md#tests WORKFLOW.md#tests` repoints the links to one heading. `relink.py docs/a.md docs/b.md` repoints the links to a file, and each keeps its fragment.
+- `relink.py AGENTS.md#tests WORKFLOW.md#tests` repoints the links to one heading. `relink.py docs/a.md docs/b.md` repoints the links to a file, and each keeps its fragment. `relink.py AGENTS.md#tests docs/tests.md` repoints the links to a heading that became a whole file, without the fragment.
 - A label that is exactly the old file's name, such as `AGENTS.md` in code or not, becomes the new file's name. Any other label stays.
 - `check_docs.py` counts neither change as a changed line, so the edit brings no old text into the scope of the style rules.
 - A link to the old heading from inside its own file, such as `[the tests](#tests)`, follows the heading. When a whole file moves, such a link stays.
@@ -217,6 +219,7 @@ Run `.agents/tools/check_docs.py` from a repository.
 - A task group passes `--boundary` once for each task, and the prompt names every boundary.
 - A follow-up needs `--record`, `--log`, `--resume SESSION` and `--delta`, and a worktree that `prepare --previous` made. The prompt names the delta as the diff from the previous tip of the record to the new tip.
 - The tool runs `worktree_gates.py start` immediately before the CLI. After a report, it runs `verify` again, and refuses a root, a base or a tip that differs from the prompt's.
+- `--model` and `--effort` replace the configured values for one run, when the user selects another reviewer. Repeat them for each follow-up of that review. The tool prints the values that it used on a `REVIEWER` line.
 - The tool never reads the verdict and never runs `finish`. It prints the `finish` command for the worktree on a `FINISH` line.
 - The main agent runs that command only after a verdict that assesses the candidate. After `Review blocked`, the worktree stays unmarked, so no follow-up starts from it.
 - The exit status is the CLI's status. It is 1 for a run without a report, and for a worktree that changed during the review.
@@ -233,7 +236,7 @@ The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Ea
 - [mutate.py](skills/adversarial-review/references/mutate.py) runs tests and mutants in isolated scratch copies, and checks that application modules came from the copy. It ignores third-party dependencies in the active virtual environment so an in-repo `.venv` works. Mutant batches run up to `--jobs` workers in parallel (default up to 4) and stop pytest on the first failure (`-x`), while focused `--tests` runs accept `--workers N` (such as `auto`) for pytest-xdist. Each run clones the candidate with copy-on-write reflinks when supported, and evidence stays in mutant order. Each pytest process runs in a process group of its own, which the tool kills when the run ends or times out. A watcher process in that group kills it when the tool itself dies, such as when a harness kills the tool's group. A process that starts its own session or process group escapes this.
   - A mutant whose old text no longer occurs exactly once reads `STALE` in `mutate.py`'s evidence and does not run. The other mutants still run, and the batch fails.
 - [worktree_gates.py](skills/adversarial-review/references/worktree_gates.py) prepares a committed candidate for review and lands it.
-  - `prepare PATH [--base COMMIT] [--previous EARLIER_PATH]` refuses uncommitted work outside `worktree_gates.local_only`. It runs `scripts/run-gates.sh` on the tip in a temporary worktree, with `CHECK_DOCS_BASE` set to the base, and then creates the reviewer worktree at `PATH`. The base defaults to the merge base with the branch `main`.
+  - `prepare PATH [--base COMMIT] [--previous EARLIER_PATH]` refuses uncommitted work outside `worktree_gates.local_only`, and a `PATH` that already holds something. It runs `scripts/run-gates.sh` on the tip in a temporary worktree, with `CHECK_DOCS_BASE` set to the base, and then creates the reviewer worktree at `PATH`. The base defaults to the merge base with the branch `main`.
   - For a follow-up, `--previous` names the reviewer worktree of the previous assessment. Its review must be finished, and its tip must be a strict ancestor of the new tip. Both preparations must have the same base. A changed base needs a full assessment.
   - `verify PATH [--unfinished]` checks that the reviewer worktree is still a clean checkout of the gated tip at its recorded root. A change of a file's executable mode counts, even where Git configures `core.filemode` off, assuming a POSIX filesystem that preserves execute bits. With `--unfinished`, it also refuses a finished worktree. It prints the root, the base, the tip and, for a follow-up, the previous tip.
   - `start PATH` refuses a finished reviewer worktree. For a new assessment, prepare a fresh worktree. It verifies the worktree immediately before the reviewer starts, and marks it as started.
