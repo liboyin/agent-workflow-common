@@ -191,7 +191,7 @@ def test_ci_waits_for_a_running_run_and_fails_an_unsuccessful_one(release, capsy
     ('jobs', 'expected'),
     [
         ([('ubuntu', 'success', 7), ('macos', 'cancelled', 0)], 'WAIT'),
-        ([('gate', 'cancelled', 0), ('ubuntu', 'skipped', 0)], 'WAIT'),
+        ([('macos', 'cancelled', 0), ('ubuntu', 'skipped', 0)], 'WAIT'),
         ([('ubuntu', 'failure', 7), ('macos', 'cancelled', 0)], 'FAIL'),
         ([('ubuntu', 'success', 7), ('macos', 'cancelled', 3)], 'FAIL'),
         ([('ubuntu', 'success', 7)], 'FAIL'),
@@ -207,8 +207,8 @@ def test_ci_waits_only_if_every_unsuccessful_job_never_started(release, capsys, 
     assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 1
     line = next(line for line in capsys.readouterr().out.splitlines() if ' ci: ' in line)
     assert line.split(' ', 1)[0] == expected
-    command = 'gh run rerun 7 --failed --repo github.com/example/project'
-    assert (command in line) == (expected == 'WAIT')
+    advice = 'never started: macos; rerun them with: gh run rerun 7 --failed --repo github.com/example/project'
+    assert (advice in line) == (expected == 'WAIT')
 
 
 def test_ci_waits_when_no_run_exists(release, capsys):
