@@ -133,6 +133,13 @@ def test_the_index_stays_as_it_was_and_the_named_paths_hold_the_whole_closing(re
     assert repo.git('diff', '--name-only') == repo.git('ls-files', '--others') == ''
 
 
+def test_an_ignored_closed_directory_does_not_hide_the_record(repo):
+    """The record's links are fixed even if Git does not list the moved file (review of T77, finding 1)."""
+    repo.write('.git/info/exclude', 'tasks/closed/\n')
+    assert testee.main(['T1', '--repo', str(repo.root)]) == 0
+    assert '[T2](../open/T2.md#origin), [T0](T0.md)' in repo.read('tasks/closed/T1.md')
+
+
 def test_a_task_file_that_git_does_not_track_is_refused(repo, capsys):
     """Git's own checks of a move still run, and a refusal moves and edits nothing."""
     repo.write('tasks/open/T3.md', '# T3: Third\n')

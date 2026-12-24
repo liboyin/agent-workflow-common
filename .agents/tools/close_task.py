@@ -144,6 +144,8 @@ def close(repo: Path, task: str) -> list[str]:
     # The move comes first: if it is refused or fails, no file has been edited yet. ``git mv`` would stage the
     # move without the edits below, so Git only checks it (T77).
     check_docs.git(repo, 'mv', '--dry-run', old, new)
+    # Listed before the move, because an ignore rule can hide the moved file, which is not tracked yet.
+    names = [new if name == old else name for name in check_docs.markdown_files(repo)]
     (repo / old).rename(repo / new)
     changes = [f'moved {old} to {new}']
     if index.is_file():
@@ -153,7 +155,7 @@ def close(repo: Path, task: str) -> list[str]:
         if len(kept) != len(lines):
             index.write_text('\n'.join(kept), encoding='utf-8')
             changes.append(f'removed the index line from {check_docs.INDEX_FILE}')
-    for name in check_docs.markdown_files(repo):
+    for name in names:
         if common.has_symlink_parent(repo, name):
             changes.append(f'skipped {name}, which lies below a symlink')
             continue
