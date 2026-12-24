@@ -29,7 +29,8 @@ class Release:
         repo: The checkout, which starts on ``main``.
         origin: The bare remote, which holds ``main`` at the base.
         evidence: The tip of the release branch.
-        gh_output: The file whose content the ``gh`` stub prints for ``gh run``.
+        gh_output: The file whose content the ``gh`` stub prints for the runs of ``gh api``.
+        jobs_output: The file whose content the stub prints for the jobs of a run.
         pr_output: The file whose content the stub prints for ``gh pr``.
         gh_calls: The file to which the stub appends its arguments.
     """
@@ -72,17 +73,20 @@ class Release:
         bin_dir = tmp_path / 'bin'
         bin_dir.mkdir()
         self.gh_output, self.gh_calls = tmp_path / 'gh-output', tmp_path / 'gh-calls'
-        self.pr_output = tmp_path / 'pr-output'
+        self.pr_output, self.jobs_output = tmp_path / 'pr-output', tmp_path / 'jobs-output'
         stub = bin_dir / 'gh'
         stub.write_text(
             f'#!/bin/bash\necho "$*" >> "{self.gh_calls}"\n'
-            f'if [ "$1" = pr ]; then cat "{self.pr_output}"; else cat "{self.gh_output}"; fi\n'
+            f'if [ "$1" = pr ]; then cat "{self.pr_output}"\n'
+            f'elif [[ "$*" = */runs/7/jobs* ]]; then cat "{self.jobs_output}"\n'
+            f'else cat "{self.gh_output}"; fi\n'
             'exit "${GH_STATUS:-0}"\n',
             encoding='utf-8',
         )
         stub.chmod(0o755)
         monkeypatch.setenv('PATH', f'{bin_dir}{os.pathsep}{os.environ["PATH"]}')
         self.ci('completed', 'success')
+        self.jobs(('ubuntu', 'failure', 7))
         self.pr('OPEN', draft=True)
 
     def write_version(self, version):
@@ -99,6 +103,12 @@ class Release:
                'html_url': 'https://example.invalid/runs/7',
                'pull_requests': [{'number': number, 'base': {'ref': base_ref, 'sha': base_sha or self.base}}]}
         self.gh_output.write_text(json.dumps({'workflow_runs': [run]}), encoding='utf-8')
+
+    def jobs(self, *jobs):
+        """Make the stub report the jobs of the run, each given as its name, its conclusion and its number of steps."""
+        listed = [{'name': name, 'conclusion': conclusion, 'steps': [{'number': number} for number in range(steps)]}
+                  for name, conclusion, steps in jobs]
+        self.jobs_output.write_text(json.dumps({'jobs': listed}), encoding='utf-8')
 
     def pr(self, state, draft=False, merged_as=None, fork_first=False):
         """Make the stub report one pull request from the release branch, after a fork's open draft if asked."""
@@ -175,6 +185,30 @@ def test_ci_waits_for_a_running_run_and_fails_an_unsuccessful_one(release, capsy
     release.ci(status, conclusion)
     status, results = release.run('ci', capsys)
     assert (status, results['pushed'], results['pull request'], results['ci']) == (1, 'PASS', 'PASS', expected)
+
+
+@pytest.mark.parametrize(
+    ('jobs', 'expected'),
+    [
+        ([('ubuntu', 'success', 7), ('macos', 'cancelled', 0)], 'WAIT'),
+        ([('gate', 'cancelled', 0), ('ubuntu', 'skipped', 0)], 'WAIT'),
+        ([('ubuntu', 'failure', 7), ('macos', 'cancelled', 0)], 'FAIL'),
+        ([('ubuntu', 'success', 7), ('macos', 'cancelled', 3)], 'FAIL'),
+        ([('ubuntu', 'success', 7)], 'FAIL'),
+        ([], 'FAIL'),
+    ],
+    ids=['never-started', 'the-rest-skipped', 'another-job-failed', 'cancelled-midway', 'none-unsuccessful', 'no-job'],
+)
+def test_ci_waits_only_if_every_unsuccessful_job_never_started(release, capsys, jobs, expected):
+    """A job that got no machine says nothing about the commit, and any other unsuccessful run is a failure."""
+    release.push_branch()
+    release.ci('completed', 'failure')
+    release.jobs(*jobs)
+    assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 1
+    line = next(line for line in capsys.readouterr().out.splitlines() if ' ci: ' in line)
+    assert line.split(' ', 1)[0] == expected
+    command = 'gh run rerun 7 --failed --repo github.com/example/project'
+    assert (command in line) == (expected == 'WAIT')
 
 
 def test_ci_waits_when_no_run_exists(release, capsys):
@@ -451,6 +485,11 @@ def test_a_failing_or_missing_gh_stops_the_check(release, capsys, monkeypatch):
         release.gh_output.write_text(output, encoding='utf-8')
         assert release_check.main(arguments) == 2
         assert 'gh api printed no workflow runs' in capsys.readouterr().err
+    release.ci('completed', 'failure')
+    for output in ('not json', '{}', '{"jobs": [{"name": "macos"}]}'):
+        release.jobs_output.write_text(output, encoding='utf-8')
+        assert release_check.main(arguments) == 2
+        assert 'gh api printed no jobs' in capsys.readouterr().err
     # Only Git and what the ssh stand-in runs are on PATH, so a real gh of the host can never run.
     only_git = release.repo.parent / 'only-git'
     only_git.mkdir()

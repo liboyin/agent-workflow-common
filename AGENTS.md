@@ -62,4 +62,4 @@ This repository publishes the shared agent workflow that its projects install at
 - The boundary of each change states its changelog entry, or why it needs none. The reviewer checks the entry against the diff.
 - A release is an annotated tag `vMAJOR.MINOR.PATCH` on `main`. Its message summarizes the release.
 - A project installs a release by its tag, so a tag MUST NOT move once it is pushed.
-- Ask the user before you create a tag, and before every push.
+- Ask the user before you create a tag, and before every push. One question MAY cover several of these actions if it names each action, its target and the tag's message.

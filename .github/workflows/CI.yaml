@@ -4,20 +4,39 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
 
 jobs:
+  # A release pushes to main the commit that its pull request run tested, so the other jobs skip it. That run
+  # merged the commit into an earlier main, which the commit contains, so it tested the same files. A commit
+  # pushed without a pull request has no such run. If the query fails, passed stays empty and every job runs.
+  tested:
+    name: Look for a pull request run that passed this commit
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.look.outputs.passed }}
+    steps:
+      - id: look
+        if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/CI.yaml/runs"
+          passed=$(gh api "$runs?event=pull_request&status=success&head_sha=$GITHUB_SHA" --jq '.total_count > 0')
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+
   test:
-    name: pytest on Python ${{ matrix.python }} (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: pytest on Python ${{ matrix.python }}
+    needs: tested
+    if: needs.tested.outputs.passed != 'true'
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
         python: ['3.9', '3.10', '3.11', '3.12', '3.13', '3.14', '3.15']
-        # macOS is supported too, and runs the oldest and the newest Python, as scripts/run-gates.sh does.
-        include:
-          - {os: macos-latest, python: '3.9'}
-          - {os: macos-latest, python: '3.15'}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
@@ -28,8 +47,29 @@ jobs:
           COVERAGE_OMIT_CHECK_COVERAGE: ${{ contains(fromJSON('["3.9", "3.10"]'), matrix.python) && '*/tools/check_coverage.py' || '' }}
         run: uv run --locked --python ${{ matrix.python }} python tests/check_repo_coverage.py
 
+  # macOS is supported too, and runs the oldest and the newest Python, as scripts/run-gates.sh does. One job
+  # runs both, because GitHub has few macOS machines and a job can wait for one until GitHub cancels it.
+  macos:
+    name: pytest on macOS, Python 3.9 and 3.15
+    needs: tested
+    if: needs.tested.outputs.passed != 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - name: pytest with the coverage gate on Python 3.9
+        env:
+          COVERAGE_OMIT_BELOW_3_11: '*/references/mutate.py'
+          COVERAGE_OMIT_CHECK_COVERAGE: '*/tools/check_coverage.py'
+        run: uv run --locked --python 3.9 python tests/check_repo_coverage.py
+      - name: pytest with the coverage gate on Python 3.15
+        if: ${{ !cancelled() }}
+        run: uv run --locked --python 3.15 python tests/check_repo_coverage.py
+
   typecheck:
     name: mypy on Python 3.9 and 3.11+
+    needs: tested
+    if: needs.tested.outputs.passed != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -41,6 +81,8 @@ jobs:
 
   lint:
     name: ruff on the newest Python
+    needs: tested
+    if: needs.tested.outputs.passed != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -49,6 +91,8 @@ jobs:
 
   docs:
     name: check_docs on Python 3.9
+    needs: tested
+    if: needs.tested.outputs.passed != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

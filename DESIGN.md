@@ -349,3 +349,12 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - **TODO holds no release history.** CHANGELOG.md owns it, and the copy went stale twice.
 - **A release is prepared in the candidate of its last change,** as [D32](#d32) says. Seven releases had a separate preparation task, each with its own gates and review.
 - **The package setting stays explicit.** [T23](tasks/closed/T23.md) waited for the macOS project, which sets no package since [D48](#d48). [T7](tasks/closed/T7.md), an upgrade in a clean clone, closes too, because youtube-collector has updated in place six times.
+
+## 19. Decisions for the next release
+
+<a id="d50"></a>**D50: less friction at the end of a release.** On 24 December 2026, the user accepted these after the release of `v5.6.0` ([T75](tasks/closed/T75.md)).
+
+- **A job that never started is no CI failure.** GitHub had no macOS machine for one job of `v5.6.0` in three attempts. `release_check.py` now waits for a rerun on the same commit, because a new commit would need new gates and a new review.
+- **CI skips a commit that a pull request run already passed.** A release pushes that same commit to `main`. The run merged it into an earlier `main`, which the commit contains, so it tested the same files. GitHub has no setting for this, so a first job looks for the run. A commit pushed without a pull request runs every job.
+- **One macOS job runs both Python versions** of [D49](#d49), so that a release waits for one macOS machine instead of four.
+- **One question MAY cover several pushes and the tag** if it names each action, its target and the tag's message. The user still approves each of them before it happens.

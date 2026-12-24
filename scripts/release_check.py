@@ -28,7 +28,9 @@ as ``PASS``, ``WAIT`` or ``FAIL`` with its evidence, and exits 0 only when every
   the local tag is annotated and points to it. A remote tag, if any, is annotated and points to it too.
 - ``published``: after the tag is pushed. Every check of ``tag``, and the remote tag exists.
 
-A CI run that has not finished is ``WAIT``: check again later. The exit status is 0 when every check passes,
+A CI run that has not finished is ``WAIT``: check again later. A finished run is ``WAIT`` too if its only
+unsuccessful jobs never started, such as when GitHub had no machine for them: rerun them on the same commit with
+the command that the check prints. The exit status is 0 when every check passes,
 1 when one waits or fails, and 2 when the check cannot run, such as for a malformed version, a Git error or
 a missing ``gh`` command.
 
@@ -153,6 +155,23 @@ def github_repository(repo: Path, remote: str) -> str:
     return f'github.com/{match[1]}'
 
 
+def never_started(repo: Path, github: str, run_id: int) -> list[str]:
+    """Return the unsuccessful jobs of a finished run if none of them started, and an empty list otherwise.
+
+    GitHub cancels a job that gets no machine, and lists no step for it. Such a job says nothing about the commit,
+    while a job with a step, or a run that failed without an unsuccessful job, can hold a real failure.
+    """
+    host, name = github.split('/', 1)
+    output = _run(['gh', 'api', '--hostname', host, f'repos/{name}/actions/runs/{run_id}/jobs?per_page=100'], repo)
+    try:
+        unsuccessful = [
+            job for job in json.loads(output)['jobs'] if job['conclusion'] not in ('success', 'skipped', 'neutral')
+        ]
+        return [] if any(job['steps'] for job in unsuccessful) else [job['name'] for job in unsuccessful]
+    except (ValueError, KeyError, TypeError):
+        raise CannotCheck(f'gh api printed no jobs: {output.strip()[:200]!r}') from None
+
+
 def ci_run(repo: Path, github: str, number: int, sha: str) -> Result:
     """Judge the newest pull request run of the CI workflow of ``github`` for the evidence commit in a pull request.
 
@@ -193,6 +212,10 @@ def ci_run(repo: Path, github: str, number: int, sha: str) -> Result:
     if run.get('status') != 'completed':
         return Result('WAIT', 'ci', f'run {where} is {run.get("status")}')
     if run.get('conclusion') != 'success':
+        waiting = never_started(repo, github, run['id'])
+        if waiting:
+            return Result('WAIT', 'ci', f'run {where} has jobs that never started: {", ".join(waiting)}; rerun them '
+                          f'with: gh run rerun {run["id"]} --failed --repo {github}')
         return Result('FAIL', 'ci', f'run {where} concluded {run.get("conclusion")}')
     return Result('PASS', 'ci', f'run {where} succeeded')
 
