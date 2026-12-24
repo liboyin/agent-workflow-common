@@ -359,7 +359,7 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - **One macOS job runs both Python versions** of [D49](#d49), so that a release waits for one macOS machine instead of four.
 - **One question MAY cover several pushes and the tag** if it names each action, its target and the tag's message. The user still approves each of them before it happens.
 
-## 20. Decisions for the next release
+## 20. Decisions for v5.7.0
 
 <a id="d51"></a>**D51: a change that only sets a project's version skips the formal review.** On 24 December 2026, the user approved this after ClipboardTTS reviewed two such releases, and neither review had a finding ([T76](tasks/closed/T76.md)).
 
