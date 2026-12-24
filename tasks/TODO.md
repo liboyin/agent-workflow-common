@@ -19,6 +19,8 @@ This file holds the recommended order, the constraints that several tasks share,
 
 - [T36](open/T36.md) — Low, deferred. Check the values in a worktree record.
 - [T73](open/T73.md) — Low. Share coverage and mutation tools for Swift and TypeScript.
+- [T76](open/T76.md) — Low. Let a change that only sets a project's version skip the formal review.
+- [T77](open/T77.md) — Low. Stage every edit of `close_task.py`, or none.
 
 ## Deferred findings
 
