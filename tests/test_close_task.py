@@ -80,7 +80,6 @@ def test_close_moves_the_file_drops_its_index_line_and_fixes_every_link(repo, ca
     assert testee.main(['T1', '--repo', str(repo.root)]) == 0
     out = capsys.readouterr().out
     assert not (repo.root / 'tasks/open/T1.md').exists()
-    assert repo.git('diff', '--cached', '--name-status', '-M').startswith('R100\ttasks/open/T1.md\ttasks/closed/T1.md')
     assert repo.read('tasks/TODO.md') == '# TODO\n\n## Open tasks\n\n- [T2](open/T2.md) — Low. Second.\n'
     record = repo.read('tasks/closed/T1.md')
     assert '[T2](../open/T2.md#origin), [T0](T0.md), [the design](../../DESIGN.md)' in record
@@ -109,6 +108,47 @@ def test_an_encoded_destination_stays_encoded(repo):
     repo.git('commit', '-q', '-m', 'note')
     assert testee.main(['T2', '--repo', str(repo.root)]) == 0
     assert repo.read('tasks/closed/T2.md').endswith('See [the note](../open/my%20note.md).\n')
+
+
+def test_the_index_stays_as_it_was_and_the_named_paths_hold_the_whole_closing(repo, capsys):
+    """The tool stages none of its edits, so another commit cannot take a part of the closing along (T77)."""
+    # DESIGN.md holds an earlier staged edit and an earlier unstaged one, and the tool rewrites its links.
+    repo.write('DESIGN.md', repo.read('DESIGN.md') + '\nStaged earlier.\n')
+    repo.git('add', 'DESIGN.md')
+    repo.write('DESIGN.md', repo.read('DESIGN.md') + '\nNot staged earlier.\n')
+    before = repo.git('ls-files', '--stage')
+    assert testee.main(['T1', '--repo', str(repo.root)]) == 0
+    assert repo.git('ls-files', '--stage') == before
+    assert '[T1](tasks/closed/T1.md)' in repo.read('DESIGN.md')
+    assert repo.read('DESIGN.md').endswith('Staged earlier.\n\nNot staged earlier.\n')
+    out = capsys.readouterr().out
+    assert 'stage both paths of the move and each file named above' in out
+    named = [
+        'DESIGN.md', 'tasks/TODO.md',
+        'tasks/closed/T0.md', 'tasks/closed/T1.md', 'tasks/open/T1.md', 'tasks/open/T2.md',
+    ]
+    assert all(name in out for name in named)
+    repo.git('add', '--', *named)
+    assert repo.git('diff', '--cached', '--name-only', '--no-renames').splitlines() == named
+    assert repo.git('diff', '--name-only') == repo.git('ls-files', '--others') == ''
+
+
+def test_a_task_file_that_git_does_not_track_is_refused(repo, capsys):
+    """Git's own checks of a move still run, and a refusal moves and edits nothing."""
+    repo.write('tasks/open/T3.md', '# T3: Third\n')
+    before = {path: path.read_bytes() for path in repo.root.rglob('*.md')}
+    assert testee.main(['T3', '--repo', str(repo.root)]) == 2
+    assert 'close_task: fatal: not under version control' in capsys.readouterr().err
+    assert {path: path.read_bytes() for path in repo.root.rglob('*.md')} == before
+
+
+def test_a_missing_closed_directory_is_reported_and_edits_nothing(repo, capsys):
+    """Git's checks do not cover the target directory, so the move itself reports it."""
+    repo.git('rm', '-q', '-r', 'tasks/closed')
+    before = {path: path.read_bytes() for path in repo.root.rglob('*.md')}
+    assert testee.main(['T1', '--repo', str(repo.root)]) == 2
+    assert 'close_task: ' in capsys.readouterr().err
+    assert {path: path.read_bytes() for path in repo.root.rglob('*.md')} == before
 
 
 @pytest.mark.parametrize(('task', 'arrange', 'message'), [

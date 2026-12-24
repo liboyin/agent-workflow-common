@@ -61,7 +61,7 @@ Before implementation, expand the task's file in place into a boundary. Use the 
 
 Close a task in the candidate, before its review. Do these steps in the closing commit:
 
-1. Run `.agents/tools/close_task.py <ID>`. It moves `open/<ID>.md` to `closed/<ID>.md` with `git mv`, removes the task's line from TODO's index, and fixes every link that the move changed. The accepted boundary then becomes the record's "Origin and boundary" without a copy.
+1. Run `.agents/tools/close_task.py <ID>`. It moves `open/<ID>.md` to `closed/<ID>.md`, removes the task's line from TODO's index, and fixes every link that the move changed. It stages nothing. The accepted boundary then becomes the record's "Origin and boundary" without a copy.
 2. Replace the priority line under the title with a one-line `**Outcome:**`.
 3. Append the remaining sections of the [closed record](#closed-record).
 4. Update only the documents that the task made stale:

@@ -191,11 +191,12 @@ Run `.agents/tools/check_docs.py` from a repository.
 
 `.agents/tools/close_task.py <ID>` does the mechanical steps of [closing a task](../tasks/README.md#close-a-task).
 
-- It moves `tasks/open/<ID>.md` to `tasks/closed/<ID>.md` with `git mv` first, so a failed move edits nothing. It then removes the task's line from the index of `tasks/TODO.md`.
+- It moves `tasks/open/<ID>.md` to `tasks/closed/<ID>.md` first, so a failed move edits nothing. It then removes the task's line from the index of `tasks/TODO.md`.
 - It rewrites each relative link that the move changed: in the record, and in every other Markdown file that links to it. A link in code keeps its text, and a link keeps its fragment. It skips a file below a symlink.
-- It refuses an ID that is not a task ID, a task with no open file, a task that is already closed, and an index that is a symlink or lies below one. A refusal changes nothing.
-- It prints each file that it changed, and what is left: the Outcome line, the record's sections and the documents that the task made stale.
-- The exit status is 0 when the file moved, and 2 when a check refused or Git failed.
+- It stages nothing, so no other commit takes a part of the closing along. Stage both paths of the move and each file that it names before you run `check_docs.py`. Until then, the check reads the moved record as a new file, and checks the style of every line, also under `changed_lines_only`.
+- It refuses an ID that is not a task ID, a task with no open file, a task that is already closed, and an index that is a symlink or lies below one. It also refuses a task file that Git would not move, such as an untracked one. A refusal changes nothing.
+- It prints each file that it changed, and what is left: the Outcome line, the record's sections, the documents that the task made stale and the staging.
+- The exit status is 0 when the file moved, and 2 when a check refused, or the move or an edit failed.
 
 ## relink.py
 
