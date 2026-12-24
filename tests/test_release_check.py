@@ -207,8 +207,9 @@ def test_ci_waits_only_if_every_unsuccessful_job_never_started(release, capsys, 
     assert release_check.main([VERSION, 'ci', '--repo', str(release.repo)]) == 1
     line = next(line for line in capsys.readouterr().out.splitlines() if ' ci: ' in line)
     assert line.split(' ', 1)[0] == expected
-    advice = 'never started: macos; rerun them with: gh run rerun 7 --failed --repo github.com/example/project'
-    assert (advice in line) == (expected == 'WAIT')
+    command = 'gh run rerun 7 --failed --repo github.com/example/project'
+    assert (command in line) == (expected == 'WAIT')
+    assert (f'never started: macos; rerun them with: {command}' in line) == (expected == 'WAIT')
 
 
 def test_ci_waits_when_no_run_exists(release, capsys):

@@ -350,7 +350,7 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - **A release is prepared in the candidate of its last change,** as [D32](#d32) says. Seven releases had a separate preparation task, each with its own gates and review.
 - **The package setting stays explicit.** [T23](tasks/closed/T23.md) waited for the macOS project, which sets no package since [D48](#d48). [T7](tasks/closed/T7.md), an upgrade in a clean clone, closes too, because youtube-collector has updated in place six times.
 
-## 19. Decisions for the next release
+## 19. Decisions for v5.6.1
 
 <a id="d50"></a>**D50: less friction at the end of a release.** On 24 December 2026, the user accepted these after the release of `v5.6.0` ([T75](tasks/closed/T75.md)).
 
