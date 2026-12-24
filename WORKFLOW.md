@@ -194,7 +194,7 @@ The governance files are AGENTS.md, this file, [DESIGN.md](DESIGN.md), [STYLE.md
 
 **Review.**
 
-- Every non-trivial change MUST pass the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) before it reaches the main branch.
+- Every non-trivial change MUST pass the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) before it reaches the main branch. The only exception is an exempt version change, described below.
 - The reviewer owns the classification and the verdict. The main agent owns the investigation, the fixes and the dispositions.
 - Bring a change to the main branch only when no Blocking finding remains and every finding has a disposition.
 - The candidate is the range of commits on a work branch from a base to a tip. The review assesses that range in a fresh worktree of the tip. Do not merge or push the branch until the review passes.
@@ -211,6 +211,12 @@ The governance files are AGENTS.md, this file, [DESIGN.md](DESIGN.md), [STYLE.md
 - Instead, verify the claims, the references and the diff, and report what you checked.
 - For a governance edit, check that it preserves the accepted safeguards and authorization boundaries. The edit also needs the user's review under [Governance Files](#governance-files).
 - Documentation that a tool consumes as executable input or configuration is not exempt.
+
+**Version changes.** A change that only sets the project's own version is exempt from the formal review. It still MUST pass the gates and leave a completion record.
+
+- The exemption applies only if a tool of the project, such as its packaging script, compares the built version with the declared one and fails on a difference. The record names that tool.
+- The change holds only the declared version, the files that a tool generates from it, the completion record and the task's line in TODO. With any other edit, such as a changelog entry, the whole change needs the review.
+- Run the gates before the commit, and state their result and the exemption in the record. One commit then holds the change, without a reviewer worktree or an evidence commit.
 
 **Documentation check.** Every change that touches a Markdown file MUST pass `.agents/tools/check_docs.py` before the commit. `scripts/run-gates.sh` runs it too, and projects with `changed_lines_only` can pass `--base COMMIT` to verify committed ranges. [.agents/README.md](.agents/README.md#check_docspy) describes the check.
 

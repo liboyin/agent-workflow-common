@@ -17,6 +17,7 @@ The sections before `v5.2.0` restate the messages of their tags.
 ### Changes
 
 - `close_task.py` stages nothing. It moved the task's file with `git mv`, which staged the move without the tool's other edits, so another commit could take a part of the closing along. Its last line names the staging as a step of the closing ([T77](tasks/closed/T77.md)).
+- WORKFLOW.md: a change that only sets the project's own version skips the formal review, if a tool of the project compares the built version with the declared one. It still passes the gates and leaves a completion record ([D51](DESIGN.md#d51), [T76](tasks/closed/T76.md)).
 
 ### Update steps
 

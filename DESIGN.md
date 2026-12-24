@@ -358,3 +358,11 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - **CI skips a commit that a pull request run already passed.** A release pushes that same commit to `main`. The run merged it into an earlier `main`, which the commit contains, so it tested the same files. GitHub has no setting for this, so a first job looks for the run. A commit pushed without a pull request runs every job.
 - **One macOS job runs both Python versions** of [D49](#d49), so that a release waits for one macOS machine instead of four.
 - **One question MAY cover several pushes and the tag** if it names each action, its target and the tag's message. The user still approves each of them before it happens.
+
+## 20. Decisions for the next release
+
+<a id="d51"></a>**D51: a change that only sets a project's version skips the formal review.** On 24 December 2026, the user approved this after ClipboardTTS reviewed two such releases, and neither review had a finding ([T76](tasks/closed/T76.md)).
+
+- The gates and the completion record stay. The review added a reviewer worktree, a dispatch and an evidence commit for one version string in two files.
+- A tool of the project must compare the built version with the declared one, because the gates alone may not. Without such a tool, the change needs the review.
+- A version change with any other edit needs the review. The releases of this repository therefore never use the exemption, because each one also changes the changelog and the example tags of a published file.
