@@ -102,7 +102,8 @@ _WORKERS_STARTED = set()
 _WORKER_PROVENANCE = {}
 _WORKER_ERRORS = {}
 # Read once, before a test can change the environment. Without a mutant, this is the copy itself, which is no file.
-_MUTATED_FILE = (Path(os.environ['MUTATE_SCRATCH']) / os.environ['MUTATE_TARGET']).resolve()
+_COPY = Path(os.environ['MUTATE_SCRATCH'])
+_MUTATED_FILE = (_COPY / os.environ['MUTATE_TARGET']).resolve()
 
 
 def _crash_line(excinfo):
@@ -115,8 +116,10 @@ def _crash_line(excinfo):
     frame = excinfo.tb
     while frame.tb_next is not None:
         frame = frame.tb_next
-    file = Path(frame.tb_frame.f_code.co_filename)
-    return frame.tb_lineno if file.is_absolute() and file.resolve() == _MUTATED_FILE else None
+    # A relative name, such as that of a script that a test runs, starts where pytest runs. Joining an absolute one
+    # to the copy leaves it as it is.
+    file = _COPY / frame.tb_frame.f_code.co_filename
+    return frame.tb_lineno if file.resolve() == _MUTATED_FILE else None
 
 
 @pytest.hookimpl(optionalhook=True)

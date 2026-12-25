@@ -478,6 +478,23 @@ def test_mutate_warns_of_a_kill_that_may_be_a_crash_of_the_mutated_code(tmp_path
     assert warning in capsys.readouterr().out
 
 
+def test_mutate_warns_of_a_crash_in_a_script_that_a_test_runs_by_a_relative_path(tmp_path, repo):
+    """The traceback then holds the relative path, which starts at the root of the copy, where pytest runs."""
+    (repo / 'script.py').write_text('TOTAL = 1 + 2\n', encoding='utf-8')
+    (repo / 'tests/test_calc.py').write_text('''import runpy
+
+
+def test_total():
+    assert runpy.run_path('script.py')['TOTAL'] == 3
+''', encoding='utf-8')
+    git(repo, 'add', 'script.py', 'tests/test_calc.py')
+    git(repo, 'commit', '-q', '-m', 'add a script')
+    status, evidence = run_batch(tmp_path, repo, ('M1', 'adds', 'script.py', '1 + 2', '1 + None', TESTS))
+    text = evidence.read_text(encoding='utf-8')
+    assert status == 0
+    assert 'WARNING tests/test_calc.py::test_total: line 1 of the mutated file raised the TypeError.' in text
+
+
 @pytest.mark.parametrize(('new', 'failure'), [
     ('return a - b', 'assert -1 == 3'), ("raise ValueError('refused')", 'ValueError: refused'),
 ])
