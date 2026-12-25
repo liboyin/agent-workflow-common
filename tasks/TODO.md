@@ -21,6 +21,7 @@ This file holds the recommended order, the constraints that several tasks share,
 - [T73](open/T73.md) — Low. Share coverage and mutation tools for Swift and TypeScript.
 - [T79](open/T79.md) — Low, deferred. Tell a crash of the mutated code from a behavioral kill.
 - [T80](open/T80.md) — Low, deferred. Keep uncommitted edits out of the mutation candidate.
+- [T81](open/T81.md) — Low. Say that an approved goal is not a reviewed governance diff.
 
 ## Deferred findings
 
