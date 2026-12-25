@@ -373,3 +373,8 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 
 - WORKFLOW.md states the rule. The grouped task skill and the review procedure each remind the agent before the commit, because a task can reach its commit through either one.
 - The exceptions for mechanical updates, synced files and implemented decisions stay.
+
+<a id="d53"></a>**D53: `mutate.py` warns where it cannot decide.** The user decided this on 25 December 2026 ([T79](tasks/closed/T79.md) and [T80](tasks/closed/T80.md)).
+
+- **A probable crash of the mutated code keeps the verdict `KILLED` and gets a warning.** A `TypeError` can also be the behavior that a test protects, so neither its type nor the place where it starts can reject a kill. [D33](#d33) still requires the reading of each failure.
+- **Uncommitted edits to tracked files get a warning, not a refusal.** A refusal, or a copy of `HEAD`, would stop a developer from probing an edit before its commit. The review procedure runs the tool on a clean reviewer worktree.

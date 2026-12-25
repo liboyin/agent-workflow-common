@@ -7,7 +7,7 @@ This file holds the recommended order, the constraints that several tasks share,
 1. Switch the remaining projects over with the [adoption guide](../README.md#switch-over-a-project-with-its-own-copies). The [switch-over notes of T1](closed/T1.md#switch-over-notes) and its [lessons](closed/T1.md#lessons-of-the-first-switch-over) hold the specifics.
 2. Update the switched-over projects to `v5.7.0`, with the update steps in [CHANGELOG.md](../CHANGELOG.md).
 
-[T36](open/T36.md) (check the values in a worktree record), [T79](open/T79.md) (crashes that read as kills) and [T80](open/T80.md) (uncommitted edits in the mutation candidate) wait for their revisit triggers. [T73](open/T73.md) (shared tools for Swift and TypeScript) waits until a project in one of these languages installs the guides. [CHANGELOG.md](../CHANGELOG.md) holds what each release shipped.
+[T36](open/T36.md) (check the values in a worktree record) waits for its revisit trigger. [T73](open/T73.md) (shared tools for Swift and TypeScript) waits until a project in one of these languages installs the guides. [CHANGELOG.md](../CHANGELOG.md) holds what each release shipped.
 
 ## Shared constraints
 
@@ -19,8 +19,6 @@ This file holds the recommended order, the constraints that several tasks share,
 
 - [T36](open/T36.md) — Low, deferred. Check the values in a worktree record.
 - [T73](open/T73.md) — Low. Share coverage and mutation tools for Swift and TypeScript.
-- [T79](open/T79.md) — Low, deferred. Tell a crash of the mutated code from a behavioral kill.
-- [T80](open/T80.md) — Low, deferred. Keep uncommitted edits out of the mutation candidate.
 
 ## Deferred findings
 

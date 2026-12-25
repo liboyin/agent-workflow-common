@@ -17,6 +17,8 @@ The sections before `v5.2.0` restate the messages of their tags.
 ### Changes
 
 - WORKFLOW.md: the user's approval of a goal, a finding, a proposal or a task is not the review of a governance diff. The grouped task skill and the review procedure name that review before the commit of the candidate ([D52](DESIGN.md#d52), [T81](tasks/closed/T81.md)).
+- `mutate.py` adds a `WARNING` line to a kill whose `TypeError` or `AttributeError` starts in the mutated file, because the mutated code may have crashed. The verdict stays `KILLED` ([D53](DESIGN.md#d53), [T79](tasks/closed/T79.md)).
+- `mutate.py` names tracked files with uncommitted edits on a `WARNING` line, in the evidence and on the standard error. The run goes on, and its exit status stays ([D53](DESIGN.md#d53), [T80](tasks/closed/T80.md)).
 
 ### Update steps
 

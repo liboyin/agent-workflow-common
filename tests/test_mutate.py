@@ -462,6 +462,76 @@ def test_mutate_counts_broken_code_in_a_test_body_as_invalid(tmp_path, repo):
     assert 'NON_BEHAVIORAL tests/test_calc.py::test_add' in text
 
 
+@pytest.mark.parametrize(('old', 'new', 'error'), [
+    ('return a + b', 'return a + None', 'TypeError'),
+    ('return a + b', 'return a.total + b', 'AttributeError'),
+])
+def test_mutate_warns_of_a_kill_that_may_be_a_crash_of_the_mutated_code(tmp_path, repo, capsys, old, new, error):
+    """The verdict stays, and the evidence names the line of the mutated file that raised the exception."""
+    status, evidence = run_batch(tmp_path, repo, ('M1', 'adds', CALC, old, new, TESTS))
+    text = evidence.read_text(encoding='utf-8')
+    assert status == 0
+    assert 'M1 [KILLED]' in text
+    assert 'BEHAVIORAL tests/test_calc.py::test_add' in text
+    warning = f'WARNING tests/test_calc.py::test_add: line 2 of the mutated file raised the {error}.'
+    assert warning in text
+    assert warning in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(('new', 'failure'), [
+    ('return a - b', 'assert -1 == 3'), ("raise ValueError('refused')", 'ValueError: refused'),
+])
+def test_mutate_gives_no_crash_warning_for_a_failed_assertion_or_a_refusal(tmp_path, repo, new, failure):
+    """A changed result, and a refusal that the mutated file raises on purpose, suggest no crash."""
+    status, evidence = run_batch(tmp_path, repo, ('M1', 'adds', CALC, 'return a + b', new, TESTS))
+    text = evidence.read_text(encoding='utf-8')
+    assert status == 0
+    assert 'BEHAVIORAL tests/test_calc.py::test_add' in text
+    assert failure in text
+    assert 'WARNING' not in text
+
+
+def test_mutate_kills_a_mutant_that_removes_a_protected_type_error(tmp_path, repo):
+    """A test whose protected behavior is a TypeError kills the mutant that stops it, without a warning."""
+    (repo / CALC).write_text('''def add(a, b):
+    if b is None:
+        raise TypeError('b is required')
+    return a + (b or 0)
+''', encoding='utf-8')
+    (repo / 'tests/test_calc.py').write_text('''import pytest
+
+from sample_app.calc import add
+
+
+def test_refuses_none():
+    with pytest.raises(TypeError, match='b is required'):
+        add(1, None)
+''', encoding='utf-8')
+    git(repo, 'commit', '-q', '-a', '-m', 'refuse None')
+    status, evidence = run_batch(tmp_path, repo, ('M1', 'refuses', CALC, 'b is None', 'b is False', TESTS))
+    text = evidence.read_text(encoding='utf-8')
+    assert status == 0
+    assert 'M1 [KILLED]' in text
+    assert 'DID NOT RAISE' in text
+    assert 'WARNING' not in text
+
+
+def test_mutate_gives_no_crash_warning_for_an_exception_that_starts_in_another_file(tmp_path, repo):
+    """The mutated result can make the test itself raise a TypeError, which is no crash of the mutated code."""
+    (repo / 'tests/test_calc.py').write_text('''from sample_app.calc import add
+
+
+def test_add():
+    assert add(1, 2) + 1 == 4
+''', encoding='utf-8')
+    git(repo, 'commit', '-q', '-a', '-m', 'use the sum')
+    status, evidence = run_batch(tmp_path, repo, ('M1', 'adds', CALC, 'return a + b', 'return None', TESTS))
+    text = evidence.read_text(encoding='utf-8')
+    assert status == 0
+    assert 'TypeError' in text
+    assert 'WARNING' not in text
+
+
 def test_mutate_kills_a_mutant_whose_failing_test_logged_an_error(tmp_path, repo):
     """Captured output decides nothing, even lines that look exactly like pytest's ERROR summary."""
     (repo / 'tests/test_calc.py').write_text('''import logging
@@ -1084,6 +1154,60 @@ def test_mutate_copies_only_existing_tracked_files(repo):
     assert 'tests/test_calc.py' not in names
 
 
+def edit_unstaged(repo):
+    """Change a tracked file that no mutant names."""
+    (repo / '.gitignore').write_text('.env\n# edited\n', encoding='utf-8')
+
+
+def edit_staged(repo):
+    """Change the same file, and stage the change."""
+    edit_unstaged(repo)
+    git(repo, 'add', '.gitignore')
+
+
+def delete_tracked(repo):
+    """Delete the same file without staging the deletion."""
+    (repo / '.gitignore').unlink()
+
+
+@pytest.mark.parametrize('edit', [edit_unstaged, edit_staged, delete_tracked])
+@pytest.mark.parametrize('mode', ['mutants', 'tests'])
+def test_mutate_warns_of_uncommitted_edits_to_tracked_files(tmp_path, repo, capsys, edit, mode):
+    """The run goes on, but its evidence and the standard error say that it describes no commit."""
+    edit(repo)
+    if mode == 'mutants':
+        status, evidence = run_batch(tmp_path, repo, ('M1', 'adds', CALC, 'a + b', 'a - b', TESTS))
+        text = evidence.read_text(encoding='utf-8')
+    else:
+        status, text = focused(tmp_path, repo, '--tests', 'tests/test_calc.py::test_add')
+    warning = "WARNING uncommitted edits to tracked files: '.gitignore'. "
+    assert status == 0
+    assert text.splitlines()[1].startswith(warning)
+    assert f'mutate: {warning}' in capsys.readouterr().err
+
+
+def test_mutate_gives_no_warning_for_a_clean_tree_with_an_untracked_file(tmp_path, repo, capsys):
+    """An untracked file never enters the copy. A new time stamp is no edit, and the check leaves the index alone."""
+    (repo / 'notes.txt').write_text('mine', encoding='utf-8')
+    os.utime(repo / CALC, (1, 1))
+    index = (repo / '.git/index').read_bytes()
+    status, text = focused(tmp_path, repo, '--tests', 'tests/test_calc.py')
+    assert status == 0
+    assert 'WARNING' not in text
+    assert 'WARNING' not in capsys.readouterr().err
+    assert (repo / '.git/index').read_bytes() == index
+
+
+def test_uncommitted_warning_lists_eight_files_and_counts_the_rest(repo):
+    """A tree with many edits keeps the warning short."""
+    for number in range(10):
+        (repo / f'new-{number}.txt').touch()
+    git(repo, 'add', '.')
+    warning = mutate.uncommitted_warning(repo)
+    assert "'new-7.txt' and 2 more. " in warning
+    assert 'new-8.txt' not in warning
+
+
 def test_mutate_recreates_relative_symlinks(tmp_path, repo):
     """A repository-relative symlink stays a symlink in the copy."""
     (repo / 'link').symlink_to('sample_app')
@@ -1183,7 +1307,7 @@ def test_mutate_runs_mutants_in_parallel_and_keeps_mutant_order(tmp_path, repo, 
     run_paths = {}
     expressions = ('a - b', 'b + a')
 
-    def observe(scratch, tree, owned, tests, timeout, *, exitfirst=False):
+    def observe(scratch, tree, owned, tests, timeout, *, exitfirst=False, mutated=''):
         content = (tree / CALC).read_text(encoding='utf-8')
         for index, expression in enumerate(expressions):
             if expression in content:
