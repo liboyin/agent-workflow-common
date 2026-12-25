@@ -5,7 +5,7 @@ This file holds the recommended order, the constraints that several tasks share,
 ## Recommended order
 
 1. Switch the remaining projects over with the [adoption guide](../README.md#switch-over-a-project-with-its-own-copies). The [switch-over notes of T1](closed/T1.md#switch-over-notes) and its [lessons](closed/T1.md#lessons-of-the-first-switch-over) hold the specifics.
-2. Update the switched-over projects to `v5.7.0`, with the update steps in [CHANGELOG.md](../CHANGELOG.md).
+2. Update the switched-over projects to `v5.8.0`, with the update steps in [CHANGELOG.md](../CHANGELOG.md).
 
 [T36](open/T36.md) (check the values in a worktree record) waits for its revisit trigger. [T73](open/T73.md) (shared tools for Swift and TypeScript) waits until a project in one of these languages installs the guides. [CHANGELOG.md](../CHANGELOG.md) holds what each release shipped.
 
@@ -33,3 +33,4 @@ Each line is a review finding that a record deferred and that no open task holds
 - The slash rule of `check_docs.py` flags an extensionless path with a hyphen, such as `hooks/pre-commit`, outside backticks. [T25](closed/T25.md#review-verdict), review finding 1. Trigger: a false positive that backticks cannot avoid.
 - A `mutate.py` batch that mixes a mutant without a test selection and one with a selection runs its baseline on the selected tests only. A test that already fails can then read as a kill. [T51](closed/T51.md), review finding 10. Trigger: the next change to how `run_mutants` selects its baseline.
 - `check_docs.classify` approximates CommonMark's containers. A heading that returns from a nested list item to its parent's content margin is measured before the nested item closes, so `close_task.py` can rewrite a link in indented code right after it. [T53](closed/T53.md), finding 1 of the fourth assessment. Trigger: a report of another misread container, or the next change to `classify`.
+- `mutate.py` gives no crash warning if a test changes the directory before it runs a script by a relative path. [T79](closed/T79.md#review-and-evidence), finding 1 of the second assessment. Trigger: a project's tests do this, or the next change to `_crash_line`.

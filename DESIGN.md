@@ -367,7 +367,7 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - A tool of the project must compare the built version with the declared one, because the gates alone may not. Without such a tool, the change needs the review.
 - A version change with any other edit needs the review. The releases of this repository therefore never use the exemption, because each one also changes the changelog and the example tags of a published file.
 
-## 21. Decisions after v5.7.0
+## 21. Decisions for v5.8.0
 
 <a id="d52"></a>**D52: approval of a goal is not the review of a governance diff.** On 25 December 2026, the user asked for this clarification after an agent committed rule changes whose goals the user had approved, but whose diffs the user had not seen ([T81](tasks/closed/T81.md)).
 
