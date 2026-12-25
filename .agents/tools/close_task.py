@@ -96,7 +96,7 @@ def rewrite_links(text: str, rewrite: Callable[[str, str], tuple[str, str]]) -> 
             continue
         # Code spans are masked, with their length kept, so that a link inside one is not found. A link whose
         # label holds code is still found, and the edit applies to the original line at the same offsets.
-        masked = check_docs._CODE.sub(lambda span: '\0' * len(span[0]), line)
+        masked = check_docs._mask_code(line)
         edited, last = [], 0
         for match in check_docs._LINK.finditer(masked):
             old_label, old_destination = line[slice(*match.span(1))], line[slice(*match.span(2))]
