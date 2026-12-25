@@ -291,6 +291,24 @@ def test_multi_backtick_code_spans_hide_links_and_style_tokens(repo, capsys):
     assert status == 1
     assert lines == ['README.md:5: link: missing.md does not exist']
 
+
+def test_reference_links_with_code_labels_are_checked_and_reported(repo, capsys):
+    """A reference link whose entire display text is single- or multi-backtick code still resolves and reports."""
+    repo.write('guide.md', '# Guide\n')
+    repo.write('README.md', (
+        '# Project\n\n'
+        'Defined: [`foo`][g] and [``foo ` bar``][g].\n\n'
+        'Undefined: [`bar`][missing-one] and [``bar``][missing-two].\n\n'
+        '[g]: guide.md\n'
+    ))
+    status, lines = repo.check(capsys)
+    assert status == 1
+    assert lines == [
+        'README.md:5: link: [missing-one] has no link definition',
+        'README.md:5: link: [missing-two] has no link definition',
+    ]
+    assert report(repo, capsys, 'guide.md') == (0, ['References to guide.md:', 'README.md:3', '', '1 reference found.'])
+
 @pytest.mark.parametrize(('line', 'rule'), [
     (LONG, 'sentence'),
     (ITEM_LONG, 'sentence'),

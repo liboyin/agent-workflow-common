@@ -455,7 +455,8 @@ def links(text: str) -> list[tuple[int, str, str]]:
     value is the destination, or the label for ``undefined``. A reference carries the destination of
     the first definition of its label. A link in a code block or in inline code is not a link.
     """
-    lines = [(number, _CODE.sub('', line)) for number, kind, line in classify(text) if kind != 'skip']
+    # Keep a non-empty placeholder so a reference link whose entire label is code, such as [``foo``][ref], stays found.
+    lines = [(number, _CODE.sub('code', line)) for number, kind, line in classify(text) if kind != 'skip']
     definitions: dict[str, str] = {}
     for _, line in lines:
         if match := _DEFINITION.match(line):

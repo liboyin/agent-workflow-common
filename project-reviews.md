@@ -376,7 +376,7 @@ Reviewed on 25 December 2026 at `ef5f86f` on local `main`, which holds [T83](tas
 3. **Keep [T36](tasks/open/T36.md) deferred and [T73](tasks/open/T73.md) open, and resolve T19 finding 3.** Accepted on 25 December 2026.
 4. **Share the script-loader helper across `tests/test_*.py`.** Deferred past `v5.9.0`.
 
-The user asked on 25 December 2026 to fix the `CHANGELOG.md`, `check_docs.py`, `mutate.py`, `conformance.py`, `.agents/README.md` and `tasks/TODO.md` findings and prepare `v5.9.0` together. [T84](tasks/closed/T84.md) implements them, leaving non-atomic writes in `close_task.py` and the strategic proposals deferred.
+The user asked on 25 December 2026 to fix the `CHANGELOG.md`, `check_docs.py`, `mutate.py`, `conformance.py`, `.agents/README.md` and `tasks/TODO.md` findings and prepare `v5.9.0` together. [T84](tasks/closed/T84.md) implements them, leaving the strategic proposals deferred and indexing the non-atomic writes nit in [tasks/TODO.md](tasks/TODO.md#deferred-findings) (revisit on the next edit to `close_task.py` or a truncated file).
 
 ### Verification and limits before v5.9.0
 
