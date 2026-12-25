@@ -21,7 +21,7 @@ This repository publishes the shared agent workflow that its projects install at
 - [scripts/release_check.py](scripts/release_check.py) checks the state that each step of a [release](README.md#make-a-release) needs. It is not published.
 - The `.claude/skills` symlink is a local convenience for Claude Code and is never published.
 
-**Public interfaces.** The published files in [release.json](release.json), the CLIs of `.agents/tools/*.py`, `mutate.py` and `worktree_gates.py`, the `agent-workflow.json` schema, and the contract of `scripts/update-dependencies.sh`.
+**Public interfaces.** The published files in [release.json](release.json), the CLIs of `.agents/tools/*.py`, `mutate.py` and `worktree_gates.py`, the `agent-workflow.json` schema, and the contracts of `scripts/install-agent-clis.sh` and `scripts/update-dependencies.sh`.
 
 **Python versions.**
 

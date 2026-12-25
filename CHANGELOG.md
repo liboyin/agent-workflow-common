@@ -12,6 +12,18 @@ This file lists the changes of each release and the update steps that a project 
 
 The sections before `v5.2.0` restate the messages of their tags.
 
+## Unreleased
+
+### Changes
+
+- `scripts/install-agent-clis.sh` is a new synced script. It installs Claude Code, Codex and Antigravity CLI in a dev container, and one failed installer no longer stops the others. [.agents/README.md](.agents/README.md#install-agent-clissh) describes it, and how a container keeps the state of the CLIs ([D54](DESIGN.md#d54), [T83](tasks/closed/T83.md)).
+
+### Update steps
+
+1. Run `.agents/tools/sync.py . --ref <tag>` on a work branch, then `.agents/tools/sync.py --check` (install steps 1 and 2).
+2. A project with a dev container MAY move it to the script, with the [migration prompt](prompts/dev-container-clis.md). This is a change of its own, and the update does not need it.
+3. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change (install step 4).
+
 ## v5.8.0
 
 ### Changes

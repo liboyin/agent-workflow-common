@@ -10,7 +10,7 @@ This file describes the shared tools, the shared scripts and their configuration
 - The three skills under `.agents/skills/`: `adversarial-review` (with its references, `mutate.py` and `worktree_gates.py`), `grouped-task-execution` and `project-review`.
 - The [language guides](#language-guides) under `.agents/languages/`: `python.md`, `swift.md` and `typescript.md`.
 - This file and the tools under `.agents/tools/`: `common.py`, `conformance.py`, `sync.py`, `check_docs.py`, `close_task.py`, `relink.py`, `dispatch.py` and `check_coverage.py`.
-- `scripts/update-dependencies.sh`.
+- `scripts/install-agent-clis.sh` and `scripts/update-dependencies.sh`.
 
 A project keeps its own rules in files that a sync never touches: AGENTS.md, `.agents/review-profile.md`, `tests/README.md`, DESIGN.md, the tasks, `scripts/run-gates.sh`, and its own objects in `agent-workflow.json`.
 
@@ -254,7 +254,26 @@ A project keeps its scripts in `scripts/`. Each one changes into the root of the
 
 - `scripts/run-gates.sh` is the project's own gate command, which the next section describes.
 - `scripts/update-dependencies.sh` is synced, and the [Python guide](languages/python.md#updating-dependencies) describes it. It updates Python packages only, so a project without Python leaves it unused.
+- `scripts/install-agent-clis.sh` is synced, and [its section](#install-agent-clissh) describes it. A project without a dev container leaves it unused. It uses no file of the repository, so it changes no directory.
 - A project MAY add its own scripts there.
+
+## install-agent-clis.sh
+
+`scripts/install-agent-clis.sh` installs Claude Code, Codex and Antigravity CLI for the current user, with their official installers. The creation hook of a dev container calls it.
+
+- It gives each CLI three attempts, and goes on to the next one after a failure. It exits 1 if a CLI is missing at the end, and its last line names each one.
+- It installs the newest release of each CLI. It takes no arguments.
+- It keeps no state. The container's configuration does that, with named volumes that only this project uses:
+
+| CLI | State that survives a rebuild | Setting |
+|---|---|---|
+| Claude Code | A directory on a volume | `CLAUDE_CONFIG_DIR` names it. It also moves `~/.claude.json`, which a volume at `~/.claude` alone would lose. |
+| Codex | A directory on a volume | `CODEX_HOME` names it. Create the directory before Codex starts. |
+| Antigravity CLI | A volume mounted at `~/.gemini` | None, because the CLI has no setting for the path. |
+
+- Set both variables in the container's configuration, not in the hook, so that the editor's extensions see them too.
+- A new volume belongs to root, unless the image already holds its mount point. Create each mount point in the Dockerfile as the runtime user. Without such a Dockerfile, change the owner of the mount points in `onCreateCommand`, which ends before the editor connects.
+- The volumes stay on one machine, and `docker compose down -v` deletes them.
 
 ## run-gates.sh
 

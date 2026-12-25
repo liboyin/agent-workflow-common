@@ -23,6 +23,7 @@
     "STYLE.md",
     "WORKFLOW.md",
     "tasks/README.md",
+    "scripts/install-agent-clis.sh",
     "scripts/update-dependencies.sh"
   ]
 }

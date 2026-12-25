@@ -47,6 +47,10 @@ A project installs a release by its tag, such as `v5.8.0`. It installs, updates 
 
 A project that already holds copies of the shared files keeps its own rules and records. Commit its work, switch to a work branch, and follow [Conform to the release](.agents/README.md#conform-to-the-release). Items 6 to 9 of its checklist cover the old copies. Keep DESIGN.md, `tests/README.md` and the tasks, and create each local file that the project lacks from its template. Pass the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) on the branch, and land it.
 
+### Move a dev container to the shared installer
+
+[prompts/dev-container-clis.md](prompts/dev-container-clis.md) is a prompt for an agent in one project. It moves the project's dev container to `scripts/install-agent-clis.sh`, and to volumes that keep the state of the agent CLIs across rebuilds. The release does not publish it.
+
 ## Make a release
 
 [scripts/release_check.py](scripts/release_check.py) checks the state that each step needs, and changes nothing. Its `--help` text lists each check. It exits 0 when every check passes and 1 when one waits or fails. Run it again after a `WAIT`, and fix a `FAIL` before the step.

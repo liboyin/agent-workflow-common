@@ -378,3 +378,15 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 
 - **A probable crash of the mutated code keeps the verdict `KILLED` and gets a warning.** A `TypeError` can also be the behavior that a test protects, so neither its type nor the place where it starts can reject a kill. [D33](#d33) still requires the reading of each failure.
 - **Uncommitted edits to tracked files get a warning, not a refusal.** A refusal, or a copy of `HEAD`, would stop a developer from probing an edit before its commit. The review procedure runs the tool on a clean reviewer worktree.
+
+## 22. Decisions after v5.8.0
+
+<a id="d54"></a>**D54: a shared script installs the agent CLIs, and each container's configuration keeps their state.** On 25 December 2026, the user accepted this after a review of the dev containers of eleven projects ([T83](tasks/closed/T83.md)).
+
+- Four projects kept Claude Code and Codex on a volume, one of them also linked `~/.gemini` to it, and seven lost all state at each rebuild. The install steps were copies that had drifted.
+- **The script belongs to this release,** because four projects already sync from it with a drift check. `docker-build-common` reaches only a project that builds an image with it. A custom dev container Feature would need its own publication, and care with the existing volumes.
+- **The script installs and does not configure.** Named volumes and environment variables also hold for the editor's extensions, which can start before the creation hook ends.
+- **Antigravity CLI gets a volume at `~/.gemini`,** not a link into another volume. If `~/.gemini` already existed as a directory, the hook with the link kept the state in the container without a message.
+- **Each project has its own volumes.** The user signs in once for each project, and an agent in one project cannot read the sessions and the logins of another.
+- **The installers run when the container is created,** not when the image is built. The CLIs update themselves, and a cached image layer would keep an old release. Codex also installs into `CODEX_HOME`, which the volume would hide.
+- **The migration is a prompt,** because the projects differ in their users, base images, tests and records.

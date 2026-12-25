@@ -6,6 +6,7 @@ This file holds the recommended order, the constraints that several tasks share,
 
 1. Switch the remaining projects over with the [adoption guide](../README.md#switch-over-a-project-with-its-own-copies). The [switch-over notes of T1](closed/T1.md#switch-over-notes) and its [lessons](closed/T1.md#lessons-of-the-first-switch-over) hold the specifics.
 2. Update the switched-over projects to `v5.8.0`, with the update steps in [CHANGELOG.md](../CHANGELOG.md).
+3. After a release holds `scripts/install-agent-clis.sh`, move the dev containers with the [migration prompt](../prompts/dev-container-clis.md), in its order. The user starts each one.
 
 [T36](open/T36.md) (check the values in a worktree record) waits for its revisit trigger. [T73](open/T73.md) (shared tools for Swift and TypeScript) waits until a project in one of these languages installs the guides. [CHANGELOG.md](../CHANGELOG.md) holds what each release shipped.
 
