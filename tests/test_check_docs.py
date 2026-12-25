@@ -322,6 +322,26 @@ def test_reference_links_with_code_labels_are_checked_and_reported(repo, capsys)
         0, ['References to other.md:', 'README.md:7', '', '1 reference found.'],
     )
 
+
+def test_a_reference_after_an_inline_link_keeps_its_label(repo, capsys):
+    """An inline link earlier on the line does not shift the label that a later reference resolves by."""
+    repo.write('guide.md', '# Guide\n')
+    repo.write('other.md', '# Other\n')
+    repo.write('README.md', (
+        '# Project\n\n'
+        'See [the guide](guide.md), [the other][o] and [`other`][].\n\n'
+        'See [the guide](guide.md) and [the rest][gone].\n\n'
+        '[o]: other.md\n'
+        '[`other`]: other.md\n'
+    ))
+    status, lines = repo.check(capsys)
+    assert status == 1
+    assert lines == ['README.md:5: link: [gone] has no link definition']
+    assert report(repo, capsys, 'other.md') == (
+        0, ['References to other.md:', 'README.md:3', '', '1 reference found.'],
+    )
+
+
 @pytest.mark.parametrize(('line', 'rule'), [
     (LONG, 'sentence'),
     (ITEM_LONG, 'sentence'),
