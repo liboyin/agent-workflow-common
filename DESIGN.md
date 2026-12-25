@@ -379,7 +379,7 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - **A probable crash of the mutated code keeps the verdict `KILLED` and gets a warning.** A `TypeError` can also be the behavior that a test protects, so neither its type nor the place where it starts can reject a kill. [D33](#d33) still requires the reading of each failure.
 - **Uncommitted edits to tracked files get a warning, not a refusal.** A refusal, or a copy of `HEAD`, would stop a developer from probing an edit before its commit. The review procedure runs the tool on a clean reviewer worktree.
 
-## 22. Decisions after v5.8.0
+## 22. Decisions for v5.9.0
 
 <a id="d54"></a>**D54: a shared script installs the agent CLIs, and each container's configuration keeps their state.** On 25 December 2026, the user accepted this after a review of the dev containers of eleven projects ([T83](tasks/closed/T83.md)).
 

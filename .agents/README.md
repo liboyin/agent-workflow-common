@@ -93,8 +93,8 @@ A project configures the tools in `agent-workflow.json`, at the root of its repo
 
 ```sh
 .agents/tools/sync.py --check                 # the gate: run from the project's root
-.agents/tools/sync.py PROJECT --ref v5.8.0    # install a release from GitHub
-.agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v5.8.0  # install a tag from that checkout
+.agents/tools/sync.py PROJECT --ref v5.9.0    # install a release from GitHub
+.agents/tools/sync.py PROJECT --source ../agent-workflow-common --ref v5.9.0  # install a tag from that checkout
 ```
 
 The [shared workflow release policy](../WORKFLOW.md#shared-workflow-releases) covers project installs. To test an unreleased candidate in a disposable checkout, pass `--source ../agent-workflow-common` without `--ref`. The installer uses the source checkout's committed `HEAD` and reports that choice.
@@ -252,7 +252,7 @@ The [review skill](skills/adversarial-review/SKILL.md) says when to use them. Ea
 
 A project keeps its scripts in `scripts/`. Each one changes into the root of the repository first, so it runs from any working directory. It clears `CDPATH` for that `cd`, because an exported `CDPATH` would resolve the relative `scripts/..` elsewhere.
 
-- `scripts/run-gates.sh` is the project's own gate command, which the next section describes.
+- `scripts/run-gates.sh` is the project's own gate command, which [run-gates.sh](#run-gatessh) describes.
 - `scripts/update-dependencies.sh` is synced, and the [Python guide](languages/python.md#updating-dependencies) describes it. It updates Python packages only, so a project without Python leaves it unused.
 - `scripts/install-agent-clis.sh` is synced, and [its section](#install-agent-clissh) describes it. A project without a dev container leaves it unused. It uses no file of the repository, so it changes no directory.
 - A project MAY add its own scripts there.
@@ -268,10 +268,10 @@ A project keeps its scripts in `scripts/`. Each one changes into the root of the
 | CLI | State that survives a rebuild | Setting |
 |---|---|---|
 | Claude Code | A directory on a volume | `CLAUDE_CONFIG_DIR` names it. It also moves `~/.claude.json`, which a volume at `~/.claude` alone would lose. |
-| Codex | A directory on a volume | `CODEX_HOME` names it. Create the directory before Codex starts. |
+| Codex | A directory on a volume | `CODEX_HOME` names it. Set it and create the directory before the script runs, because Codex installs into it. |
 | Antigravity CLI | A volume mounted at `~/.gemini` | None, because the CLI has no setting for the path. |
 
-- Set both variables in the container's configuration, not in the hook, so that the editor's extensions see them too.
+- Set both variables in the container's configuration, not in the hook, so that the editor's extensions see them too. Create the directories of `CLAUDE_CONFIG_DIR` and `CODEX_HOME` before the hook runs the script.
 - A new volume belongs to root, unless the image already holds its mount point. Create each mount point in the Dockerfile as the runtime user. Without such a Dockerfile, change the owner of the mount points in `onCreateCommand`, which ends before the editor connects.
 - The volumes stay on one machine, and `docker compose down -v` deletes them.
 

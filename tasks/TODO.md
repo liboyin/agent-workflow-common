@@ -5,8 +5,8 @@ This file holds the recommended order, the constraints that several tasks share,
 ## Recommended order
 
 1. Switch the remaining projects over with the [adoption guide](../README.md#switch-over-a-project-with-its-own-copies). The [switch-over notes of T1](closed/T1.md#switch-over-notes) and its [lessons](closed/T1.md#lessons-of-the-first-switch-over) hold the specifics.
-2. Update the switched-over projects to `v5.8.0`, with the update steps in [CHANGELOG.md](../CHANGELOG.md).
-3. After a release holds `scripts/install-agent-clis.sh`, move the dev containers with the [migration prompt](../prompts/dev-container-clis.md), in its order. The user starts each one.
+2. Update the switched-over projects to `v5.9.0`, with the update steps in [CHANGELOG.md](../CHANGELOG.md).
+3. Move the dev containers to `scripts/install-agent-clis.sh` with the [migration prompt](../prompts/dev-container-clis.md), in its order. The user starts each one.
 
 [T36](open/T36.md) (check the values in a worktree record) waits for its revisit trigger. [T73](open/T73.md) (shared tools for Swift and TypeScript) waits until a project in one of these languages installs the guides. [CHANGELOG.md](../CHANGELOG.md) holds what each release shipped.
 
@@ -28,7 +28,6 @@ Each line is a review finding that a record deferred and that no open task holds
 - `land` still reads repo-local `hook.*.event` configuration on Git 2.56, because `git branch` needs the repository's configuration. [T14](closed/T14.md#review-verdict), finding 1. Trigger: Git adds a flag that disables hooks, or a project uses hooks in its repository configuration.
 - An inherited `GIT_LITERAL_PATHSPECS=1` disables pathspec magic in `sync.py`. [T19](closed/T19.md#review-verdict), review finding 1. Trigger: a project sets it.
 - `tests/check_repo_coverage.py` takes the first `--cov-fail-under` in `pyproject.toml`, even in a comment. [T19](closed/T19.md#review-verdict), review finding 2. Trigger: `pyproject.toml` gains a second occurrence.
-- No committed wrapper test isolates a failure of branch coverage alone in one file. [T19](closed/T19.md#review-verdict), review finding 3. Trigger: the next edit to `tests/test_repo_coverage.py`.
 - `land --remove` removes the caller's path, not the prepared root, and prints no `LANDED` line if that removal fails. [T24](closed/T24.md#review-verdict), review finding 1. Trigger: a removal fails on a subdirectory or a locked worktree.
 - `tests/test_dispatch.py` checks only the opening phrase of the no-rerun instruction. [T24](closed/T24.md#review-verdict), review finding 2. Trigger: a change to the wording of that instruction.
 - The slash rule of `check_docs.py` flags an extensionless path with a hyphen, such as `hooks/pre-commit`, outside backticks. [T25](closed/T25.md#review-verdict), review finding 1. Trigger: a false positive that backticks cannot avoid.

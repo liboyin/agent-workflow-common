@@ -269,14 +269,27 @@ def test_html_anchor_tags_define_anchors_outside_code(repo, capsys):
     """An id or a name in an HTML anchor tag is an anchor as written, unless it is in code."""
     repo.write('DESIGN.md', (
         '# Design\n\n| <a id="d54"></a>D54 | A decision |\n|---|---|\n\n<A class="x" NAME=\'Old-Name\'></a>\n\n'
-        '`<a id="inline"></a>`\n\n```\n<a id="fenced"></a>\n```\n\n<abbr id="abbr">x</abbr> <a data-id="data">y</a>\n'
+        '`<a id="inline"></a>` and ``<a id="double"></a>``\n\n```\n<a id="fenced"></a>\n```\n\n'
+        '<abbr id="abbr">x</abbr> <a data-id="data">y</a>\n'
     ))
-    links = ['d54', 'Old-Name', 'old-name', 'inline', 'fenced', 'abbr', 'data']
+    links = ['d54', 'Old-Name', 'old-name', 'inline', 'double', 'fenced', 'abbr', 'data']
     repo.write('README.md', '# Project\n\n' + ''.join(f'- [x](DESIGN.md#{link})\n' for link in links))
     status, lines = repo.check(capsys)
     assert status == 1
     assert lines == [f'README.md:{number}: link: DESIGN.md#{link} names no heading in its target'
                      for number, link in enumerate(links, start=3) if link not in ('d54', 'Old-Name')]
+
+
+def test_multi_backtick_code_spans_hide_links_and_style_tokens(repo, capsys):
+    """CommonMark multi-backtick code spans hide links, semicolons and slashes, while unmatched backticks do not."""
+    repo.write('README.md', (
+        '# Project\n\n'
+        'Code spans ``[`T1`](missing.md)``, ``a; foo/bar`` and ```a``[x](missing.md)``` pass.\n\n'
+        'An unmatched ``` run still checks [bad](missing.md).\n'
+    ))
+    status, lines = repo.check(capsys)
+    assert status == 1
+    assert lines == ['README.md:5: link: missing.md does not exist']
 
 @pytest.mark.parametrize(('line', 'rule'), [
     (LONG, 'sentence'),

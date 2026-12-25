@@ -354,3 +354,30 @@ The user asked on 24 December 2026 to fix every finding. [T74](tasks/closed/T74.
 ### Verification and limits after v5.5.2
 
 The review read the tools, the scripts, CI, the skills, the guides, the templates, the open tasks and the governance documents, and parts of the larger test files. On macOS arm64, 900 tests passed on CPython 3.15.3 in 57 s. Probes in throwaway repositories confirmed the findings on `Tests/`, the misspelled key and the occupied path. Two runs of pytest side by side took about as long as one after the other, so no cheap gain in gate speed was found. Nothing ran on Linux. The review left the repository clean.
+
+## Project review before v5.9.0
+
+Reviewed on 25 December 2026 at `ef5f86f` on local `main`, which holds [T83](tasks/closed/T83.md) above `v5.8.0`, under the [project review skill](.agents/skills/project-review/SKILL.md). Gemini reviewed in the main session at high effort. The repository is healthy with no Blocking findings, and one release-prep defect in `CHANGELOG.md`.
+
+### Findings before v5.9.0
+
+- **Non-blocking — Uncited numbered step in `## Unreleased` fails `release_check.py prep`.** Step 2 of `CHANGELOG.md` names the optional dev-container migration without citing an install step, a conformance rule or a checklist item.
+- **Non-blocking — `check_docs.py` strips only single-backtick code spans.** Unlike `close_task.py`, `_CODE` breaks on multi-backtick spans, producing false link and style errors and exposing fake HTML anchors.
+- **Non-blocking — `mutate.py` issues a Linux `FICLONE` ioctl on macOS.** `_copy_file` passes `0x40049409` on every platform before falling back to `shutil.copy2`.
+- **Nit — Fired revisit trigger in `tasks/TODO.md`.** Finding 3 of [T19](tasks/closed/T19.md) stayed listed after three later edits to `tests/test_repo_coverage.py`.
+- **Nit — Stale pointer and contract gap in `.agents/README.md`.** `## Project scripts` still called `run-gates.sh` "the next section" after T83 inserted `## install-agent-clis.sh`, and the table did not say to set and create `CODEX_HOME` and `CLAUDE_CONFIG_DIR` before the script runs.
+- **Nit — Case-sensitive environment-file skip in `conformance.py`.** `_is_environment_file` would not skip `.ENV` or `.Env.local` on a case-insensitive macOS volume.
+- **Nit — Non-atomic writes in `close_task.py`.** Unlike `relink.py`, `close_task.py` overwrites Markdown files in place.
+
+### Strategic proposals and dispositions before v5.9.0
+
+1. **Use generic tag placeholders in `README.md` and `.agents/README.md`, and script release preparation.** Deferred past `v5.9.0`.
+2. **Split `.agents/README.md` and trim `WORKFLOW.md` for progressive disclosure.** Deferred past `v5.9.0`.
+3. **Keep [T36](tasks/open/T36.md) deferred and [T73](tasks/open/T73.md) open, and resolve T19 finding 3.** Accepted on 25 December 2026.
+4. **Share the script-loader helper across `tests/test_*.py`.** Deferred past `v5.9.0`.
+
+The user asked on 25 December 2026 to fix the `CHANGELOG.md`, `check_docs.py`, `mutate.py`, `conformance.py`, `.agents/README.md` and `tasks/TODO.md` findings and prepare `v5.9.0` together. [T84](tasks/closed/T84.md) implements them, leaving non-atomic writes in `close_task.py` and the strategic proposals deferred.
+
+### Verification and limits before v5.9.0
+
+The review read the governance documents, `DESIGN.md`, `README.md`, `CHANGELOG.md`, `.agents/README.md`, the skills, the guides, the tools, the scripts, CI, the templates, the open tasks, recent closed records and the tests. On Linux x86_64, `check_docs.py` passed on 105 files, `ruff` and both `mypy` runs passed, and `mutate.py --repo . --tests tests --workers auto` passed 967 tests in 39 s with verified provenance. Isolated scratch runs passed 760 tests (4 skipped) on Python 3.9 and 967 on Python 3.15, and scratch probes confirmed the `CHANGELOG.md` and `check_docs.py` defects. Nothing ran on macOS or live external services, and the review left the repository clean.

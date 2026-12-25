@@ -13,13 +13,20 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'tests' / 'check_repo_coverage.py'
 
 
-def _run_miniature_project(tmp_path, low_source, test_body):
+def _run_miniature_project(tmp_path, low_source, test_body, *, well_branches=False):
     """Run ``check_repo_coverage.py`` against a miniature tree copying this repository's ``pyproject.toml``."""
     shutil.copyfile(ROOT / 'pyproject.toml', tmp_path / 'pyproject.toml')
     tools = tmp_path / '.agents' / 'tools'
     tools.mkdir(parents=True)
     (tmp_path / '.agents' / 'skills' / 'adversarial-review' / 'references').mkdir(parents=True)
-    (tools / 'well.py').write_text(''.join(f'n = {n}\n' for n in range(100)), encoding='utf-8')
+    if well_branches:
+        well_source = (
+            'n = 99\n'
+            + ''.join(f'for v in (True, False):\n    if v:\n        x{i} = 1\n' for i in range(10))
+        )
+    else:
+        well_source = ''.join(f'n = {n}\n' for n in range(100))
+    (tools / 'well.py').write_text(well_source, encoding='utf-8')
     (tools / 'low.py').write_text(low_source, encoding='utf-8')
     tests = tmp_path / 'tests'
     tests.mkdir()
@@ -61,27 +68,39 @@ def _run_miniature_project(tmp_path, low_source, test_body):
     return result
 
 
-@pytest.mark.parametrize(('low_source', 'test_body', 'expected'), [
+@pytest.mark.parametrize(('low_source', 'test_body', 'expected', 'well_branches', 'total_fails'), [
     (
         'def decision(flag):\n    if flag:\n        return 1\n    return 0\n',
         "    assert covered['decision'](True) == 1\n",
         'TOTAL: ',
+        False,
+        True,
     ),
     (
         'def decision(flag):\n    return int(flag)\n',
         "    assert 'decision' in covered\n",
         '.agents/tools/low.py: 50.0% / n/a',
+        False,
+        False,
     ),
-], ids=['low-project-branch', 'low-single-file'])
+    (
+        'def decision(flag):\n    result = 0\n    if flag:\n        result = 1\n    return result\n',
+        "    assert covered['decision'](True) == 1\n",
+        '.agents/tools/low.py: 100.0% / 50.0%',
+        True,
+        False,
+    ),
+], ids=['low-project-branch', 'low-single-file', 'low-single-file-branch'])
 def test_repo_gate_rejects_low_branch_or_single_file_coverage_despite_high_combined_score(
-    tmp_path, low_source, test_body, expected,
+    tmp_path, low_source, test_body, expected, well_branches, total_fails,
 ):
-    """A 50% project branch rate or 50% single-file statement rate must fail even when combined coverage >= 90%."""
-    result = _run_miniature_project(tmp_path, low_source, test_body)
+    """A 50% project branch rate or single-file statement/branch shortfall must fail despite >= 90% combined score."""
+    result = _run_miniature_project(tmp_path, low_source, test_body, well_branches=well_branches)
 
     assert result.returncode == 1, f'exit {result.returncode}, expected 1\n{result.stdout}{result.stderr}'
     assert 'Coverage below 90% (statement/branch):' in result.stderr
     assert expected in result.stderr
+    assert ('TOTAL:' in result.stderr) is total_fails
 
 
 def test_repo_gate_passes_when_every_file_and_metric_reaches_threshold(tmp_path):

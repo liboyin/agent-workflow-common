@@ -231,7 +231,7 @@ def test_a_symlinked_dev_container_directory_is_not_listed(project, tmp_path, mo
     assert project / '.devcontainer' not in listed
 
 
-@pytest.mark.parametrize('name', ['.env', '.env.local', 'dev.env'])
+@pytest.mark.parametrize('name', ['.env', '.env.local', 'dev.env', '.ENV', '.Env.local', 'dev.ENV'])
 def test_an_environment_file_in_the_dev_container_is_never_opened(project, monkeypatch, name):
     """An environment file can hold secrets, so the rule never opens one, whatever it would name."""
     (project / '.devcontainer').mkdir()

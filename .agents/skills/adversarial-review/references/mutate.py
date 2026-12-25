@@ -290,21 +290,23 @@ def load_package(repo: Path) -> str:
 
 
 def _copy_file(src: str, dst: str, *, follow_symlinks: bool = True) -> str:
-    """Copy ``src`` to ``dst`` using a copy-on-write reflink when supported, else ``shutil.copy2``.
+    """Copy ``src`` to ``dst`` using a copy-on-write reflink on Linux when supported, else ``shutil.copy2``.
 
     Reflinks share storage blocks on CoW filesystems while allocating a distinct inode, so an
     in-place write to ``dst`` never mutates ``src``.
     """
     if not follow_symlinks and os.path.islink(src):
         return shutil.copy2(src, dst, follow_symlinks=False)
-    try:
-        with open(src, 'rb') as src_handle, open(dst, 'wb') as dst_handle:
-            fcntl.ioctl(dst_handle.fileno(), _FICLONE, src_handle.fileno())
-    except OSError:
-        Path(dst).unlink(missing_ok=True)
-        return shutil.copy2(src, dst, follow_symlinks=follow_symlinks)
-    shutil.copystat(src, dst, follow_symlinks=follow_symlinks)
-    return dst
+    if sys.platform == 'linux':
+        try:
+            with open(src, 'rb') as src_handle, open(dst, 'wb') as dst_handle:
+                fcntl.ioctl(dst_handle.fileno(), _FICLONE, src_handle.fileno())
+        except OSError:
+            Path(dst).unlink(missing_ok=True)
+        else:
+            shutil.copystat(src, dst, follow_symlinks=follow_symlinks)
+            return dst
+    return shutil.copy2(src, dst, follow_symlinks=follow_symlinks)
 
 
 def candidate_files(repo: Path) -> list[str]:

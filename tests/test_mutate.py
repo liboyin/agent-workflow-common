@@ -1407,8 +1407,8 @@ def test_second():
     assert sorted(p.name for p in markers.iterdir()) == ['first', 'second']
 
 
-def test_copy_file_isolates_inodes_and_falls_back_when_reflink_is_unsupported(tmp_path):
-    """_copy_file keeps distinct inodes and falls back to shutil.copy2 when FICLONE fails."""
+def test_copy_file_isolates_inodes_and_falls_back_when_reflink_is_unsupported(tmp_path, monkeypatch):
+    """_copy_file keeps distinct inodes, skips Linux FICLONE on macOS, and falls back when FICLONE fails."""
     src = tmp_path / 'src.txt'
     src.write_bytes(b'original\n')
     src.chmod(0o755)
@@ -1418,9 +1418,25 @@ def test_copy_file_isolates_inodes_and_falls_back_when_reflink_is_unsupported(tm
     assert dst1.stat().st_ino != src.stat().st_ino
     dst1.write_bytes(b'mutated\n')
     assert src.read_bytes() == b'original\n'
+    monkeypatch.setattr(mutate.sys, 'platform', 'linux')
     dst2 = tmp_path / 'dst2.txt'
-    with patch.object(mutate.fcntl, 'ioctl', side_effect=OSError('not supported')):
+    with patch.object(mutate.fcntl, 'ioctl', side_effect=OSError('not supported')) as ioctl:
         mutate._copy_file(str(src), str(dst2))
+    assert ioctl.call_count == 1
     assert dst2.read_bytes() == b'original\n'
     assert dst2.stat().st_mode & 0o777 == src.stat().st_mode & 0o777
     assert dst2.stat().st_ino != src.stat().st_ino
+    # Exercise the Linux reflink success path on any filesystem or platform.
+    dst3 = tmp_path / 'dst3.txt'
+    with patch.object(mutate.fcntl, 'ioctl', return_value=0) as ioctl:
+        mutate._copy_file(str(src), str(dst3))
+    assert ioctl.call_count == 1
+    assert dst3.stat().st_mode & 0o777 == src.stat().st_mode & 0o777
+    # On macOS, the Linux FICLONE ioctl is never issued.
+    monkeypatch.setattr(mutate.sys, 'platform', 'darwin')
+    dst4 = tmp_path / 'dst4.txt'
+    with patch.object(mutate.fcntl, 'ioctl', side_effect=AssertionError('FICLONE must not run on darwin')):
+        mutate._copy_file(str(src), str(dst4))
+    assert dst4.read_bytes() == b'original\n'
+    assert dst4.stat().st_mode & 0o777 == src.stat().st_mode & 0o777
+    assert dst4.stat().st_ino != src.stat().st_ino

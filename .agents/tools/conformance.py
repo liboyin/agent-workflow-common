@@ -186,7 +186,8 @@ def _directory_files(project: Path, directory: str, suffixes: tuple[str, ...] | 
 
 def _is_environment_file(name: str) -> bool:
     """Return whether ``name`` is an environment file: ``.env``, ``.env.<anything>`` or ``<anything>.env``."""
-    return name.startswith('.env.') or name.endswith('.env')
+    lower = name.lower()
+    return lower.startswith('.env.') or lower.endswith('.env')
 
 
 def languages(config: dict[str, object]) -> tuple[tuple[str, ...], list[str]]:

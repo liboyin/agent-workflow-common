@@ -79,7 +79,8 @@ _ITEM = re.compile(r'\s*(?:[-*+]|\d+\.)\s+')
 _FENCE = re.compile(r'\s*(`{3,}|~{3,})(.*)')
 _QUOTE = re.compile(r' {0,3}> ?')
 _ATX_HEADING = re.compile(r' {0,3}#{1,6}(?:\s|$)')
-_CODE = re.compile(r'`[^`]*`')
+# A code span opens and closes with backtick runs of the same length, as in CommonMark.
+_CODE = re.compile(r'(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)')
 # A destination is in angle brackets, or it has no spaces and at most one level of balanced parentheses.
 _DESTINATION = r'(<[^<>]*>|(?:[^()\s]|\([^()\s]*\))*)'
 _TITLE = r"""(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?"""
