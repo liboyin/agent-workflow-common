@@ -15,15 +15,15 @@ URLS = {
 # The ways in which an attempt fails: a broken download, an installer that fails at once or after it installed a
 # working command, and an installer that exits 0 but leaves no command or a broken one.
 FAULT_KINDS = ['download', 'installer', 'late', 'absent', 'broken']
-# Each installer logs its run and reads its standard input, which must be at its end. It then installs a
-# command that prints a version, unless its case in `$FAULTS/<name>` says otherwise.
+# Each installer logs its run and all of its standard input, which must be empty. It then installs a command
+# that prints its argument and its own standard input, unless its case in `$FAULTS/<name>` says otherwise.
 INSTALLER = """
 echo "install {name} codex_non_interactive=${{CODEX_NON_INTERACTIVE:-}} stdin=$(cat)" >> "$CALLS"
 mkdir -p "$HOME/.local/bin"
 command="$HOME/.local/bin/{name}"
 if [ "$fault" = installer ]; then exit 5; fi
 if [ "$fault" = broken ]; then printf '#!/bin/sh\\nexit 6\\n' > "$command"
-elif [ "$fault" != absent ]; then printf '#!/bin/sh\\necho "{name} $1"\\n' > "$command"; fi
+elif [ "$fault" != absent ]; then printf '#!/bin/sh\\necho "{name} $1$(cat)"\\n' > "$command"; fi
 if [ -e "$command" ]; then chmod +x "$command"; fi
 if [ "$fault" = late ]; then exit 7; fi
 """
@@ -68,10 +68,13 @@ if [ "$fault" = download ]; then echo 'echo "ran a partial installer" >> "$CALLS
         stub.chmod(0o755)
     state = runner.cwd / 'state'
     state.mkdir()
+    # The shared runner closes standard input. This caller has input of its own, as a creation hook can.
+    caller = runner.cwd / 'caller.sh'
+    caller.write_text('exec bash "$@" <<< "input of the caller"\n', encoding='utf-8')
 
     def run(*args, faults=None):
         entries = ' '.join(f'{name}:{kind}:{attempts}' for name, (kind, attempts) in (faults or {}).items())
-        result = runner(SCRIPT, *args, path_dirs=(stubs,), env={
+        result = runner(caller, SCRIPT, *args, path_dirs=(stubs,), env={
             'CALLS': str(calls), 'STATE': str(state), 'FAULTS': entries,
         })
         return result, calls.read_text(encoding='utf-8').splitlines() if calls.exists() else []
@@ -85,7 +88,7 @@ def installs(calls):
 
 
 def test_all_three_clis_are_installed_without_a_prompt(install, run_shell_script):
-    """Each official installer runs once, with closed standard input, and Codex is told not to prompt."""
+    """Each official installer runs once, without the input of the caller, and Codex is told not to prompt."""
     result, calls = install()
 
     assert result.returncode == 0, result.stderr
@@ -93,7 +96,9 @@ def test_all_three_clis_are_installed_without_a_prompt(install, run_shell_script
     assert result.stdout.splitlines() == ['claude --version', 'codex --version', 'agy --version']
     assert installs(calls) == ['claude', 'codex', 'agy']
     assert [call.split()[-1] for call in calls if call.startswith('curl ')] == list(URLS.values())
-    assert 'install codex codex_non_interactive=1 stdin=' in calls
+    assert [call for call in calls if call.startswith('install ')] == [
+        f'install {name} codex_non_interactive=1 stdin=' for name in URLS
+    ]
     assert not [call for call in calls if call.startswith('sleep ')]
     assert list(run_shell_script.temp.iterdir()) == []
 

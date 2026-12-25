@@ -56,17 +56,34 @@ Limits:
    the installation or the storage.
 
 At the end, tell me what changed, what you could not check inside the container, and these host steps:
-- If an old ~/persist/gemini directory holds files, how to copy them into the new volume before the
-  first sign-in. Do not delete the old directory.
+- State that a rebuild would destroy. Look for ~/.claude, ~/.claude.json, ~/.codex and ~/.gemini that lie
+  in the container and not on a volume, and for files in an old ~/persist/gemini directory. List each
+  one with its size and whether it holds sessions, but never print its content. If you do not run in the
+  container, say that I must check this. Then give me the commands of the next two items.
+- Before the rebuild: "docker cp" of each such path to a new directory on the host with mode 700,
+  outside every repository, and a check that the copy holds the files.
+- After the rebuild, before I start a CLI: "docker cp -a" of each copy into its new place, which is
+  the directory of CLAUDE_CONFIG_DIR (also for .claude.json), the directory of CODEX_HOME, or ~/.gemini.
+  Copy only into a place that holds no sessions yet, and check that the remote user owns the files.
 - How to rebuild the container, and the checks after the rebuild.
 ```
+
+## Before the first rebuild
+
+A rebuild deletes the old container, and everything in it that is on no volume. Do not rebuild until you have done this on the host:
+
+1. Close every session of the three CLIs in the container.
+2. Copy each path that the agent listed out of the old container. `docker cp` also reads a stopped container. The copies hold logins, so keep them private.
+3. Check that each copy holds the session files.
+
+After the rebuild, copy them into the volumes as the agent described, and do the checks below. Delete the copies only after the last check passes. If no container of the project exists any more, its old state is already gone, and there is nothing to save.
 
 ## Checks after the rebuild
 
 The user does these on the host, because a dev container has no Docker daemon:
 
 1. Rebuild the container. The creation hook ends without an error, and `claude --version`, `codex --version` and `agy --version` run in a new terminal.
-2. Earlier Claude Code and Codex sessions of a project with an old `dev_persist` volume are still listed, and both CLIs are still signed in.
+2. Earlier sessions from an old `dev_persist` volume, or from the copies of the old container, are still listed.
 3. Sign in to each CLI that asks for it, and start one short conversation in each.
 4. Rebuild again. All three CLIs are still signed in, and each lists its conversation.
 
