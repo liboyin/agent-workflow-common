@@ -76,7 +76,7 @@ A rebuild deletes the old container, and everything in it that is on no volume. 
 2. Copy each path that the agent listed out of the old container. `docker cp` also reads a stopped container. The copies hold logins, so keep them private.
 3. Check that each copy holds the session files.
 
-After the rebuild, copy them into the volumes as the agent described, and do the checks below. Delete the copies only after the last check passes. If no container of the project exists any more, its old state is already gone, and there is nothing to save.
+After the rebuild, copy them into the volumes as the agent described, and do the checks below. Delete the copies only after the last check passes. If no container of the project exists any more, the state that lay only in it is already gone. An old `dev_persist` volume can still exist, and its `gemini` directory can hold files to copy.
 
 ## Checks after the rebuild
 
