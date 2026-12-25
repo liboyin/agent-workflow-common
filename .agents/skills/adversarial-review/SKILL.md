@@ -42,11 +42,12 @@ Wait for the reviewer's exit status and report before you decide on any finding.
 
 ### 1. Commit and prepare (main agent)
 
-1. Commit the candidate on a work branch. Close each task in it under the [task rules](../../../tasks/README.md#close-a-task), naming the invariants that need mutation evidence and omitting the final review and evidence sections until landing. You MAY squash its commits now, before the first preparation.
-2. Run `worktree_gates.py prepare <path>` from the source checkout, with a new path outside the repository. [worktree_gates.py](references/worktree_gates.py) refuses uncommitted work, runs `scripts/run-gates.sh` on the tip in a worktree of its own, and creates the reviewer worktree at `<path>`. It prints the root, the base and the tip. Its `--help` text describes each check.
-3. Resolve each failure with a new commit, and prepare again.
-4. Run the required mutation evidence with the [scratch runner](references/scratch-testing.md#the-scratch-runner) against the prepared reviewer worktree, such as `mutate.py --repo <path>`, so that the evidence identifies the exact tip.
-5. Note the processes that you own, if any are relevant, and record the gate and hash-matched mutation results in the [working record](#evidence-retention).
+1. If the candidate changes a rule in a governance file, obtain the review that [Governance Files](../../../WORKFLOW.md#governance-files) requires before you commit.
+2. Commit the candidate on a work branch. Close each task in it under the [task rules](../../../tasks/README.md#close-a-task), naming the invariants that need mutation evidence and omitting the final review and evidence sections until landing. You MAY squash its commits now, before the first preparation.
+3. Run `worktree_gates.py prepare <path>` from the source checkout, with a new path outside the repository. [worktree_gates.py](references/worktree_gates.py) refuses uncommitted work, runs `scripts/run-gates.sh` on the tip in a worktree of its own, and creates the reviewer worktree at `<path>`. It prints the root, the base and the tip. Its `--help` text describes each check.
+4. Resolve each failure with a new commit, and prepare again.
+5. Run the required mutation evidence with the [scratch runner](references/scratch-testing.md#the-scratch-runner) against the prepared reviewer worktree, such as `mutate.py --repo <path>`, so that the evidence identifies the exact tip.
+6. Note the processes that you own, if any are relevant, and record the gate and hash-matched mutation results in the [working record](#evidence-retention).
 
 For a follow-up, add `--previous <earlier path>`, the reviewer worktree of the previous assessment. The preparation refuses a worktree that no review finished, a tip that is not a strict ancestor of the new tip, and a base that differs from the previous base. The new worktree's record holds the previous tip.
 

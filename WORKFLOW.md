@@ -113,7 +113,7 @@ These rules settle conflicts between documents:
 
 The governance files are AGENTS.md, this file, [DESIGN.md](DESIGN.md), [STYLE.md](STYLE.md), [.agents/README.md](.agents/README.md), [tasks/README.md](tasks/README.md), [tests/README.md](tests/README.md), the [review profile](.agents/review-profile.md), the Markdown files under `.agents/skills/` and the [language guides](.agents/README.md#language-guides).
 
-- The user MUST review every rule-changing governance edit before an agent commits it. Complete the rest of the independent work and draft the edit in the working tree so checks run. Before committing, show each governance file's diff with a clear note summarizing what changed in each file.
+- The user MUST review every rule-changing governance edit before an agent commits it. Approval of a goal, a finding, a proposal or a task is not this review. The user reviews the diff itself, even if the decision behind it is settled. Complete the rest of the independent work and draft the edit in the working tree so checks run. Before committing, show each governance file's diff with a clear note summarizing what changed in each file.
 - Purely mechanical updates to tool paths, commands or flags implied by a user-approved change need no separate governance pause.
 - A synced file that `sync.py` installs unchanged from a release needs no diff review in the project, because the release's own review covered it. Name the tag and its changelog section, and run `sync.py --check`.
 - A project's first install still needs the review of the lines that it removes from the project's old copies, because those lines can hold project rules.

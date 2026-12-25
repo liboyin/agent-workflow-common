@@ -12,6 +12,16 @@ This file lists the changes of each release and the update steps that a project 
 
 The sections before `v5.2.0` restate the messages of their tags.
 
+## Unreleased
+
+### Changes
+
+- WORKFLOW.md: the user's approval of a goal, a finding, a proposal or a task is not the review of a governance diff. The grouped task skill and the review procedure name that review before the commit of the candidate ([D52](DESIGN.md#d52), [T81](tasks/closed/T81.md)).
+
+### Update steps
+
+The changes need nothing in a project's own files.
+
 ## v5.7.0
 
 ### Changes
