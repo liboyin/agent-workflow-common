@@ -83,7 +83,7 @@ A rebuild deletes the old container, and everything in it that is on no volume. 
 1. Close every session of the three CLIs in the container.
 2. Copy each path that the agent listed out of the old container. `docker cp` also reads a stopped container. The copies hold logins, so keep them private.
 3. Check that each copy holds the session files.
-4. If `gh` keeps its login in `~/.config/gh` in the old container, run `gh auth logout` there. This also revokes the token, which you do not need after the rebuild.
+4. If `gh` keeps its login in `~/.config/gh` in the old container, run `gh auth logout` there, because you do not need its token after the rebuild. Check that the output says `Revoked GitHub CLI OAuth token`. An older `gh` can remove only the local login, and no version revokes a personal access token. The token then stays valid until you revoke it on GitHub. Revoking the GitHub CLI application there ends every login of `gh`, on all your devices.
 
 After the rebuild, copy them into the volumes as the agent described, and do the checks below. Delete the copies only after the last check passes. If no container of the project exists any more, the state that lay only in it is already gone. An old `dev_persist` volume can still exist, and its `gemini` directory can hold files to copy.
 
@@ -94,8 +94,8 @@ The user does these on the host, because a dev container has no Docker daemon:
 1. Rebuild the container. The creation hook ends without an error, and `claude --version`, `codex --version` and `agy --version` run in a new terminal.
 2. Earlier sessions from an old `dev_persist` volume, or from the copies of the old container, are still listed.
 3. Sign in to each CLI that asks for it, and start one short conversation in each.
-4. If the image installs `gh`, run `gh auth login --git-protocol ssh --skip-ssh-key`, unless `gh auth status` already reports a login.
-5. Rebuild again. All three CLIs are still signed in, and each lists its conversation. `gh auth status` still reports the login.
+4. If the image installs `gh`, run `gh auth login --git-protocol ssh --skip-ssh-key`, unless `gh auth status` already reports a login from `hosts.yml` in the directory of `GH_CONFIG_DIR`. If it names `GH_TOKEN` or `GITHUB_TOKEN` instead, the login comes from the environment and shows nothing about the volume.
+5. Rebuild again. All three CLIs are still signed in, and each lists its conversation. If the image installs `gh`, `gh auth status` still reports the login from the same `hosts.yml`.
 
 ## After the last project
 
