@@ -390,3 +390,16 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - **Each project has its own volumes.** The user signs in once for each project, and an agent in one project cannot read the sessions and the logins of another.
 - **The installers run when the container is created,** not when the image is built. The CLIs update themselves, and a cached image layer would keep an old release. Codex also installs into `CODEX_HOME`, which the volume would hide.
 - **The migration is a prompt,** because the projects differ in their users, base images, tests and records.
+
+## 23. Decisions after v5.9.0
+
+<a id="d55"></a>**D55: each dev container keeps its `gh` login on its own volume, and SSH access stays with the project.** On 26 December 2026, the user accepted this after a review of the same dev containers ([T85](tasks/closed/T85.md)). It extends [D54](#d54) to the GitHub CLI, `gh`.
+
+- Four projects installed `gh` in their images. Two of them kept its login on a volume, and the other two lost it at each rebuild.
+- **The container's configuration keeps the login,** through `GH_CONFIG_DIR`. `docker-build-common` installs `gh`, but it runs only during the build of an image, and a login must never enter an image. `scripts/install-agent-clis.sh` stays unchanged, because it configures nothing.
+- **The user accepts the login as plain text on the volume.** The container has no keyring. An agent in the container can use the login, which is not limited to the project's repository. Mode 700 keeps out only other users.
+- **Each project has its own login.** `gh` 2.108 made expiring credentials the default, and each refresh replaces them, so a shared or copied login can stop working.
+- **A login that survives a rebuild also protects the other logins.** GitHub keeps ten tokens for each combination of user, application and scopes, and it revokes one when an eleventh is created.
+- **Git uses SSH, and `gh` uses its token.** GitHub's API does not accept an SSH key, so the SSH access of a container does not replace the login.
+- **SSH access is out of scope.** Each project chooses how its container gets a key. A forwarded SSH agent is preferred, and a mount of `~/.ssh` is the older way. The setup of the agent belongs to the host.
+- **`setup-github-ssh.sh` stays in the projects for now.** Four projects hold copies that differ only in a comment. Reconsider a shared script when another project moves to agent forwarding.

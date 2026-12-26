@@ -270,10 +270,26 @@ A project keeps its scripts in `scripts/`. Each one changes into the root of the
 | Claude Code | A directory on a volume | `CLAUDE_CONFIG_DIR` names it. It also moves `~/.claude.json`, which a volume at `~/.claude` alone would lose. |
 | Codex | A directory on a volume | `CODEX_HOME` names it. Set it and create the directory before the script runs, because Codex installs into it. |
 | Antigravity CLI | A volume mounted at `~/.gemini` | None, because the CLI has no setting for the path. |
+| GitHub CLI, if the image installs it | A directory on a volume | `GH_CONFIG_DIR` names it. This script does not install `gh`. |
 
-- Set both variables in the container's configuration, not in the hook, so that the editor's extensions see them too. Create the directories of `CLAUDE_CONFIG_DIR` and `CODEX_HOME` before the hook runs the script.
+- Set the variables in the container's configuration, not in the hook, so that the editor's extensions see them too. Create their directories with mode 700 before the hook runs the script.
 - A new volume belongs to root, unless the image already holds its mount point. Create each mount point in the Dockerfile as the runtime user. Without such a Dockerfile, change the owner of the mount points in `onCreateCommand`, which ends before the editor connects.
 - The volumes stay on one machine, and `docker compose down -v` deletes them.
+
+### Keep the login of the GitHub CLI
+
+The GitHub CLI, `gh`, reads pull requests and CI runs through GitHub's API, which needs a token. An SSH key authenticates only Git, so `gh` needs a login of its own.
+
+Sign in once in the container of each project:
+
+```sh
+gh auth login --git-protocol ssh --skip-ssh-key
+```
+
+- With these options, Git stays on SSH. `gh` sets no credential helper for Git, and it does not offer to create or upload an SSH key.
+- The project gives the container its SSH access, and the shared workflow does not configure it. Prefer a forwarded SSH agent, which keeps the key files out of the container, to a mount of `~/.ssh`.
+- The container has no keyring, so `gh` keeps the login as plain text in `GH_CONFIG_DIR`. Every process of the container's user can use it, and it reaches more than the project's repository.
+- Do not copy the directory, and do not share it with another container or machine. By default, `gh` 2.108 and later replaces its credentials at each refresh, which breaks a copy.
 
 ## run-gates.sh
 

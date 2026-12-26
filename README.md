@@ -49,7 +49,7 @@ A project that already holds copies of the shared files keeps its own rules and 
 
 ### Move a dev container to the shared installer
 
-[prompts/dev-container-clis.md](prompts/dev-container-clis.md) is a prompt for an agent in one project. It moves the project's dev container to `scripts/install-agent-clis.sh`, and to volumes that keep the state of the agent CLIs across rebuilds. The release does not publish it.
+[prompts/dev-container-clis.md](prompts/dev-container-clis.md) is a prompt for an agent in one project. It moves the project's dev container to `scripts/install-agent-clis.sh`, and to volumes that keep the state of the agent CLIs, and the login of `gh`, across rebuilds. The release does not publish it.
 
 ## Make a release
 

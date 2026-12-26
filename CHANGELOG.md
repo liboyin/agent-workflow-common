@@ -12,6 +12,19 @@ This file lists the changes of each release and the update steps that a project 
 
 The sections before `v5.2.0` restate the messages of their tags.
 
+## Unreleased
+
+### Changes
+
+- `.agents/README.md` describes how a dev container keeps the login of the GitHub CLI across rebuilds, with `GH_CONFIG_DIR` on a volume, and how to sign in with Git on SSH. It also names mode 700 for the state directories of the CLIs ([D55](DESIGN.md#d55), [T85](tasks/closed/T85.md)).
+
+### Update steps
+
+1. Run `.agents/tools/sync.py . --ref <tag>` on a work branch, then `.agents/tools/sync.py --check` (install steps 1 and 2).
+2. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change (install step 4).
+
+The release changes nothing in a project's own files. A project whose dev container installs `gh` MAY keep its login on a volume, as a change of its own. The [migration prompt](prompts/dev-container-clis.md) covers it.
+
 ## v5.9.0
 
 ### Changes
