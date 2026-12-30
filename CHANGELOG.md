@@ -12,13 +12,14 @@ This file lists the changes of each release and the update steps that a project 
 
 The sections before `v5.2.0` restate the messages of their tags.
 
-## Unreleased
+## v5.10.0
 
 ### Changes
 
 - `.agents/dev-containers.md` makes `gh` and `GH_CONFIG_DIR` login persistence the default for dev containers and names mode 700 for CLI state directories. Installing the three agent CLIs via `scripts/install-agent-clis.sh` is opt-in at the user's request ([D55](DESIGN.md#d55), [D56](DESIGN.md#d56), [T85](tasks/closed/T85.md), [T89](tasks/closed/T89.md)).
 - `.agents/README.md` splits install and conformance into `.agents/conformance.md` and dev-container setup into `.agents/dev-containers.md`, trims duplicated `--help` tool prose, and uses generic `v1.2.3` example tags ([D56](DESIGN.md#d56), [T89](tasks/closed/T89.md)).
 - `WORKFLOW.md`, `STYLE.md`, `tasks/README.md`, `adversarial-review/SKILL.md`, and `project-review/SKILL.md` list the new governance files and name the three main harnesses (Claude Code, Codex, and Antigravity). They also add the Oxford comma rule, require self-contained context for new tasks, and add a governance-pruning review lens ([D56](DESIGN.md#d56), [T89](tasks/closed/T89.md)).
+- `sync.py --help` says that an install takes a proxy or a CA certificate only from the environment, such as `https_proxy` or `GIT_SSL_CAINFO`. `.agents/README.md` held this note before ([T90](tasks/closed/T90.md)).
 
 ### Update steps
 

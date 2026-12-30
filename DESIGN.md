@@ -402,7 +402,7 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - **The installers run when the container is created,** not when the image is built. The CLIs update themselves, and a cached image layer would keep an old release. Codex also installs into `CODEX_HOME`, which the volume would hide.
 - **The migration is a prompt,** because the projects differ in their users, base images, tests and records.
 
-## 23. Decisions after v5.9.0
+## 23. Decisions for v5.10.0
 
 <a id="d55"></a>**D55: each dev container keeps its `gh` login on its own volume, and SSH access stays with the project.** On 26 December 2026, the user accepted this after a review of the same dev containers ([T85](tasks/closed/T85.md)). It extends [D54](#d54) to the GitHub CLI, `gh`.
 
