@@ -193,7 +193,7 @@ The governance files are AGENTS.md, this file, [DESIGN.md](DESIGN.md), [STYLE.md
 
 **Review.**
 
-- Every non-trivial change MUST pass the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) on a work branch in a fresh reviewer worktree before it reaches the main branch. The only exception is an exempt version change below.
+- Every non-trivial change MUST pass the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) on a work branch in a fresh reviewer worktree before it reaches the main branch. Do not merge or push the branch until the review passes. The only exception is an exempt version change below.
 - The reviewer owns the classification and the verdict. The main agent owns the investigation, the fixes and the dispositions.
 - Land a change only when no Blocking finding remains and every finding has a disposition, following the [landing procedure](.agents/skills/adversarial-review/SKILL.md#5-land-main-agent).
 - Report deferred findings to the user.

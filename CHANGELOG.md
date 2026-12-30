@@ -23,8 +23,9 @@ The sections before `v5.2.0` restate the messages of their tags.
 ### Update steps
 
 1. Run `.agents/tools/sync.py . --ref <tag>` on a work branch, then `.agents/tools/sync.py --check` (install steps 1 and 2).
-2. Repoint any links to the headings moved out of `.agents/README.md` with `.agents/tools/relink.py .agents/README.md#conform-to-the-release .agents/conformance.md`, `.agents/tools/relink.py .agents/README.md#the-conformance-rules .agents/conformance.md#the-conformance-rules`, `.agents/tools/relink.py .agents/README.md#the-checklist .agents/conformance.md#the-checklist`, and `.agents/tools/relink.py .agents/README.md#install-agent-clissh .agents/dev-containers.md` (checklist item 9).
-3. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change (install step 4).
+2. Repoint moved conformance links with `.agents/tools/relink.py .agents/README.md#conform-to-the-release .agents/conformance.md`, `.agents/tools/relink.py .agents/README.md#install-or-update .agents/conformance.md#install-or-update`, `.agents/tools/relink.py .agents/README.md#the-conformance-rules .agents/conformance.md#the-conformance-rules`, and `.agents/tools/relink.py .agents/README.md#the-checklist .agents/conformance.md#the-checklist` (checklist item 9).
+3. Repoint moved dev-container links with `.agents/tools/relink.py .agents/README.md#install-agent-clissh .agents/dev-containers.md` and `.agents/tools/relink.py .agents/README.md#keep-the-login-of-the-github-cli .agents/dev-containers.md#keep-the-login-of-the-github-cli` (checklist item 9).
+4. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change (install step 4).
 
 The release changes nothing else in a project's own files. A project with a dev container configures `gh` login persistence by default and MAY move to `scripts/install-agent-clis.sh` at the user's request, as a change of its own. The [migration prompt](prompts/dev-container-clis.md) covers it.
 
