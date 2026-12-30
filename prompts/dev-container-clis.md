@@ -81,10 +81,13 @@ At the end, tell me what changed, what you could not check inside the container,
 - After the rebuild, before I start a CLI:
   - If the opt-in agent CLI path was applied, give me "docker cp -a" commands to copy each backup into
     its new volume path (CLAUDE_CONFIG_DIR, also for .claude.json, CODEX_HOME, or ~/.gemini), only into
-    a place that holds no sessions yet, and check that the remote user owns the files.
-  - If only the gh path was applied and off-volume state exists, tell me to keep the verified host
-    backups until after the final rebuild, and not to restore them into a non-volume container path
-    before the second rebuild.
+    a place that holds no sessions yet, and check that the remote user owns the files. Tell me to delete
+    the host backups only after the final rebuild check confirms those sessions are recovered on the
+    volumes.
+  - If only the gh path was applied and off-volume state exists, tell me not to restore those backups
+    into a non-volume container path before the second rebuild, and not to delete them after the gh
+    rebuild checks pass. Tell me to retain the verified host backups until I recover them on persistent
+    volumes or deliberately choose to discard them.
 - If gh keeps its login in ~/.config/gh in the container, tell me, but do not list it for a copy. A
   copied login can stop working, so I sign in again after the rebuild.
 - How to rebuild the container, and the checks after the rebuild for the paths that were applied.
@@ -100,7 +103,12 @@ A rebuild deletes the old container, and everything in it that is on no volume. 
    - A token from the browser login, which an older `gh` does not revoke: revoke the GitHub CLI application. This ends every such login, on all your devices.
    - A personal access token, which no `gh` revokes: delete that token. Revoking the application does not affect it.
 
-If you applied the opt-in agent CLI path, copy any saved state into the volumes after the first rebuild as the agent described, then do the checks below. Delete the host copies only after the final rebuild check passes. If you applied only the `gh` path and backed up off-volume state, keep those verified host backups through the final rebuild, and do not restore them into a non-volume container path before the second rebuild. If no container of the project exists any more, the state that lay only in it is already gone. An old `dev_persist` volume can still exist, and its `gemini` directory can hold files to copy.
+After the rebuild, handle any host backups according to the path you applied:
+
+- **Opt-in agent CLI path:** copy any saved state into the volumes after the first rebuild as the agent described, then run the checks below. Delete the host copies only after the final rebuild check confirms that the CLIs still list those recovered sessions.
+- **`gh`-only path:** do not restore saved off-volume state into a non-volume container path before the second rebuild. Do not delete the host copies after the `gh` rebuild checks pass, because those checks do not verify agent CLI recovery. Retain the verified host backups until you recover them (for example, on persistent volumes) or deliberately choose to discard them.
+
+If no container of the project exists any more, the state that lay only in it is already gone. An old `dev_persist` volume can still exist, and its `gemini` directory can hold files to copy.
 
 ## Checks after the rebuild
 
