@@ -14,7 +14,7 @@ that no tool reads is a problem too, because a misspelled key would leave its se
 The rules read only the files that they name, and run no Git command. A file that is a symlink, or lies below
 one, counts as missing. Code in Markdown does not count. The gate script runs the sync check as its first
 command, after only the preamble of the default script. The
-checklist of requirements that need judgment is in ``.agents/README.md``, under "Conform to the release".
+checklist of requirements that need judgment is in ``.agents/conformance.md``.
 
 The module runs on Python 3.9 or later using only the standard library, on POSIX platforms (Linux and macOS).
 """

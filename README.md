@@ -8,7 +8,7 @@ The shared agent workflow of the author's projects: the rules, the review and ta
 
 ## Adopt the workflow
 
-A project installs a release by its tag, such as `v5.9.0`. It installs, updates to a later release and conforms to it as [Conform to the release](.agents/README.md#conform-to-the-release) describes. That section is synced, so each project holds the guidance of its installed release. It lists the conformance rules that `sync.py --check` runs, and the checklist of the steps that need judgment.
+A project installs a release by its tag, such as `v1.2.3`. It installs, updates to a later release and conforms to it as [Conform to the release](.agents/conformance.md) describes. That file is synced, so each project holds the guidance of its installed release. It lists the conformance rules that `sync.py --check` runs, and the checklist of the steps that need judgment.
 
 - **Requirements.** A POSIX environment (Linux or macOS), Git, and [uv](https://docs.astral.sh/uv/) for `scripts/update-dependencies.sh` in a Python project. Windows is not supported ([D25](DESIGN.md#d25)). [.agents/README.md](.agents/README.md#python-versions) lists the Python versions. The guide of each language names the tools that its gates need.
 - **Languages.** Python, Swift, and TypeScript or JavaScript, alone or together ([D48](DESIGN.md#d48)). Each has a [guide](.agents/README.md#language-guides) with its setup and gates. A Python project has one package at its root, and its name matches the project name ([D13](DESIGN.md#d13)).
@@ -41,15 +41,15 @@ A project installs a release by its tag, such as `v5.9.0`. It installs, updates 
 
 3. Replace each placeholder in angle brackets. Replace each `my_app`, in `scripts/run-gates.sh` and `agent-workflow.json`, with the package. If the project is not in Python alone, set `languages`, and give `scripts/run-gates.sh` the gate commands of each language's guide. Without Python, remove the `package` key and the last three commands of the script.
 4. Commit the local files. The install refuses an uncommitted `agent-workflow.json`, because Git holds no copy of it.
-5. Follow [Conform to the release](.agents/README.md#conform-to-the-release) from the project's root.
+5. Follow [Conform to the release](.agents/conformance.md) from the project's root.
 
 ### Switch over a project with its own copies
 
-A project that already holds copies of the shared files keeps its own rules and records. Commit its work, switch to a work branch, and follow [Conform to the release](.agents/README.md#conform-to-the-release). Items 6 to 9 of its checklist cover the old copies. Keep DESIGN.md, `tests/README.md` and the tasks, and create each local file that the project lacks from its template. Pass the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) on the branch, and land it.
+A project that already holds copies of the shared files keeps its own rules and records. Commit its work, switch to a work branch, and follow [Conform to the release](.agents/conformance.md). Items 6 to 9 of its checklist cover the old copies. Keep DESIGN.md, `tests/README.md` and the tasks, and create each local file that the project lacks from its template. Pass the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) on the branch, and land it.
 
 ### Move a dev container to the shared installer
 
-[prompts/dev-container-clis.md](prompts/dev-container-clis.md) is a prompt for an agent in one project. It moves the project's dev container to `scripts/install-agent-clis.sh`, and to volumes that keep the state of the agent CLIs, and the login of `gh`, across rebuilds. The release does not publish it.
+[prompts/dev-container-clis.md](prompts/dev-container-clis.md) is a prompt for an agent in one project. It keeps the login of `gh` on a volume by default, and at the user's request moves the project's dev container to `scripts/install-agent-clis.sh` and volumes for the three agent CLIs. The release does not publish it.
 
 ## Make a release
 
@@ -57,7 +57,7 @@ A project that already holds copies of the shared files keeps its own rules and 
 
 1. Prepare the release on a branch named `release/vMAJOR.MINOR.PATCH`, from local `main`. If `main` holds reviewed work that landed but was not pushed, the release ships it, and the release's review takes local `main` as its base.
    - Put the preparation in the candidate of the last change that the release ships, so that one review covers both ([D49](DESIGN.md#d49)). It is a change of its own only if that change has already landed.
-   - Bump the version in `pyproject.toml`, `uv.lock` and the upgrade step of `tasks/TODO.md`, and update the example tags. Name the version in the release heading of `DESIGN.md`, and rename `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) to it.
+   - Bump the version in `pyproject.toml`, `uv.lock` and the upgrade step of `tasks/TODO.md`. Name the version in the release heading of `DESIGN.md`, and rename `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) to it.
    - Check that the section's update steps name every change that a project makes to its own files. Run `scripts/release_check.py vMAJOR.MINOR.PATCH prep` locally to check those committed files before the review.
 2. Run the gates and complete the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure). Append the verdict and evidence in a single commit on the reviewed tip.
 3. With the user's approval, push the release branch and open a draft pull request to `main` with `gh pr create --draft --repo github.com/liboyin/agent-workflow-common --base main --head release/vMAJOR.MINOR.PATCH`. `--repo` keeps `gh` from choosing another repository, such as one that `GH_REPO` names. The pull request runs CI. Run `scripts/release_check.py vMAJOR.MINOR.PATCH ci` until its checks pass. It checks that the pull request is still a draft, and finds the run of the evidence commit in that pull request. That run must have merged an ancestor of the evidence commit, and [all CI checks](.agents/README.md#check-github-ci) of the run must pass.

@@ -38,7 +38,7 @@ Decide whether every project needs a Codex reviewer. If so, document the prerequ
 
 In a temporary Git repository with an empty initial commit, installing the local tag succeeded. The offline integrity check passed. The generated configuration contained only the `sync` key. The installed documentation checker then reported 18 missing references, including the review profile, AGENTS.md and the task directories.
 
-Projects own those files by design. The installation guide ends with running project gates, while the reusable instructions for preparing local files reside in a closed task. [Installation guide](.agents/README.md#conform-to-the-release), [layout decision](DESIGN.md#d5), and [switch-over notes](tasks/closed/T1.md#switch-over-notes).
+Projects own those files by design. The installation guide ends with running project gates, while the reusable instructions for preparing local files reside in a closed task. [Installation guide](.agents/conformance.md), [layout decision](DESIGN.md#d5), and [switch-over notes](tasks/closed/T1.md#switch-over-notes).
 
 Move the reusable onboarding steps into the guide. Identify what a new consumer creates and what a migrating consumer preserves. Follow the guide in a minimal temporary consumer through the documentation check, gates and review-prompt preparation.
 
@@ -245,7 +245,7 @@ Reviewed on 30 November 2026 across `v3.0.0` (`74a04c8`) to `v4.0.0` (`f5404b1`)
 - **Non-blocking — `worktree_gates._read()` accepts empty and multiline identity strings.** Beyond [T36](tasks/open/T36.md) (unchecked `started` and `reviewed` booleans), a scratch probe showed that an empty or multiline `base` passes `verify()` and can inject a fake `PREVIOUS` line into [dispatch.py](.agents/tools/dispatch.py)'s parser. Requires corrupted or hand-edited Git metadata.
 - **Non-blocking — Narrow test gaps in T29 and T34.** In [tests/test_common.py](tests/test_common.py), the bytecode-restore test covers only `sync.py` starting from `False`, and the tool list is manual. In [tests/test_check_coverage.py](tests/test_check_coverage.py), `test_reports_at_or_above_default_threshold_pass` puts both files at exactly 90% instead of one above, and no default-threshold test checks `TOTAL` failing at 89%.
 - **Non-blocking — Residual wording drift in `README.md` and `DESIGN.md`.** [README.md](README.md#adopt-the-workflow) and [D12](DESIGN.md#d12) still say "host access" or "host-access decision" right after T33 generalized `dispatch.py` to the host or a dev container. Section 7 of [DESIGN.md](DESIGN.md) is still titled `Decisions after v3.0.1` instead of `Decisions for v4.0.0`.
-- **Nits.** Example tags still cite `v3.0.0` in [.agents/README.md](.agents/README.md#syncpy), [README.md](.agents/README.md#conform-to-the-release) and [sync.py](.agents/tools/sync.py). The six tools name the saved `dont_write_bytecode` flag `_WROTE_BYTECODE` (inverted sense). Closed records keep permanent `Pending.` text from pre-review stubs, and [T36](tasks/open/T36.md) says `worktree_gates.py` writes `true` or `false` when it only writes `True`.
+- **Nits.** Example tags still cite `v3.0.0` in [.agents/README.md](.agents/README.md#syncpy), [conformance.md](.agents/conformance.md) and [sync.py](.agents/tools/sync.py). The six tools name the saved `dont_write_bytecode` flag `_WROTE_BYTECODE` (inverted sense). Closed records keep permanent `Pending.` text from pre-review stubs, and [T36](tasks/open/T36.md) says `worktree_gates.py` writes `true` or `false` when it only writes `True`.
 
 ### Strategic proposals and dispositions (v4.0.0 review)
 
@@ -381,3 +381,28 @@ The user asked on 25 December 2026 to fix the `CHANGELOG.md`, `check_docs.py`, `
 ### Verification and limits before v5.9.0
 
 The review read the governance documents, `DESIGN.md`, `README.md`, `CHANGELOG.md`, `.agents/README.md`, the skills, the guides, the tools, the scripts, CI, the templates, the open tasks, recent closed records and the tests. On Linux x86_64, `check_docs.py` passed on 105 files, `ruff` and both `mypy` runs passed, and `mutate.py --repo . --tests tests --workers auto` passed 967 tests in 39 s with verified provenance. Isolated scratch runs passed 760 tests (4 skipped) on Python 3.9 and 967 on Python 3.15, and scratch probes confirmed the `CHANGELOG.md` and `check_docs.py` defects. Nothing ran on macOS or live external services, and the review left the repository clean.
+
+## Project review after v5.9.0
+
+Reviewed on 30 December 2026 at `e52febc` on `main`, four commits above `v5.9.0` holding [T85](tasks/closed/T85.md), under the [project review skill](.agents/skills/project-review/SKILL.md). Gemini reviewed in the main session at high effort. The repository is healthy with no Blocking findings and all gates passing on Python 3.9 and 3.15.
+
+### Findings after v5.9.0
+
+- **Non-blocking — Dev-container migration prompt cites an unreleased `.agents/README.md` contract.** [prompts/dev-container-clis.md](prompts/dev-container-clis.md) requires only a release that holds `scripts/install-agent-clis.sh` (`v5.9.0`), while [T85](tasks/closed/T85.md)'s `GH_CONFIG_DIR` and mode `700` contract stays under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md). Resolved by shipping the next release before dev-container migrations start.
+- **Non-blocking — `mutate.py` treats an empty `MUTANTS = []` list as a passing run.** `run_mutants` checks `len(stale) == len(mutants)`, skips the baseline, writes `BASELINE none: every mutant is stale` and exits `0`. Tracked in [T86](tasks/open/T86.md).
+- **Non-blocking — `prompts/dev-container-clis.md` does not guard against `mkdir -p -m 700` preserving wider modes on existing volume directories.** A scratch probe showed `mkdir -p -m 700` leaves an existing `0o751` directory at `0o751`, whereas `install -d -m 700` tightens it to `0o700`. Tracked in [T87](tasks/open/T87.md).
+- **Nit — `scripts/install-agent-clis.sh` lacks `curl` timeouts, and `.agents/README.md` omits its `curl` and `$HOME/.local/bin` assumptions.** Tracked in [T87](tasks/open/T87.md).
+- **Nit — `AGENTS.md` omits `scripts/audit_tests.py` and `prompts/dev-container-clis.md` from `Documents`.** Tracked in [T88](tasks/open/T88.md).
+
+### Strategic proposals and dispositions after v5.9.0
+
+1. **Split `.agents/README.md` into `.agents/conformance.md` and `.agents/dev-containers.md`, trim duplicated `--help` tool prose, and trim `WORKFLOW.md` for progressive disclosure ([D44](DESIGN.md#d44)).** Accepted on 30 December 2026 ([D56](DESIGN.md#d56), [T89](tasks/closed/T89.md)).
+2. **Use generic `v1.2.3` example tags in `README.md` and `.agents/README.md`, and drop the example-tag checks from `scripts/release_check.py`.** Accepted on 30 December 2026 without adding a separate `prep_release.py` script ([D56](DESIGN.md#d56), [T89](tasks/closed/T89.md)).
+3. **Add an active-architecture summary to `DESIGN.md`.** Accepted on 30 December 2026 ([D56](DESIGN.md#d56), [T89](tasks/closed/T89.md)).
+4. **Keep [T36](tasks/open/T36.md) deferred and [T73](tasks/open/T73.md) open, and keep all 10 deferred findings in `tasks/TODO.md`.** Accepted on 30 December 2026.
+
+The user also decided on 30 December 2026 that every new task in `tasks/open/` assumes a different agent in a fresh session will execute it, so it records self-contained context ([D56](DESIGN.md#d56), [T89](tasks/closed/T89.md)).
+
+### Verification and limits after v5.9.0
+
+The review read the governance documents, `DESIGN.md`, `README.md`, `CHANGELOG.md`, `.agents/README.md`, the skills, the guides, the tools, the scripts, CI, the templates, the open tasks, recent closed records, `prompts/dev-container-clis.md`, `tests/lineage.json` and the test suite. On Linux x86_64, `check_docs.py` passed on 107 files, `ruff` and both `mypy` runs passed, and `mutate.py --repo . --tests tests --workers auto` passed 974 tests in 32.71 s with verified provenance. Isolated scratch coverage gates passed 767 tests (4 skipped, 99.4% statement and 98.1% branch) on Python 3.9.25 and 974 tests (99.2% statement and 97.9% branch) on Python 3.15.2. Scratch probes confirmed the `mutate.py` empty-list and `mkdir -p -m 700` behaviors. Nothing ran on macOS, intermediate Python versions or live external services, and the review left the repository clean.

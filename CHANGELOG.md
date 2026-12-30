@@ -7,7 +7,7 @@ This file lists the changes of each release and the update steps that a project 
 - `### Changes` lists what changed.
 - `### Update steps` lists every change that a project makes to its own files to complete the update. This includes a local file that a new rule needs, and each reference to a moved file.
 - If a release needs nothing beyond the sync, its update steps say so.
-- If a project skips releases, it syncs once, to the destination tag, and conforms to it as the destination's `.agents/README.md` describes. Its conformance rules and checklist hold what the skipped releases require of a project's own files. A release before `v5.4.0` has no such section. An update to one takes the steps that change the project's own files, of every release after its installed one, in release order.
+- If a project skips releases, it syncs once, to the destination tag, and conforms to it as the destination's `.agents/conformance.md` describes. Its conformance rules and checklist hold what the skipped releases require of a project's own files. A release before `v5.4.0` has no such section. An update to one takes the steps that change the project's own files, of every release after its installed one, in release order.
 - After an install, `sync.py` prints every section after the previously installed version, up to the new one. An install of an untagged commit also prints `## Unreleased`.
 
 The sections before `v5.2.0` restate the messages of their tags.
@@ -16,20 +16,23 @@ The sections before `v5.2.0` restate the messages of their tags.
 
 ### Changes
 
-- `.agents/README.md` describes how a dev container keeps the login of the GitHub CLI across rebuilds, with `GH_CONFIG_DIR` on a volume, and how to sign in with Git on SSH. It also names mode 700 for the state directories of the CLIs ([D55](DESIGN.md#d55), [T85](tasks/closed/T85.md)).
+- `.agents/dev-containers.md` makes `gh` and `GH_CONFIG_DIR` login persistence the default for dev containers and names mode 700 for CLI state directories. Installing the three agent CLIs via `scripts/install-agent-clis.sh` is opt-in at the user's request ([D55](DESIGN.md#d55), [D56](DESIGN.md#d56), [T85](tasks/closed/T85.md), [T89](tasks/closed/T89.md)).
+- `.agents/README.md` splits install and conformance into `.agents/conformance.md` and dev-container setup into `.agents/dev-containers.md`, trims duplicated `--help` tool prose, and uses generic `v1.2.3` example tags ([D56](DESIGN.md#d56), [T89](tasks/closed/T89.md)).
+- `WORKFLOW.md`, `STYLE.md`, `tasks/README.md`, `adversarial-review/SKILL.md`, and `project-review/SKILL.md` list the new governance files and name the three main harnesses (Claude Code, Codex, and Antigravity). They also add the Oxford comma rule, require self-contained context for new tasks, and add a governance-pruning review lens ([D56](DESIGN.md#d56), [T89](tasks/closed/T89.md)).
 
 ### Update steps
 
 1. Run `.agents/tools/sync.py . --ref <tag>` on a work branch, then `.agents/tools/sync.py --check` (install steps 1 and 2).
-2. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change (install step 4).
+2. Repoint any links to the headings moved out of `.agents/README.md` with `.agents/tools/relink.py .agents/README.md#conform-to-the-release .agents/conformance.md`, `.agents/tools/relink.py .agents/README.md#the-conformance-rules .agents/conformance.md#the-conformance-rules`, `.agents/tools/relink.py .agents/README.md#the-checklist .agents/conformance.md#the-checklist`, and `.agents/tools/relink.py .agents/README.md#install-agent-clissh .agents/dev-containers.md` (checklist item 9).
+3. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change (install step 4).
 
-The release changes nothing in a project's own files. A project whose dev container installs `gh` MAY keep its login on a volume, as a change of its own. The [migration prompt](prompts/dev-container-clis.md) covers it.
+The release changes nothing else in a project's own files. A project with a dev container configures `gh` login persistence by default and MAY move to `scripts/install-agent-clis.sh` at the user's request, as a change of its own. The [migration prompt](prompts/dev-container-clis.md) covers it.
 
 ## v5.9.0
 
 ### Changes
 
-- `scripts/install-agent-clis.sh` is a new synced script. It installs Claude Code, Codex and Antigravity CLI in a dev container, and one failed installer no longer stops the others. [.agents/README.md](.agents/README.md#install-agent-clissh) describes it, and how a container keeps the state of the CLIs ([D54](DESIGN.md#d54), [T83](tasks/closed/T83.md)).
+- `scripts/install-agent-clis.sh` is a new synced script. It installs Claude Code, Codex and Antigravity CLI in a dev container, and one failed installer no longer stops the others. [.agents/dev-containers.md](.agents/dev-containers.md) describes it, and how a container keeps the state of the CLIs ([D54](DESIGN.md#d54), [T83](tasks/closed/T83.md)).
 - `check_docs.py` ignores multi-backtick inline code spans in links, anchors and style checks, sharing the same pattern as `close_task.py` ([T84](tasks/closed/T84.md)).
 - `check_docs.py` checks reference links whose text is inline code, such as ``[`foo`][guide]``. Earlier releases skipped such a link if the code was in single backticks, so the check can now report an undefined reference that they missed ([T84](tasks/closed/T84.md)).
 - `mutate.py` issues the Linux `FICLONE` ioctl only on Linux, and copies directly with `shutil.copy2` on macOS ([T84](tasks/closed/T84.md)).

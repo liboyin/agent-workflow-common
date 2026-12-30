@@ -515,7 +515,7 @@ STEPS_ELSEWHERE = '# Changelog\n\n## v1.1.0\n\n### Changes\n\n## v1.0.0\n\n### U
 
 def _write_prep_files(worktree, *, pyproject='1.1.0', lock='1.1.0', design='v1.1.0',
                       todo='Update the switched-over projects to', upgrade='v1.1.0',
-                      readme='such as `v1.1.0`', tools='--ref v1.1.0', changelog=CHANGELOG):
+                      changelog=CHANGELOG):
     """Write release-preparation metadata files into ``worktree`` and commit them."""
     (worktree / 'pyproject.toml').write_text(f'[project]\nversion = "{pyproject}"\n', encoding='utf-8')
     (worktree / 'uv.lock').write_text(
@@ -526,12 +526,12 @@ def _write_prep_files(worktree, *, pyproject='1.1.0', lock='1.1.0', design='v1.1
     (worktree / 'tasks/TODO.md').write_text(
         f'# TODO\n\n1. {todo} `{upgrade}`.\n', encoding='utf-8',
     )
-    (worktree / 'README.md').write_text(f'# README\n\n`<tag>` is the release, {readme}.\n', encoding='utf-8')
     (worktree / '.agents').mkdir(exist_ok=True)
-    (worktree / '.agents/README.md').write_text(
-        f'# Tools\n\n.agents/tools/sync.py PROJECT {tools}\n\n### The checklist\n\n1. **AGENTS.md** first.\n',
-        encoding='utf-8')
-    names = ['pyproject.toml', 'uv.lock', 'DESIGN.md', 'tasks/TODO.md', 'README.md', '.agents/README.md']
+    (worktree / '.agents/conformance.md').write_text(
+        '# Conform to the release\n\n## The checklist\n\n1. **AGENTS.md** first.\n',
+        encoding='utf-8',
+    )
+    names = ['pyproject.toml', 'uv.lock', 'DESIGN.md', 'tasks/TODO.md', '.agents/conformance.md']
     if changelog is not None:
         (worktree / 'CHANGELOG.md').write_text(changelog, encoding='utf-8')
         names.append('CHANGELOG.md')
@@ -551,7 +551,7 @@ def test_prep_passes_offline_when_all_release_metadata_matches(release, capsys, 
     status, results = release.run('prep', capsys)
     assert status == 0
     assert results == dict.fromkeys(
-        ('version', 'lock', 'design', 'todo', 'readme tags', 'tools tags', 'changelog', 'update steps', 'lineage'),
+        ('version', 'lock', 'design', 'todo', 'changelog', 'update steps', 'lineage'),
         'PASS',
     )
 
@@ -562,9 +562,6 @@ def test_prep_passes_offline_when_all_release_metadata_matches(release, capsys, 
     ({'design': 'v1.0.0'}, 'design'),
     ({'todo': 'Move the projects to'}, 'todo'),
     ({'upgrade': 'v1.0.0'}, 'todo'),
-    ({'readme': 'such as `v1.0.0`'}, 'readme tags'),
-    ({'tools': '--ref v1.0.0'}, 'tools tags'),
-    ({'tools': 'no example tags here'}, 'tools tags'),
     ({'changelog': None}, 'changelog'),
     ({'changelog': '# Changelog\n\n## v1.0.0\n\n### Update steps\n'}, 'changelog'),
     ({'changelog': STEPS_ELSEWHERE}, 'changelog'),
@@ -572,9 +569,9 @@ def test_prep_passes_offline_when_all_release_metadata_matches(release, capsys, 
     ({'changelog': CHANGELOG.replace('None beyond the sync.\n', '1. Add a section to TODO.\n')}, 'update steps'),
     ({'changelog': CHANGELOG.replace('None beyond the sync.\n', '1. Run `scripts/run-gates.sh` (install step 1).\n')},
      'update steps'),
-], ids=['pyproject', 'uv-lock', 'design-heading', 'todo-reworded', 'todo-upgrade', 'readme-tag', 'tools-tag',
-        'missing-tools-tag', 'no-changelog', 'no-changelog-section', 'no-update-steps', 'unreleased-left',
-        'uncited-step', 'install-step-not-in-readme'])
+], ids=['pyproject', 'uv-lock', 'design-heading', 'todo-reworded', 'todo-upgrade',
+        'no-changelog', 'no-changelog-section', 'no-update-steps', 'unreleased-left',
+        'uncited-step', 'install-step-not-in-conformance'])
 def test_prep_fails_when_any_release_metadata_item_drifts(release, capsys, override, failing):
     """Each release-prep check fails independently when its file still carries an older tag or version."""
     _write_prep_files(release.release, **override)
@@ -613,20 +610,24 @@ def test_an_update_step_cites_an_existing_requirement(step, cited):
 
 def test_the_requirements_are_the_rules_items_and_steps_that_the_tools_readme_defines():
     """Only the rule bullets and the numbered checklist items and install steps count, each in its own section."""
-    readme = ('# Tools\n\n### Install or update\n\n1. Sync.\n2. Check.\n\n### The conformance rules\n\n'
-              '- `gate-script`: the script.\n- `todo-sections`: TODO.\n\nA note.\n\n### The checklist\n\n'
-              '1. **AGENTS.md** first.\n2. **More.**\n3. **Last.**\n\n## Other\n\n4. Not an item.\n'
-              '- `not-a-rule`: elsewhere.\n')
-    assert release_check.requirements(readme) == ({'gate-script', 'todo-sections'}, {'1', '2', '3'}, {'1', '2'})
+    conformance_doc = (
+        '# Conform to the release\n\n## Install or update\n\n1. Sync.\n2. Check.\n\n## The conformance rules\n\n'
+        '- `gate-script`: the script.\n- `todo-sections`: TODO.\n\nA note.\n\n## The checklist\n\n'
+        '1. **AGENTS.md** first.\n2. **More.**\n3. **Last.**\n\n## Other\n\n4. Not an item.\n'
+        '- `not-a-rule`: elsewhere.\n'
+    )
+    assert release_check.requirements(conformance_doc) == (
+        {'gate-script', 'todo-sections'}, {'1', '2', '3'}, {'1', '2'},
+    )
 
 
 def test_the_tools_readme_documents_each_conformance_rule():
-    """Each rule of conformance.py is listed in .agents/README.md, so a step can cite it, and no other is."""
+    """Each rule of conformance.py is listed in .agents/conformance.md, so a step can cite it, and no other is."""
     tools = Path(release_check.__file__).resolve().parents[1] / '.agents'
     spec = importlib.util.spec_from_file_location('conformance_rules', tools / 'tools/conformance.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    rules, items, steps = release_check.requirements((tools / 'README.md').read_text(encoding='utf-8'))
+    rules, items, steps = release_check.requirements((tools / 'conformance.md').read_text(encoding='utf-8'))
     assert rules == set(module.RULES)
     assert items == {str(number) for number in range(1, len(items) + 1)}
     assert steps == {'1', '2', '3', '4'}

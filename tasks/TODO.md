@@ -4,9 +4,10 @@ This file holds the recommended order, the constraints that several tasks share,
 
 ## Recommended order
 
-1. Switch the remaining projects over with the [adoption guide](../README.md#switch-over-a-project-with-its-own-copies). The [switch-over notes of T1](closed/T1.md#switch-over-notes) and its [lessons](closed/T1.md#lessons-of-the-first-switch-over) hold the specifics.
-2. Update the switched-over projects to `v5.9.0`, with the update steps in [CHANGELOG.md](../CHANGELOG.md).
-3. Move the dev containers to `scripts/install-agent-clis.sh` with the [migration prompt](../prompts/dev-container-clis.md), in its order. The user starts each one.
+1. Complete [T86](open/T86.md), [T87](open/T87.md) and [T88](open/T88.md), and prepare the next release in the candidate of the last change ([D49](../DESIGN.md#d49)) so that [T85](closed/T85.md) and these improvements ship together before dev-container migrations start.
+2. Switch the remaining projects over with the [adoption guide](../README.md#switch-over-a-project-with-its-own-copies). The [switch-over notes of T1](closed/T1.md#switch-over-notes) and its [lessons](closed/T1.md#lessons-of-the-first-switch-over) hold the specifics.
+3. Update the switched-over projects to `v5.9.0`, with the update steps in [CHANGELOG.md](../CHANGELOG.md).
+4. Move the dev containers to `scripts/install-agent-clis.sh` with the [migration prompt](../prompts/dev-container-clis.md), in its order. The user starts each one.
 
 [T36](open/T36.md) (check the values in a worktree record) waits for its revisit trigger. [T73](open/T73.md) (shared tools for Swift and TypeScript) waits until a project in one of these languages installs the guides. [CHANGELOG.md](../CHANGELOG.md) holds what each release shipped.
 
@@ -18,6 +19,9 @@ This file holds the recommended order, the constraints that several tasks share,
 
 ## Open tasks
 
+- [T86](open/T86.md) — Low. Refuse an empty MUTANTS list in `mutate.py`.
+- [T87](open/T87.md) — Low. Harden dev-container CLI installer and migration prompt.
+- [T88](open/T88.md) — Low. List `scripts/audit_tests.py` and `prompts/dev-container-clis.md` in `AGENTS.md`.
 - [T36](open/T36.md) — Low, deferred. Check the values in a worktree record.
 - [T73](open/T73.md) — Low. Share coverage and mutation tools for Swift and TypeScript.
 

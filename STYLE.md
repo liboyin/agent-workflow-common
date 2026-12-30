@@ -31,6 +31,7 @@ The rules follow ASD-STE100 and ISO 24495-1 loosely. Full compliance with either
 5. Do not chain clauses with semicolons. Write two sentences.
 6. Explain an ID at its first use in a file, for example "T2 (review tools)".
 7. Use the capitalized requirement words, such as MUST and MAY, only for requirements.
+8. Use the Oxford comma in lists of three or more items. Write "A, B, and C", not "A, B and C".
 
 ## Glossary
 

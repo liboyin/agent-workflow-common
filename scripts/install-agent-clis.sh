@@ -10,7 +10,7 @@
 # is 0 if all three run, 1 if one does not, and 2 for an argument. The last line names each failure.
 #
 # It installs only. The container's configuration keeps the state of the CLIs, and it must set
-# CODEX_HOME before this script runs, because Codex installs its releases there (.agents/README.md,
+# CODEX_HOME before this script runs, because Codex installs its releases there (.agents/dev-containers.md,
 # "install-agent-clis.sh").
 #
 # This file is synced from agent-workflow-common. Change it there.

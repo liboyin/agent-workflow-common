@@ -1,6 +1,8 @@
 {
   "files": [
     ".agents/README.md",
+    ".agents/conformance.md",
+    ".agents/dev-containers.md",
     ".agents/languages/python.md",
     ".agents/languages/swift.md",
     ".agents/languages/typescript.md",

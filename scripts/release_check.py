@@ -7,11 +7,10 @@ as ``PASS``, ``WAIT`` or ``FAIL`` with its evidence, and exits 0 only when every
 - ``prep``: locally on ``release/VERSION``, before pushing or opening the pull request. Checks the committed
   metadata of step 1 offline (no network or ``gh``): ``pyproject.toml`` and ``uv.lock`` set the version,
   ``DESIGN.md`` has a ``Decisions for VERSION`` heading, the upgrade step of ``tasks/TODO.md`` names
-  ``VERSION``, the example tags in ``README.md`` and ``.agents/README.md`` match ``VERSION``, and
-  ``CHANGELOG.md`` has a ``## VERSION`` section with an ``### Update steps`` heading and no ``## Unreleased``
-  section. Each numbered update step
+  ``VERSION``, and ``CHANGELOG.md`` has a ``## VERSION`` section with an ``### Update steps`` heading and no
+  ``## Unreleased`` section. Each numbered update step
   cites the ``install step N``, the ``conformance rule `NAME``` or the ``checklist item N`` of
-  ``.agents/README.md`` that holds its requirement, and each citation names one that it defines. Each test of
+  ``.agents/conformance.md`` that holds its requirement, and each citation names one that it defines. Each test of
   the previous release that the version removed, named by its file, its class and its function, has an entry
   in ``tests/lineage.json``.
 - ``ci``: after the release branch is pushed and its draft pull request to ``main`` is opened. The local
@@ -57,8 +56,6 @@ _UV_LOCK_VERSION_RE = re.compile(
     r'^\[\[package\]\]\s*\nname\s*=\s*"agent-workflow-common"\s*\nversion\s*=\s*"([^"]*)"',
     re.MULTILINE,
 )
-_README_TAG_RE = re.compile(r'such as `(v\d+\.\d+\.\d+)`')
-_REF_TAG_RE = re.compile(r'--ref (v\d+\.\d+\.\d+)')
 _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
@@ -285,23 +282,23 @@ def _checked_out(repo: Path, branch: str) -> list[str]:
 
 
 def _subsection(text: str, heading: str) -> str:
-    """Return the body of the ``###`` subsection ``heading`` of a Markdown text, or an empty string."""
-    block = re.search(rf'^### {re.escape(heading)}[ \t]*\n(.*?)(?=^##|\Z)', text, re.MULTILINE | re.DOTALL)
+    """Return the body of the ``##`` or ``###`` subsection ``heading`` of a Markdown text, or an empty string."""
+    block = re.search(rf'^#{{2,3}} {re.escape(heading)}[ \t]*\n(.*?)(?=^##|\Z)', text, re.MULTILINE | re.DOTALL)
     return block.group(1) if block is not None else ''
 
 
-def requirements(tools_readme: str) -> tuple[set[str], set[str], set[str]]:
-    """Return the conformance rules, the checklist items and the install steps that ``.agents/README.md`` defines."""
-    rules = set(_RULE_RE.findall(_subsection(tools_readme, 'The conformance rules')))
-    items = set(_ITEM_RE.findall(_subsection(tools_readme, 'The checklist')))
-    steps = set(_ITEM_RE.findall(_subsection(tools_readme, 'Install or update')))
+def requirements(conformance_doc: str) -> tuple[set[str], set[str], set[str]]:
+    """Return the conformance rules, checklist items and install steps that ``.agents/conformance.md`` defines."""
+    rules = set(_RULE_RE.findall(_subsection(conformance_doc, 'The conformance rules')))
+    items = set(_ITEM_RE.findall(_subsection(conformance_doc, 'The checklist')))
+    steps = set(_ITEM_RE.findall(_subsection(conformance_doc, 'Install or update')))
     return rules, items, steps
 
 
 def uncited_steps(section: str, rules: set[str], items: set[str], steps: set[str]) -> list[str]:
     """Return each numbered update step of a changelog section that cites no requirement, or one that does not exist.
 
-    Each step cites where ``.agents/README.md`` holds its requirement: the ``install step N`` of the steps of
+    Each step cites where ``.agents/conformance.md`` holds its requirement: the ``install step N`` of the steps of
     every update, the ``conformance rule `NAME``` or the ``checklist item N``. A project after a long gap
     finds each requirement there. Each citation must name a step, a rule or an item that ``steps``,
     ``rules`` and ``items`` hold. Whether the cited requirement covers the whole step is for the release's
@@ -364,8 +361,7 @@ def prep_checks(repo: Path, commit: str, version: str, number: str) -> list[Resu
     lock = _UV_LOCK_VERSION_RE.search(_git(repo, 'show', f'{commit}:uv.lock'))
     design = _git(repo, 'show', f'{commit}:DESIGN.md')
     todo = _git(repo, 'show', f'{commit}:tasks/TODO.md')
-    readme = _git(repo, 'show', f'{commit}:README.md')
-    tools_readme = _git(repo, 'show', f'{commit}:.agents/README.md')
+    conformance_doc = _git(repo, 'show', f'{commit}:.agents/conformance.md')
     has_changelog = bool(_git(repo, 'ls-tree', commit, '--', 'CHANGELOG.md'))
     changelog = _git(repo, 'show', f'{commit}:CHANGELOG.md') if has_changelog else ''
     design_ok = bool(re.search(rf'^## \d+\. Decisions for {re.escape(version)}$', design, re.MULTILINE))
@@ -380,13 +376,11 @@ def prep_checks(repo: Path, commit: str, version: str, number: str) -> list[Resu
     else:
         changelog_detail = f'CHANGELOG.md lacks a "## {version}" section with an "### Update steps" heading'
     steps = steps and not unreleased
-    rules, items, install = requirements(tools_readme)
+    rules, items, install = requirements(conformance_doc)
     uncited = uncited_steps(section.group(1), rules, items, install) if section is not None else []
     uncited_detail = (f'CHANGELOG.md update steps cite no existing install step, conformance rule or checklist '
-                      f'item of .agents/README.md: {uncited}' if uncited
+                      f'item of .agents/conformance.md: {uncited}' if uncited
                       else 'each update step of CHANGELOG.md cites an existing requirement')
-    readme_tags = _README_TAG_RE.findall(readme)
-    tools_tags = _REF_TAG_RE.findall(tools_readme)
     return [
         _equal('version', pyproject.group(1) if pyproject else None, number, 'pyproject.toml version'),
         _equal('lock', lock.group(1) if lock else None, number, 'uv.lock version'),
@@ -398,14 +392,6 @@ def prep_checks(repo: Path, commit: str, version: str, number: str) -> list[Resu
         Result(
             'PASS' if upgrades and set(upgrades) == {version} else 'FAIL', 'todo',
             f'tasks/TODO.md: "Update the switched-over projects to" names {upgrades or "no tag"}, expected [{version}]',
-        ),
-        Result(
-            'PASS' if readme_tags and set(readme_tags) == {version} else 'FAIL', 'readme tags',
-            f'README.md example tags are {readme_tags or "absent"}, expected [{version}]',
-        ),
-        Result(
-            'PASS' if tools_tags and set(tools_tags) == {version} else 'FAIL', 'tools tags',
-            f'.agents/README.md example tags are {tools_tags or "absent"}, expected [{version}]',
         ),
         Result('PASS' if steps else 'FAIL', 'changelog', changelog_detail),
         Result('FAIL' if uncited else 'PASS', 'update steps', uncited_detail),

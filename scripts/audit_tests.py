@@ -2,7 +2,7 @@
 """Match a project's old tests of the shared tools with the tests of a release of agent-workflow-common.
 
 A project that switches over from its own copies deletes its tests of the shared tools, because this repository
-owns them now. Checklist item 8 of ``.agents/README.md`` asks to map each one to a test here first. Run this
+owns them now. Checklist item 8 of ``.agents/conformance.md`` asks to map each one to a test here first. Run this
 script from a checkout of this repository at the release, and name the project's old test files:
 
     scripts/audit_tests.py ../project/tests/tooling/test_review_tools.py ../project/tests/test_check_coverage.py
