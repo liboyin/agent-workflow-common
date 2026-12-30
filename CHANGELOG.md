@@ -12,6 +12,18 @@ This file lists the changes of each release and the update steps that a project 
 
 The sections before `v5.2.0` restate the messages of their tags.
 
+## v5.10.1
+
+### Changes
+
+- WORKFLOW.md: the main harness is the harness of the current conversation. Earlier releases said that the user chooses it. Item 2 of the checklist in `.agents/conformance.md` no longer asks AGENTS.md to name one ([D57](DESIGN.md#d57), [T91](tasks/closed/T91.md)).
+
+### Update steps
+
+1. Run `.agents/tools/sync.py . --ref <tag>` on a work branch, then `.agents/tools/sync.py --check` (install steps 1 and 2).
+2. In AGENTS.md, remove the statement that the user chose a main harness. Say how the reviewer starts under Codex and under any other harness, as the [template](templates/AGENTS.md.template) shows. If AGENTS.md does not record that the user accepts the dispatch without a sandbox, ask the user first (checklist item 2).
+3. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change (install step 4).
+
 ## v5.10.0
 
 ### Changes

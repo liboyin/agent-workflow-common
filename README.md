@@ -12,7 +12,7 @@ A project installs a release by its tag, such as `v1.2.3`. It installs, updates 
 
 - **Requirements.** A POSIX environment (Linux or macOS), Git, and [uv](https://docs.astral.sh/uv/) for `scripts/update-dependencies.sh` in a Python project. Windows is not supported ([D25](DESIGN.md#d25)). [.agents/README.md](.agents/README.md#python-versions) lists the Python versions. The guide of each language names the tools that its gates need.
 - **Languages.** Python, Swift, and TypeScript or JavaScript, alone or together ([D48](DESIGN.md#d48)). Each has a [guide](.agents/README.md#language-guides) with its setup and gates. A Python project has one package at its root, and its name matches the project name ([D13](DESIGN.md#d13)).
-- **The reviewer.** The user chooses the main harness, and every formal review uses Codex ([D12](DESIGN.md#d12)). Under another harness, `dispatch.py` runs the Codex CLI without its sandbox, so the user decides before the first review whether to accept that.
+- **The reviewer.** Every formal review uses Codex ([D12](DESIGN.md#d12)). In a conversation under another harness, `dispatch.py` runs the Codex CLI without its sandbox, so the user decides before the first review whether to accept that.
 
 ### Start a new project
 

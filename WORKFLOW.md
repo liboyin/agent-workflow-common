@@ -41,7 +41,7 @@ These rules settle conflicts between documents:
 
 - If the harness is more restrictive than that environment assumes, follow its enforced policy and report the mismatch.
 
-**Harnesses.** The user chooses the main harness: Claude Code (Claude), Codex (GPT), or Antigravity (Gemini). Every formal review uses Codex as the reviewer.
+**Harnesses.** The main harness is the harness of the current conversation: Claude Code (Claude), Codex (GPT), or Antigravity (Gemini). It can differ between conversations. Every formal review uses Codex as the reviewer.
 
 - The [review skill](.agents/skills/adversarial-review/SKILL.md#reviewer-session) says how each main harness starts the reviewer.
 - Under a harness other than Codex, `dispatch.py` runs the Codex CLI without its sandbox wherever the main agent runs, and AGENTS.md records that the project accepts this.

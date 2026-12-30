@@ -46,7 +46,7 @@ This repository publishes the shared agent workflow that its projects install at
 - A tool or a guard that comes from a project keeps the project's tests of it. The completion record names each test that is left out, and why.
 - A change that removes or renames a test adds its entry to [tests/lineage.json](tests/lineage.json), keyed by the test's ID, such as `tests/test_sync.py::test_name`, with the release and the reason. A project's audit of its old tests reads it, and `release_check.py prep` checks it.
 
-**Review.** The user chooses the main harness, and every formal review uses Codex ([D12](DESIGN.md#d12)).
+**Review.** Every formal review uses Codex ([D12](DESIGN.md#d12)). The harness of the current conversation decides how the reviewer starts ([D57](DESIGN.md#d57)).
 
 - Under Codex, the main agent starts the reviewer as a Codex subagent.
 - Under any other harness, `dispatch.py` runs the Codex CLI without its sandbox, on the host or in the dev container that the agent runs in. The user accepted this access in this file.
