@@ -19,7 +19,6 @@ This file holds the recommended order, the constraints that several tasks share,
 
 ## Open tasks
 
-- [T92](open/T92.md) — Medium. Make randomized test order the default in the TypeScript guide.
 - [T94](open/T94.md) — Medium. Say why a dispatched review ended without a report.
 - [T95](open/T95.md) — Medium. Let the reviewer propose a better architecture.
 - [T86](open/T86.md) — Low. Refuse an empty MUTANTS list in `mutate.py`.

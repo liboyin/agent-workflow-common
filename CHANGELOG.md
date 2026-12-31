@@ -12,6 +12,18 @@ This file lists the changes of each release and the update steps that a project 
 
 The sections before `v5.2.0` restate the messages of their tags.
 
+## Unreleased
+
+### Changes
+
+- `.agents/languages/typescript.md` makes a random test order part of the setup, with `sequence: { shuffle: true }` for Vitest and `randomize: true` for Jest. It also says how to reproduce an order from its seed ([T92](tasks/closed/T92.md)).
+
+### Update steps
+
+1. Run `.agents/tools/sync.py . --ref <tag>` on a work branch, then `.agents/tools/sync.py --check` (install steps 1 and 2).
+2. If the project lists `typescript`, set the random test order in the configuration of Vitest or Jest, as the Setup section of the [guide](.agents/languages/typescript.md#setup) shows. Run the tests with several seeds, and fix each test that depends on the order (checklist item 5).
+3. Run `.agents/tools/check_docs.py` and `scripts/run-gates.sh`, and commit the update as one change (install step 4).
+
 ## v5.10.1
 
 ### Changes
