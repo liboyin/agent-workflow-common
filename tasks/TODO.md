@@ -20,10 +20,14 @@ This file holds the recommended order, the constraints that several tasks share,
 ## Open tasks
 
 - [T92](open/T92.md) — Medium. Make randomized test order the default in the TypeScript guide.
+- [T94](open/T94.md) — Medium. Say why a dispatched review ended without a report.
+- [T95](open/T95.md) — Medium. Let the reviewer propose a better architecture.
 - [T86](open/T86.md) — Low. Refuse an empty MUTANTS list in `mutate.py`.
 - [T87](open/T87.md) — Low. Harden dev-container CLI installer and migration prompt.
 - [T88](open/T88.md) — Low. List `scripts/audit_tests.py` and `prompts/dev-container-clis.md` in `AGENTS.md`.
 - [T93](open/T93.md) — Low. Keep dev dependencies when `update-dependencies.sh` runs with `default-groups` empty.
+- [T96](open/T96.md) — Low. Accept a `SyntaxError` that the tested code raises on purpose.
+- [T97](open/T97.md) — Low. Approve a decision and its DESIGN text in one question.
 - [T36](open/T36.md) — Low, deferred. Check the values in a worktree record.
 - [T73](open/T73.md) — Low. Share coverage and mutation tools for Swift and TypeScript.
 
