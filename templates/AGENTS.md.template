@@ -40,4 +40,4 @@ Every formal review uses Codex. The harness of the current conversation decides 
 
 - <The project's host data, which no development run or test run reads or writes.>
 - <The actions that need the user's explicit authorization.>
-- Never read a `.env` file.
+- An agent never opens a `.env` file, and it never prints a value from it.
