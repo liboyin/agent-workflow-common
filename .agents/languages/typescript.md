@@ -11,7 +11,7 @@ This guide applies to a project whose `languages` list in `agent-workflow.json` 
 - `scripts/update-dependencies.sh` updates Python packages only. Update npm packages with npm.
 - The test runner's configuration sets a random test order, which [WORKFLOW.md](../../WORKFLOW.md#tests) requires. Neither Vitest nor Jest sets it by default.
 
-**Vitest.** Set `sequence.shuffle` under `test`. It shuffles the files, and the tests in each file. If a Vitest project has its own configuration file, set it in that file too, because the file does not inherit it from the root.
+**Vitest.** Set `sequence.shuffle` under `test`. It shuffles the files, and the tests in each file. If the root configuration lists `projects`, also set it in each project that does not extend the root, such as one with its own configuration file or with `extends: false`. Vitest 5 does not pass it on to these projects.
 
 ```js
 sequence: { shuffle: true },
