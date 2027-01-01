@@ -23,7 +23,6 @@ This file holds the recommended order, the constraints that several tasks share,
 - [T87](open/T87.md) — Low. Harden dev-container CLI installer and migration prompt.
 - [T93](open/T93.md) — Low. Keep dev dependencies when `update-dependencies.sh` runs with `default-groups` empty.
 - [T96](open/T96.md) — Low. Accept a `SyntaxError` that the tested code raises on purpose.
-- [T97](open/T97.md) — Low. Approve a decision and its DESIGN text in one question.
 - [T36](open/T36.md) — Low, deferred. Check the values in a worktree record.
 - [T73](open/T73.md) — Low. Share coverage and mutation tools for Swift and TypeScript.
 
