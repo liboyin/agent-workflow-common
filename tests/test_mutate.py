@@ -469,12 +469,19 @@ def test_mutate_counts_broken_code_in_a_test_body_as_invalid(tmp_path, repo):
     ("path = os.path.relpath('sample_app/calc.py', tmp_path)\n    monkeypatch.chdir(tmp_path)\n"
      "    add = runpy.run_path(path)['add']", 'a +'),
     ("names = {}\n    exec(pathlib.Path('sample_app/calc.py').read_text(), names)\n    add = names['add']", 'a +'),
-], ids=['import', 'null-byte', 'relative-path', 'changed-directory', 'exec'])
+    ("try:\n        from sample_app.calc import add\n    except SyntaxError as error:\n"
+     "        raise RuntimeError('cannot load') from error", 'a +'),
+    ("code = 'from sample_app.calc import add; print(add(1, 2))'\n"
+     "    add = lambda a, b: int(subprocess.run([sys.executable, '-c', code], stdout=subprocess.PIPE).stdout or 0)",
+     'a +'),
+], ids=['import', 'null-byte', 'relative-path', 'changed-directory', 'exec', 'wrapped', 'child-process'])
 def test_mutate_counts_no_broken_syntax_as_a_kill(tmp_path, repo, load, new):
-    """Code that does not compile proves nothing, even if the SyntaxError does not name its file."""
+    """A mutant that does not compile proves nothing, whatever the failure of the test looks like."""
     (repo / 'tests/test_calc.py').write_text(f'''import os
 import pathlib
 import runpy
+import subprocess
+import sys
 
 
 def test_add(monkeypatch, tmp_path):
@@ -486,9 +493,37 @@ def test_add(monkeypatch, tmp_path):
     text = evidence.read_text(encoding='utf-8')
     assert status == 1
     assert 'M1 [INVALID]' in text
-    assert 'NON_BEHAVIORAL tests/test_calc.py::test_add: ' in text
-    assert 'SyntaxError: ' in text
-    assert 'advice: the failure came from broken code' in text
+    assert 'FAILED tests/test_calc.py::test_add' in text
+    assert 'advice: the mutant broke the syntax of its file' in text
+
+
+@pytest.mark.parametrize(('name', 'old', 'new', 'expected'), [
+    ('a.py', 'x = 1\n', 'x =\n', True), ('a.pyw', 'x = 1\n', 'x =\n', True),
+    ('a', '#!/usr/bin/env python3\nx = 1\n', '#!/usr/bin/env python3\nx =\n', True),
+    ('a.py', 'x = 1\n', 'x = 2\n', False), ('a.py', 'x = {{ one }} two\n', 'x = {{ one }} three\n', False),
+    ('a.ini', 'x = one\n', 'x = one two\n', False), ('a', '#!/bin/sh\nx = 1\n', '#!/bin/sh\nx = 1 2\n', False),
+], ids=['suffix', 'windowed', 'first-line', 'still-valid', 'template', 'setting', 'shell'])
+def test_breaks_syntax_only_if_valid_python_source_becomes_invalid(name, old, new, expected):
+    """A file that is no Python, or that did not compile before, has no syntax to break."""
+    assert mutate._breaks_syntax(name, old, new) is expected
+
+
+def test_mutate_counts_no_broken_syntax_of_a_script_without_a_suffix_as_a_kill(tmp_path, repo):
+    """The first line shows that such a file is Python."""
+    (repo / 'script').write_text('#!/usr/bin/env python3\nTOTAL = 1 + 2\n', encoding='utf-8')
+    (repo / 'tests/test_calc.py').write_text('''from pathlib import Path
+
+
+def test_total():
+    names = {}
+    exec(Path('script').read_text(), names)
+    assert names['TOTAL'] == 3
+''', encoding='utf-8')
+    git(repo, 'add', 'script', 'tests')
+    git(repo, 'commit', '-q', '-m', 'add a script')
+    status, evidence = run_batch(tmp_path, repo, ('M1', 'adds', 'script', '1 + 2', '1 +', TESTS))
+    assert status == 1
+    assert 'M1 [INVALID]' in evidence.read_text(encoding='utf-8')
 
 
 @pytest.mark.parametrize(('new', 'error'), [
@@ -504,12 +539,21 @@ def test_mutate_counts_an_import_or_name_error_in_a_test_body_as_invalid(tmp_pat
     assert f'{error}: ' in text
 
 
-def test_mutate_counts_a_syntax_error_in_another_file_of_the_copy_as_broken_code(tmp_path, repo):
+@pytest.mark.parametrize(('source', 'load'), [
+    ('x =\n', 'import sample_app.broken'),
+    ('x = 1\0\n', 'import sample_app.broken'),
+    ('x =\n', '''import contextlib, os, runpy, tempfile
+        directory = tempfile.mkdtemp()
+        path = os.path.relpath('sample_app/broken.py', directory)
+        with contextlib.chdir(directory):
+            runpy.run_path(path)'''),
+], ids=['import', 'null-byte', 'changed-directory'])
+def test_mutate_counts_a_syntax_error_in_another_file_of_the_copy_as_broken_code(tmp_path, repo, source, load):
     """A mutant that compiles can still lead the code to a module of the copy that does not."""
-    (repo / 'sample_app/broken.py').write_text('x =\n', encoding='utf-8')
-    (repo / CALC).write_text('''def add(a, b):
+    (repo / 'sample_app/broken.py').write_text(source, encoding='utf-8')
+    (repo / CALC).write_text(f'''def add(a, b):
     if a is None:
-        import sample_app.broken
+        {load}
     return a + b
 ''', encoding='utf-8')
     git(repo, 'add', 'sample_app')
@@ -523,18 +567,18 @@ def test_mutate_counts_a_syntax_error_in_another_file_of_the_copy_as_broken_code
 
 @pytest.mark.parametrize('failure', [
     "raise SyntaxError('broken PNG file')", "compile(data, '<string>', 'exec')", 'ast.parse(data)',
-    "ast.parse(data, filename=__file__ + '.data')", 'ast.parse(data, filename=ast.__file__)',
+    'ast.parse(data, filename=ast.__file__)',
     "raise DataError('broken XML file', (__file__, 1, 1, data))",
-], ids=['raised', 'compile', 'ast', 'no-file', 'file-outside-the-copy', 'library-type'])
+], ids=['raised', 'compile', 'ast', 'file-outside-the-copy', 'library-type'])
 @pytest.mark.parametrize('target', ['code', 'setting'])
 def test_mutate_kills_a_mutant_that_lets_a_syntax_error_about_data_escape(tmp_path, repo, failure, target):
     """A SyntaxError that running code raises about its data is behavior, also if the mutated file is no Python."""
-    (repo / 'sample_app/setting.txt').write_text('caught errors: SyntaxError\n', encoding='utf-8')
+    (repo / 'sample_app/setting.ini').write_text('caught = SyntaxError\n', encoding='utf-8')
     (repo / CALC).write_text(f'''import ast
 import builtins
 import pathlib
 
-CAUGHT = pathlib.Path(__file__).with_name('setting.txt').read_text().split()[-1]
+CAUGHT = pathlib.Path(__file__).with_name('setting.ini').read_text().partition('= ')[2].split()[0]
 
 
 class DataError(SyntaxError):
@@ -558,7 +602,7 @@ def test_refuses_damaged_data():
     git(repo, 'commit', '-q', '-m', 'refuse damaged data')
     mutant = {
         'code': (CALC, '(getattr(builtins, CAUGHT), KeyError)', 'KeyError'),
-        'setting': ('sample_app/setting.txt', 'errors: SyntaxError', 'errors: ValueError'),
+        'setting': ('sample_app/setting.ini', 'caught = SyntaxError', 'caught = ValueError only'),
     }[target]
     status, evidence = run_batch(tmp_path, repo, ('M1', 'refuses', *mutant, TESTS))
     text = evidence.read_text(encoding='utf-8')
@@ -1429,7 +1473,7 @@ def test_mutate_runs_mutants_in_parallel_and_keeps_mutant_order(tmp_path, repo, 
     run_paths = {}
     expressions = ('a - b', 'b + a')
 
-    def observe(scratch, tree, owned, tests, timeout, *, exitfirst=False, mutated='', breaks_syntax=False):
+    def observe(scratch, tree, owned, tests, timeout, *, exitfirst=False, mutated=''):
         content = (tree / CALC).read_text(encoding='utf-8')
         for index, expression in enumerate(expressions):
             if expression in content:

@@ -23,7 +23,8 @@ The sections before `v5.2.0` restate the messages of their tags.
 - If a significantly better architecture needs only a minor change to the current design, or a relaxed requirement, the main agent raises the choice to the user and explains the trade-off.
 - If two assessments in a row each bring a new Blocking finding in the same part of a change, the main agent reconsiders the design before the next fix.
 - `STYLE.md` defines "design proposal" and "design switch".
-- `mutate.py` counts a `SyntaxError` as broken code only if it has a built-in type and names a file of the scratch copy, or if the mutant broke the syntax of its file. One that running code raises about its data, such as Pillow's for a damaged image or an XML parser's for damaged XML, is now a behavioral failure and can read `KILLED` ([T96](tasks/closed/T96.md)).
+- `mutate.py` counts a `SyntaxError` as broken code only if the compiler raised it for a file of the scratch copy. One that running code raises about its data, such as Pillow's for a damaged image or an XML parser's for damaged XML, is now a behavioral failure and can read `KILLED` ([T96](tasks/closed/T96.md)).
+- `mutate.py` never reports `KILLED` for a mutant that breaks the syntax of a Python file. Before, such a mutant could read `KILLED` if the code under test wrapped the `SyntaxError` in another exception, or if only a child process met it ([T96](tasks/closed/T96.md)).
 
 ### Update steps
 
