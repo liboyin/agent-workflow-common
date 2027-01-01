@@ -135,7 +135,7 @@ def stub_codex(tmp_path, monkeypatch, *events, status=0, login=0, review=''):
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir()
     record = tmp_path / 'codex-args'
-    output = '\n'.join(json.dumps(event) for event in events) + '\nnot json\n'
+    output = '\n'.join(json.dumps(event, ensure_ascii=False) for event in events) + '\nnot json\n'
     stub = bin_dir / 'codex'
     stub.write_text(
         '#!/bin/bash\n'
@@ -596,10 +596,14 @@ def test_a_failed_run_is_never_finished(tmp_path, source, monkeypatch, events):
 @pytest.mark.parametrize(('events', 'status', 'expected', 'cause'), [
     ((RECONNECTING, {'type': 'turn.failed', 'error': {'message': 'blocked by policy'}}), 1, 1, 'blocked by policy'),
     (({'type': 'turn.failed', 'error': {'message': 'blocked by policy'}},), 0, 1, 'blocked by policy'),
+    (({'type': 'turn.failed', 'error': {'message': 'blocked\u2028by policy'}},), 0, 1, 'blocked\u2028by policy'),
     (({'type': 'turn.failed', 'error': None},), 0, 1, 'none given'),
     (({'type': 'error', 'message': 'no such thread'},), 3, 3, 'no such thread'),
     ((), 3, 3, 'none given'),
-], ids=['failed-turn', 'failed-turn-exit-0', 'failed-turn-no-message', 'failed-cli', 'failed-cli-no-message'])
+], ids=[
+    'failed-turn', 'failed-turn-exit-0', 'failed-turn-line-separator', 'failed-turn-no-message', 'failed-cli',
+    'failed-cli-no-message',
+])
 def test_dispatch_names_the_cause_of_a_failed_review(
     tmp_path, source, monkeypatch, capsys, events, status, expected, cause,
 ):

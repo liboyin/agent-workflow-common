@@ -344,7 +344,8 @@ def main(argv: list[str] | None = None) -> int:
         status = subprocess.run(
             codex_command(prompt, args.resume, config), cwd=root, stdin=subprocess.DEVNULL, stdout=log,
         ).returncode
-    events = parse_events(args.log.read_text(encoding='utf-8').splitlines())
+    # Not splitlines(), which also splits an event at a literal U+2028 inside one of its strings.
+    events = parse_events(args.log.read_text(encoding='utf-8').split('\n'))
     print(f'REVIEWER {config.model} {config.effort}')
     print(f'SESSION {events.session}')
     if status != 0 or events.failed:
