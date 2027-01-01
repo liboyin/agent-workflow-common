@@ -1609,6 +1609,18 @@ def test_mutate_rejects_non_positive_jobs(tmp_path, repo, capsys):
         mutate.run_mutants([], repo, [], tmp_path / 'e.txt', 10.0, jobs=0)
 
 
+def test_mutate_refuses_an_empty_mutants_list(tmp_path, repo, capsys):
+    """A batch without a mutant shows nothing, so it is no success, and it leaves no evidence and makes no copy."""
+    with patch.object(mutate, 'scratch_copy', wraps=mutate.scratch_copy) as copy:
+        status, evidence = run_batch(tmp_path, repo)
+    assert status == 2
+    assert not evidence.exists()
+    assert not copy.called
+    output = capsys.readouterr()
+    assert 'mutate: MUTANTS is empty' in output.err
+    assert 'Not killed' not in output.out
+
+
 def test_mutate_stops_on_first_failure_in_mutant_runs_but_not_focused_runs(tmp_path, repo):
     """Mutant runs pass -x so pytest stops at the first failure; focused runs report all failures."""
     markers = tmp_path / 'markers'

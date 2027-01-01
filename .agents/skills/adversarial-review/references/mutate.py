@@ -779,11 +779,14 @@ def run_mutants(
     reported in its place, counts as not killed, and the other mutants still run.
 
     Raises:
-        ValueError: If ``jobs`` is below 1, a mutant's target is not a regular file, the baseline
+        ValueError: If ``jobs`` is below 1, there is no mutant, a mutant's target is not a regular file, the baseline
             fails, or a copy cannot be made safely.
     """
     if jobs < 1:
         raise ValueError(f'--jobs must be at least 1, got {jobs}')
+    if not mutants:
+        # An empty batch kills every mutant that it has, so it would pass for evidence.
+        raise ValueError('MUTANTS is empty, so there is nothing to run. Add at least one mutant to the mutants file.')
     with scratch_copy(repo, additions) as scratch:
         candidate: dict[str, tuple[str, int]] = {}
         # Keyed by position, so that two entries with the same name are judged apart.

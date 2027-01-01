@@ -6,7 +6,7 @@ This file holds the recommended order, the constraints that several tasks share,
 
 1. Switch the remaining projects over with the [adoption guide](../README.md#switch-over-a-project-with-its-own-copies). The [switch-over notes of T1](closed/T1.md#switch-over-notes) and its [lessons](closed/T1.md#lessons-of-the-first-switch-over) hold the specifics.
 2. Update the switched-over projects to `v5.10.1`, with the update steps in [CHANGELOG.md](../CHANGELOG.md).
-3. Complete [T86](open/T86.md) and [T87](open/T87.md), and prepare the next release in the candidate of the last change ([D49](../DESIGN.md#d49)), before the dev-container migrations start.
+3. Complete [T87](open/T87.md), and prepare the next release in the candidate of the last change ([D49](../DESIGN.md#d49)), before the dev-container migrations start.
 4. Move the dev containers to `scripts/install-agent-clis.sh` with the [migration prompt](../prompts/dev-container-clis.md), in its order. The user starts each one.
 
 [T36](open/T36.md) (check the values in a worktree record) waits for its revisit trigger. [T73](open/T73.md) (shared tools for Swift and TypeScript) waits until a project in one of these languages installs the guides. [CHANGELOG.md](../CHANGELOG.md) holds what each release shipped.
@@ -19,7 +19,6 @@ This file holds the recommended order, the constraints that several tasks share,
 
 ## Open tasks
 
-- [T86](open/T86.md) — Low. Refuse an empty MUTANTS list in `mutate.py`.
 - [T87](open/T87.md) — Low. Harden dev-container CLI installer and migration prompt.
 - [T93](open/T93.md) — Low. Keep dev dependencies when `update-dependencies.sh` runs with `default-groups` empty.
 - [T36](open/T36.md) — Low, deferred. Check the values in a worktree record.
