@@ -392,7 +392,7 @@ Reviewed on 30 December 2026 at `e52febc` on `main`, four commits above `v5.9.0`
 - **Non-blocking — `mutate.py` treats an empty `MUTANTS = []` list as a passing run.** `run_mutants` checks `len(stale) == len(mutants)`, skips the baseline, writes `BASELINE none: every mutant is stale` and exits `0`. Tracked in [T86](tasks/open/T86.md).
 - **Non-blocking — `prompts/dev-container-clis.md` does not guard against `mkdir -p -m 700` preserving wider modes on existing volume directories.** A scratch probe showed `mkdir -p -m 700` leaves an existing `0o751` directory at `0o751`, whereas `install -d -m 700` tightens it to `0o700`. Tracked in [T87](tasks/open/T87.md).
 - **Nit — `scripts/install-agent-clis.sh` lacks `curl` timeouts, and `.agents/README.md` omits its `curl` and `$HOME/.local/bin` assumptions.** Tracked in [T87](tasks/open/T87.md).
-- **Nit — `AGENTS.md` omits `scripts/audit_tests.py` and `prompts/dev-container-clis.md` from `Documents`.** Tracked in [T88](tasks/open/T88.md).
+- **Nit — `AGENTS.md` omits `scripts/audit_tests.py` and `prompts/dev-container-clis.md` from `Documents`.** Tracked in [T88](tasks/closed/T88.md).
 
 ### Strategic proposals and dispositions after v5.9.0
 

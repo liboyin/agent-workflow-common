@@ -19,6 +19,8 @@ This repository publishes the shared agent workflow that its projects install at
 - [templates/](templates/) holds a minimal version of each local file of a project. It is not published. [tests/test_templates.py](tests/test_templates.py) builds a project from it, and [README.md](README.md#adopt-the-workflow) says how to use it.
 - [project-reviews.md](project-reviews.md) records whole-repository reviews before releases.
 - [scripts/release_check.py](scripts/release_check.py) checks the state that each step of a [release](README.md#make-a-release) needs. It is not published.
+- [scripts/audit_tests.py](scripts/audit_tests.py) maps a project's old tests of the shared tools to the tests of a release, through [tests/lineage.json](tests/lineage.json). It is not published.
+- [prompts/dev-container-clis.md](prompts/dev-container-clis.md) is a prompt for an agent in one project. It keeps the `gh` login of a dev container on a volume, and at the user's request moves the agent CLIs to the shared installer. It is not published.
 - The `.claude/skills` symlink is a local convenience for Claude Code and is never published.
 
 **Public interfaces.** The published files in [release.json](release.json), the CLIs of `.agents/tools/*.py`, `mutate.py` and `worktree_gates.py`, the `agent-workflow.json` schema, and the contracts of `scripts/install-agent-clis.sh` and `scripts/update-dependencies.sh`.
