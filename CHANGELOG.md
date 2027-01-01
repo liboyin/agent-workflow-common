@@ -18,6 +18,11 @@ The sections before `v5.2.0` restate the messages of their tags.
 
 - `.agents/languages/typescript.md` makes a random test order part of the setup, with `sequence: { shuffle: true }` for Vitest and `randomize: true` for Jest. It also says how to reproduce an order from its seed ([T92](tasks/closed/T92.md)).
 - If the Codex CLI or the reviewer's turn fails, `dispatch.py` names the cause on standard error and says that the review gave no verdict. It no longer prints the reviewer's last interim remark where the report belongs. A failed turn is a failure even if the CLI exits with 0 ([T94](tasks/closed/T94.md)).
+- The reviewer considers in each assessment of the complete candidate whether another design would suit the change better, and its report gains a Design section. The main agent decides on each proposal ([D58](DESIGN.md#d58), [T95](tasks/closed/T95.md)).
+- `WORKFLOW.md` lets the main agent make one design switch alone during a review, if the switch keeps the accepted outcome, the scope, the public interfaces, the accepted risk, and every decision of the user. A fresh reviewer then assesses the complete candidate.
+- If a significantly better architecture needs only a minor change to the current design, or a relaxed requirement, the main agent raises the choice to the user and explains the trade-off.
+- If two assessments in a row each bring a new Blocking finding in the same part of a change, the main agent reconsiders the design before the next fix.
+- `STYLE.md` defines "design proposal" and "design switch".
 
 ### Update steps
 

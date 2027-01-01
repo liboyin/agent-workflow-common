@@ -19,7 +19,6 @@ This file holds the recommended order, the constraints that several tasks share,
 
 ## Open tasks
 
-- [T95](open/T95.md) — Medium. Let the reviewer propose a better architecture.
 - [T86](open/T86.md) — Low. Refuse an empty MUTANTS list in `mutate.py`.
 - [T87](open/T87.md) — Low. Harden dev-container CLI installer and migration prompt.
 - [T88](open/T88.md) — Low. List `scripts/audit_tests.py` and `prompts/dev-container-clis.md` in `AGENTS.md`.

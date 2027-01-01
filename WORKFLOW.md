@@ -59,9 +59,9 @@ These rules settle conflicts between documents:
 
 - State your assumptions.
 - A choice is material if it affects scope, architecture, dataflow, correctness, security or user-visible behavior.
-- Confirm an unresolved material choice with the user before dependent work. Continue independent work meanwhile.
+- Confirm an unresolved material choice with the user before dependent work. Continue independent work meanwhile. The one exception is the architecture of a change under review, as [Design switch](#design-switch) describes.
 - You MAY make a non-material assumption if repository evidence supports it and it preserves the requested outcome. Name each one in the handoff, with its evidence and its effect.
-- Accepted decisions and the user's authorization persist. Do not ask again about a settled choice.
+- Accepted decisions and the user's authorization persist. Do not ask again about a settled choice, unless a significantly better design needs it, as [Design switch](#design-switch) describes.
 - Record a superseding decision and its reasoning before you commit the affected change.
 - If a procedure that you follow or write departs from common practice without a recorded reason, tell the user. Name the common practice, and propose a change or ask for the reason to be recorded.
 
@@ -195,11 +195,22 @@ The governance files are AGENTS.md, this file, [DESIGN.md](DESIGN.md), [STYLE.md
 
 - Every non-trivial change MUST pass the [review procedure](.agents/skills/adversarial-review/SKILL.md#procedure) on a work branch in a fresh reviewer worktree before it reaches the main branch. Do not merge or push the branch until the review passes. The only exception is an exempt version change below.
 - The reviewer owns the classification and the verdict. The main agent owns the investigation, the fixes and the dispositions.
-- Land a change only when no Blocking finding remains and every finding has a disposition, following the [landing procedure](.agents/skills/adversarial-review/SKILL.md#5-land-main-agent).
+- Land a change only when no Blocking finding remains, every finding has a disposition, and every design proposal has a decision, following the [landing procedure](.agents/skills/adversarial-review/SKILL.md#5-land-main-agent).
 - Report deferred findings to the user.
-- Confirm with the user each disposition that changes scope, behavior, architecture or accepted risk.
+- Confirm with the user each disposition that changes scope, behavior, architecture, or accepted risk. [Design switch](#design-switch) states an exception for the architecture alone.
 - Never discard or reclassify a finding silently.
 - After a non-trivial fix, run the gates again and obtain an updated verdict.
+
+<a id="design-switch"></a>**Design switch.** During a review, a proposal of the reviewer or a series of findings can show that another architecture suits the change better. The main agent then decides by itself whether to keep the design, switch to the other one, or ask the user.
+
+- The main agent MAY switch alone only if the switch keeps the accepted outcome, the scope, the public interfaces, the accepted risk, and every decision of the user.
+- A decision of the user counts wherever it was made: in DESIGN, in the boundary, or in the conversation. A new public interface counts as a change to the public interfaces.
+- The main agent MAY make one such switch in a change. Ask the user before a second one.
+- In every other case, ask the user before the switch.
+- These limits are no reason to drop a better design. Raise the choice to the user if a significantly better architecture needs only a minor change to the current design, or a relaxed requirement. Explain the trade-off clearly.
+- If the user declines, do not raise the choice again without new evidence.
+- Record each decision and its reason in the completion record, also if the design stays. Name it in the handoff.
+- The [review skill](.agents/skills/adversarial-review/SKILL.md#design-proposals-and-recurring-findings) owns the procedure.
 
 **Completion record.** Every committed non-trivial change leaves a completion record in `tasks/closed/`, under the [task rules](tasks/README.md#maintaining-tasks). This holds for a recorded task and for an ad-hoc request. The candidate holds the record without the final review and evidence sections, which are appended after the review.
 
