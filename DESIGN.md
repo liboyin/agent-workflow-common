@@ -432,7 +432,7 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - A project can be developed in several harnesses. AGENTS.md therefore names no main harness, and says how the reviewer starts under Codex and under any other harness.
 - The rest of D12 stays: every formal review uses Codex, and the user decides whether to accept the dispatch without a sandbox.
 
-## 25. Decisions after v5.10.1
+## 25. Decisions for v5.11.0
 
 <a id="d58"></a>**D58: the reviewer proposes better designs, and the main agent decides on them.** On 31 December 2026, the user gave this direction after a review in meme-ai took seven assessments. On 1 January 2027, the user settled its limits ([T95](tasks/closed/T95.md)).
 

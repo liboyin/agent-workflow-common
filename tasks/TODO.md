@@ -5,7 +5,7 @@ This file holds the recommended order, the constraints that several tasks share,
 ## Recommended order
 
 1. Switch the remaining projects over with the [adoption guide](../README.md#switch-over-a-project-with-its-own-copies). The [switch-over notes of T1](closed/T1.md#switch-over-notes) and its [lessons](closed/T1.md#lessons-of-the-first-switch-over) hold the specifics.
-2. Update the switched-over projects to `v5.10.1`, with the update steps in [CHANGELOG.md](../CHANGELOG.md).
+2. Update the switched-over projects to `v5.11.0`, with the update steps in [CHANGELOG.md](../CHANGELOG.md).
 3. Prepare the next release in the candidate of its last change ([D49](../DESIGN.md#d49)).
 4. Complete [T87](open/T87.md) before starting the dev-container migrations, then move the dev containers to `scripts/install-agent-clis.sh` with the [migration prompt](../prompts/dev-container-clis.md), in its order. The user starts each one.
 
