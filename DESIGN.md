@@ -443,3 +443,8 @@ The user accepted D32 on 30 November 2026 after the [v4.0.0 review](project-revi
 - **The reviewer considers the design in each assessment of the complete candidate, and in a follow-up only for a reason.** A late switch costs the most, and a repeated request invites manufactured proposals.
 - **The second assessment in a row with a new Blocking finding in the same part makes the main agent reconsider the design.** Two reviews in meme-ai support this number. In one, a limit of three would have left four of the seven assessments to come. In the other, a new approach after the second assessment ended the review at the third. The main agent MAY keep the design, with a recorded reason.
 - **The dispatch stays as it is.** It sends no summary of the architecture and no doubt of the main agent. After a declined proposal, the reviewer learns only that it was declined. `dispatch.py` needs no change, because its first prompt asks for the report of the skill.
+
+<a id="d59"></a>**D59: remove the Honest verification section from `WORKFLOW.md`.** On 1 January 2027, the user accepted removing the Honest verification section from [WORKFLOW.md](WORKFLOW.md) after the [project review after v5.10.1](project-reviews.md#project-review-after-v5101) ([T99](tasks/closed/T99.md)).
+
+- **Remove the Honest verification section.** Its verification basics are baseline engineering practice, and [STYLE.md](STYLE.md#glossary) keeps the definition of host checks.
+- **Keep the docstring requirement.** Older projects do not have consistent docstrings yet, so the rule stays explicit.

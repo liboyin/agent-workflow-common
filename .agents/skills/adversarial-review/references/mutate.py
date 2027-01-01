@@ -127,6 +127,7 @@ def _is_compiler_error(error):
     frame = error.__traceback__
     while frame.tb_next is not None:
         frame = frame.tb_next
+    # Relies on CPython bytecode layout (co_code and RAISE_VARARGS), verified on CPython 3.11 to 3.15 by CI.
     return frame.tb_frame.f_code.co_code[frame.tb_lasti] != dis.opmap['RAISE_VARARGS']
 
 
@@ -675,8 +676,6 @@ def verdict(run: Run, rejected: str | None = None) -> str:
 
 def advice(run: Run, rejected: str | None = None) -> str:
     """Return why a run is not evidence and what to change; the first reason that applies wins."""
-    if rejected is not None:
-        return rejected
     if run.exit_code is None:
         return (
             'the run timed out. Select only the narrowest tests that observe the invariant: a mutant that removes '
@@ -687,6 +686,8 @@ def advice(run: Run, rejected: str | None = None) -> str:
             'provenance was not verified: an import escaped the copy, or pytest ended before it reported. Correct '
             'the containment or the test selection. Do not repeat the run unchanged.'
         )
+    if rejected is not None:
+        return rejected
     if run.exit_code != 1:
         return f'pytest exited with status {run.exit_code} and ran no failing test. Check the test selection.'
     if any(line.startswith('ERROR') for line in run.failed):

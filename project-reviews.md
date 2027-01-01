@@ -406,3 +406,23 @@ The user also decided on 30 December 2026 that every new task in `tasks/open/` a
 ### Verification and limits after v5.9.0
 
 The review read the governance documents, `DESIGN.md`, `README.md`, `CHANGELOG.md`, `.agents/README.md`, the skills, the guides, the tools, the scripts, CI, the templates, the open tasks, recent closed records, `prompts/dev-container-clis.md`, `tests/lineage.json` and the test suite. On Linux x86_64, `check_docs.py` passed on 107 files, `ruff` and both `mypy` runs passed, and `mutate.py --repo . --tests tests --workers auto` passed 974 tests in 32.71 s with verified provenance. Isolated scratch coverage gates passed 767 tests (4 skipped, 99.4% statement and 98.1% branch) on Python 3.9.25 and 974 tests (99.2% statement and 97.9% branch) on Python 3.15.2. Scratch probes confirmed the `mutate.py` empty-list and `mkdir -p -m 700` behaviors. Nothing ran on macOS, intermediate Python versions or live external services, and the review left the repository clean.
+
+## Project review after v5.10.1
+
+Reviewed on 1 January 2027 at `683f119` on `main`, 25 commits above `v5.10.1`, under the [project review skill](.agents/skills/project-review/SKILL.md). Gemini reviewed in the main session at high effort. The repository is healthy with no Blocking findings and all gates passing on Python 3.9 and 3.15.
+
+### Findings after v5.10.1
+
+- **Non-blocking — `dispatch.py` `parse_events` crashes with `AttributeError` on non-object JSON lines or non-object `error` and `item` fields.** A scratch probe confirmed that `null`, `123`, `"hi"`, or a string `error` raises an uncaught traceback instead of reporting the failure cause and log path. Tracked in [T98](tasks/open/T98.md).
+- **Non-blocking — Commit `3f9f038` edited `tests/test_mutate.py` directly on `main` without gates or formal review.** Accepted without change on 1 January 2027 because the one-line tuple-to-list edit is trivial and passed full isolated gates.
+- **Nit — `mutate.py` `advice()` reports `rejected` ahead of timeouts and unverified provenance.** A scratch probe confirmed that a rejected mutant that also times out or escapes provenance hides the timeout or provenance failure in its `advice:` line. Fixed in [T99](tasks/closed/T99.md).
+- **Nit — `tasks/TODO.md` omits [T93](tasks/open/T93.md) from `Recommended order` and still gates the next release on [T87](tasks/open/T87.md).** Fixed in [T99](tasks/closed/T99.md).
+
+### Strategic proposals and dispositions after v5.10.1
+
+1. **Governance pruning on `WORKFLOW.md`.** On 1 January 2027, the user accepted removing the Honest verification section and kept the docstring requirement for older projects ([D59](DESIGN.md#d59), [T99](tasks/closed/T99.md)).
+2. **Document CPython bytecode inspection as a runtime assumption in `mutate.py`.** Accepted on 1 January 2027 ([T99](tasks/closed/T99.md)).
+
+### Verification and limits after v5.10.1
+
+The review read the governance documents, `DESIGN.md`, `README.md`, `CHANGELOG.md`, `release.json`, `.agents/README.md`, `.agents/conformance.md`, and `.agents/dev-containers.md`. It also read the skills, the guides, the tools, the scripts, CI, the templates, the open tasks, recent closed records, `prompts/dev-container-clis.md`, and the `v5.10.1..HEAD` test diffs. On Linux x86_64, `check_docs.py` passed on 121 files, and `mutate.py --repo . --tests tests --workers auto` passed 1027 tests in 15.17 s with verified provenance. An isolated clone passed `scripts/run-gates.sh`, including `ruff` and `mypy` on 3.9 and 3.11+. Python 3.9.25 gave 771 passed and 4 skipped with 99.4% statement and 98.2% branch coverage, and Python 3.15.2 gave 1027 passed with 99.2% statement and 97.9% branch coverage. Scratch probes verified `release_check.lineage_result`, `release_check.uncited_steps`, `SyntaxError` reraise frames, `dispatch.parse_events`, and `mutate.advice`. Nothing ran on macOS, intermediate Python versions, or live external services, and the review left the repository clean.

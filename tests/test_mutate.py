@@ -133,6 +133,17 @@ def test_advice_names_the_reason_a_run_is_not_evidence(run, expected):
     assert expected in mutate.advice(run)
 
 
+@pytest.mark.parametrize(('run', 'rejected', 'expected'), [
+    (mutate.Run(None, 'timed out', None, ()), 'the mutant adds a warning', 'narrowest tests'),
+    (mutate.Run(1, '1 failed', None, ('FAILED t',)), 'the mutant adds a warning', 'provenance was not verified'),
+    (mutate.Run(2, 'collection error', 'seen', ('ERROR t',)), 'the mutant broke syntax', 'the mutant broke syntax'),
+    (mutate.Run(1, '1 failed', 'seen', ('FAILED t',), ('BEHAVIORAL t: boom',)), 'the mutant adds a warning', 'warning'),
+])
+def test_advice_reports_timeout_and_provenance_ahead_of_rejection(run, rejected, expected):
+    """A syntax or warning rejection never hides a timeout or an unverified provenance."""
+    assert expected in mutate.advice(run, rejected)
+
+
 def focused(tmp_path, repo, *arguments):
     """Run tests with no mutant through the command line; return the status and the evidence text."""
     evidence = tmp_path / 'focused.txt'

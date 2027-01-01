@@ -6,10 +6,10 @@ This file holds the recommended order, the constraints that several tasks share,
 
 1. Switch the remaining projects over with the [adoption guide](../README.md#switch-over-a-project-with-its-own-copies). The [switch-over notes of T1](closed/T1.md#switch-over-notes) and its [lessons](closed/T1.md#lessons-of-the-first-switch-over) hold the specifics.
 2. Update the switched-over projects to `v5.10.1`, with the update steps in [CHANGELOG.md](../CHANGELOG.md).
-3. Complete [T87](open/T87.md), and prepare the next release in the candidate of the last change ([D49](../DESIGN.md#d49)), before the dev-container migrations start.
+3. Complete [T87](open/T87.md) before the dev-container migrations start, and prepare the next release in the candidate of the last change ([D49](../DESIGN.md#d49)).
 4. Move the dev containers to `scripts/install-agent-clis.sh` with the [migration prompt](../prompts/dev-container-clis.md), in its order. The user starts each one.
 
-[T36](open/T36.md) (check the values in a worktree record) waits for its revisit trigger. [T73](open/T73.md) (shared tools for Swift and TypeScript) waits until a project in one of these languages installs the guides. [CHANGELOG.md](../CHANGELOG.md) holds what each release shipped.
+[T93](open/T93.md) (keep dev dependencies when `default-groups` is empty) and [T98](open/T98.md) (defensive JSON event parsing in `dispatch.py`) are low-priority improvements that can run in any order. [T36](open/T36.md) (check the values in a worktree record) waits for its revisit trigger. [T73](open/T73.md) (shared tools for Swift and TypeScript) waits until a project in one of these languages installs the guides. [CHANGELOG.md](../CHANGELOG.md) holds what each release shipped.
 
 ## Shared constraints
 
@@ -21,6 +21,7 @@ This file holds the recommended order, the constraints that several tasks share,
 
 - [T87](open/T87.md) — Low. Harden dev-container CLI installer and migration prompt.
 - [T93](open/T93.md) — Low. Keep dev dependencies when `update-dependencies.sh` runs with `default-groups` empty.
+- [T98](open/T98.md) — Low. Guard `dispatch.py` `parse_events` against non-object JSON lines and fields.
 - [T36](open/T36.md) — Low, deferred. Check the values in a worktree record.
 - [T73](open/T73.md) — Low. Share coverage and mutation tools for Swift and TypeScript.
 

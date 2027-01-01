@@ -233,16 +233,6 @@ The governance files are AGENTS.md, this file, [DESIGN.md](DESIGN.md), [STYLE.md
 - Change a synced file, a shared tool or its tests in `agent-workflow-common`. A project installs the change with a new release.
 - `.agents/tools/sync.py --check` fails when a synced file no longer matches its release. Do not edit a synced file to make a check pass.
 
-**Honest verification.**
-
-- Verify success with checks that distinguish failure.
-- Explain each non-zero exit.
-- Verify absence directly.
-- Verify a rollback against the recorded state from before the change.
-- Never report an unperformed check as passed.
-- If a check needs what the development environment lacks, such as a Docker daemon, record it as a host check. Label a simulated result as simulated.
-- A host check's result names its host, and whether it used a real accelerator.
-
 # Safety
 
 AGENTS.md names the project's host data and the actions that need the user's explicit authorization.

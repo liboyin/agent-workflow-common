@@ -26,6 +26,8 @@ The sections before `v5.2.0` restate the messages of their tags.
 - `mutate.py` counts a `SyntaxError` as broken code only if the compiler raised it for a file of the scratch copy. One that running code raises about its data, such as Pillow's for a damaged image or an XML parser's for damaged XML, is now a behavioral failure and can read `KILLED` ([T96](tasks/closed/T96.md)).
 - `mutate.py` never reports `KILLED` for a mutant that breaks the syntax of a Python file. Before, such a mutant could read `KILLED` if the code under test wrapped the `SyntaxError` in another exception, or if only a child process met it. The same holds for a mutant that adds a warning of the compiler, such as one about an invalid escape sequence, because a warning filter can turn it into a `SyntaxError` ([T96](tasks/closed/T96.md)).
 - `mutate.py` refuses an empty `MUTANTS` list with exit status 2 and writes no evidence. Before, it reported `Not killed: 0` and exited with 0 ([T86](tasks/closed/T86.md)).
+- `mutate.py` reports a timeout or unverified provenance ahead of a syntax or compiler-warning rejection in its `advice:` line ([T99](tasks/closed/T99.md)).
+- `WORKFLOW.md` removes the Honest verification section ([D59](DESIGN.md#d59), [T99](tasks/closed/T99.md)).
 
 ### Update steps
 
