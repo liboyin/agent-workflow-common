@@ -17,6 +17,7 @@ The sections before `v5.2.0` restate the messages of their tags.
 ### Changes
 
 - `.agents/languages/typescript.md` makes a random test order part of the setup, with `sequence: { shuffle: true }` for Vitest and `randomize: true` for Jest. It also says how to reproduce an order from its seed ([T92](tasks/closed/T92.md)).
+- If the Codex CLI or the reviewer's turn fails, `dispatch.py` names the cause on standard error and says that the review gave no verdict. It no longer prints the reviewer's last interim remark where the report belongs. A failed turn is a failure even if the CLI exits with 0 ([T94](tasks/closed/T94.md)).
 
 ### Update steps
 

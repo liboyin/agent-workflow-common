@@ -162,6 +162,7 @@ def report(text):
 
 
 REPORT = report(VERDICT)
+RECONNECTING = {'type': 'error', 'message': 'Reconnecting... 1/5 (stream disconnected before completion)'}
 
 
 def finish(output):
@@ -590,6 +591,41 @@ def test_a_failed_run_is_never_finished(tmp_path, source, monkeypatch, events):
     assert dispatch.main([*FIRST, '--target', str(target), '--log', str(tmp_path / 'log')]) == 3
     assert record(target)['started'] is True
     assert 'reviewed' not in record(target)
+
+
+@pytest.mark.parametrize(('events', 'status', 'expected', 'cause'), [
+    ((RECONNECTING, {'type': 'turn.failed', 'error': {'message': 'blocked by policy'}}), 1, 1, 'blocked by policy'),
+    (({'type': 'turn.failed', 'error': {'message': 'blocked by policy'}},), 0, 1, 'blocked by policy'),
+    (({'type': 'turn.failed', 'error': None},), 0, 1, 'none given'),
+    (({'type': 'error', 'message': 'no such thread'},), 3, 3, 'no such thread'),
+    ((), 3, 3, 'none given'),
+], ids=['failed-turn', 'failed-turn-exit-0', 'failed-turn-no-message', 'failed-cli', 'failed-cli-no-message'])
+def test_dispatch_names_the_cause_of_a_failed_review(
+    tmp_path, source, monkeypatch, capsys, events, status, expected, cause,
+):
+    """A failed turn or CLI gives no verdict: the cause is named, and no interim remark stands in for a report."""
+    target = source.prepare(tmp_path / 'reviewer')
+    stub_codex(tmp_path, monkeypatch, STARTED, report('I am still reading.'), *events, status=status)
+    log = tmp_path / 'log'
+    assert dispatch.main([*FIRST, '--target', str(target), '--log', str(log)]) == expected
+    output = capsys.readouterr()
+    assert output.out.splitlines()[-1] == 'SESSION abc'  # neither the remark nor a FINISH line follows
+    assert 'the review gave no verdict' in output.err
+    assert f'Cause: {cause}\n' in output.err
+    assert str(log) in output.err
+    assert 'ask for direction' in output.err
+    assert 'reviewed' not in record(target)
+
+
+def test_dispatch_accepts_a_report_after_a_reconnection(tmp_path, source, monkeypatch, capsys):
+    """The CLI reports a reconnection as an error event, which does not fail a turn that then succeeds."""
+    target = source.prepare(tmp_path / 'reviewer')
+    stub_codex(tmp_path, monkeypatch, STARTED, RECONNECTING, REPORT)
+    assert dispatch.main([*FIRST, '--target', str(target), '--log', str(tmp_path / 'log')]) == 0
+    output = capsys.readouterr()
+    assert VERDICT in output.out
+    assert output.err == ''
+    finished(output.out, target)
 
 
 def test_dispatch_fails_without_a_report(tmp_path, source, monkeypatch, capsys):
