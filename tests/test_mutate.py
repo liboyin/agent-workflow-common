@@ -494,8 +494,7 @@ def test_add(monkeypatch, tmp_path):
     assert status == 1
     assert 'M1 [INVALID]' in text
     assert 'FAILED tests/test_calc.py::test_add' in text
-    assert 'NON_BEHAVIORAL tests/test_calc.py::test_add: ' in text
-    assert 'advice: the failure came from broken code' in text
+    assert 'advice: the mutant broke the syntax of its file' in text
 
 
 @pytest.mark.parametrize(('name', 'text', 'expected'), [
@@ -541,27 +540,56 @@ def test_total():
     assert 'M1 [INVALID]' in evidence.read_text(encoding='utf-8')
 
 
+@pytest.mark.parametrize('scope', ['error', 'ignore'])
 @pytest.mark.parametrize('handler', [
     'raise', "raise RuntimeError('cannot load') from error", "raise ExceptionGroup('cannot load', [error])",
     'add = lambda a, b: 0',
 ], ids=['raised', 'wrapped', 'grouped', 'swallowed'])
-def test_mutate_counts_no_code_that_a_warning_filter_rejects_as_a_kill(tmp_path, repo, handler):
-    """Under such a filter, a SyntaxWarning of the mutant is a SyntaxError, so its code never runs."""
-    (repo / 'pytest.ini').write_text('[pytest]\nfilterwarnings = error\n', encoding='utf-8')
-    (repo / 'tests/test_calc.py').write_text(f'''def test_add():
-    try:
-        from sample_app.calc import add
-    except SyntaxError as error:
-        {handler}
+def test_mutate_counts_no_mutant_that_adds_a_warning_of_the_compiler_as_a_kill(tmp_path, repo, scope, handler):
+    """A filter that held only during the import can have turned the warning into a SyntaxError, or not."""
+    (repo / 'tests/test_calc.py').write_text(f'''import warnings
+
+
+def test_add():
+    with warnings.catch_warnings():
+        warnings.simplefilter({scope!r})
+        try:
+            from sample_app.calc import add
+        except SyntaxError as error:
+            {handler}
     assert add(1, 2) == 3
 ''', encoding='utf-8')
-    git(repo, 'add', 'pytest.ini', 'tests')
-    git(repo, 'commit', '-q', '-m', 'reject warnings')
-    status, evidence = run_batch(tmp_path, repo, ('M1', 'adds', CALC, 'a + b', "a + b if '\\q' else a", TESTS))
+    git(repo, 'commit', '-q', '-a', '-m', 'filter warnings')
+    status, evidence = run_batch(tmp_path, repo, ('M1', 'adds', CALC, 'a + b', "a - b if '\\q' else a", TESTS))
     text = evidence.read_text(encoding='utf-8')
     assert status == 1
     assert 'M1 [INVALID]' in text
-    assert 'NON_BEHAVIORAL tests/test_calc.py::test_add: ' in text
+    assert 'FAILED tests/test_calc.py::test_add' in text
+    assert 'advice: the mutant adds a warning of the compiler, ' in text
+
+
+@pytest.mark.parametrize(('new', 'result'), [('a - b', 'KILLED'), ('a +', 'INVALID')])
+def test_mutate_judges_a_mutant_of_a_file_that_already_has_a_warning(tmp_path, repo, new, result):
+    """A warning that the candidate has neither rejects a mutant nor hides that the mutant broke the syntax."""
+    (repo / CALC).write_text("ESCAPE = '\\q'\n\n\ndef add(a, b):\n    return a + b\n", encoding='utf-8')
+    (repo / 'tests/test_calc.py').write_text('''import warnings
+
+
+def test_add():
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')
+        try:
+            from sample_app.calc import add
+        except SyntaxError:
+            add = None
+    assert add is not None
+    assert add(1, 2) == 3
+''', encoding='utf-8')
+    (repo / 'pytest.ini').write_text('[pytest]\nfilterwarnings = error\n', encoding='utf-8')
+    git(repo, 'add', 'pytest.ini', 'sample_app', 'tests')
+    git(repo, 'commit', '-q', '-m', 'keep a warning')
+    _, evidence = run_batch(tmp_path, repo, ('M1', 'adds', CALC, 'a + b', new, TESTS))
+    assert f'M1 [{result}]' in evidence.read_text(encoding='utf-8')
 
 
 @pytest.mark.parametrize(('new', 'error'), [
@@ -1537,7 +1565,7 @@ def test_mutate_runs_mutants_in_parallel_and_keeps_mutant_order(tmp_path, repo, 
     run_paths = {}
     expressions = ('a - b', 'b + a')
 
-    def observe(scratch, tree, owned, tests, timeout, *, exitfirst=False, mutated='', original=None):
+    def observe(scratch, tree, owned, tests, timeout, *, exitfirst=False, mutated=''):
         content = (tree / CALC).read_text(encoding='utf-8')
         for index, expression in enumerate(expressions):
             if expression in content:

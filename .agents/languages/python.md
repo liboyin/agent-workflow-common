@@ -57,7 +57,7 @@ scripts/update-dependencies.sh requests    # move only the named packages
 
 [mutate.py](../skills/adversarial-review/references/mutate.py) is the scratch runner, and its `--help` text describes it. Run it with the project's Python and pass the reviewer worktree with `--repo`.
 
-- `KILLED` is a mechanical result. Before it counts as evidence, read its `BEHAVIORAL` line. The tool treats only `ImportError`, `NameError`, and the `SyntaxError` of code that does not compile as broken code. A `SyntaxError` that running code raises about its data is a behavioral failure. A mutant that breaks the syntax of a Python file is never `KILLED`.
+- `KILLED` is a mechanical result. Before it counts as evidence, read its `BEHAVIORAL` line. The tool treats only `ImportError`, `NameError`, and the `SyntaxError` of code that does not compile as broken code. A `SyntaxError` that running code raises about its data is a behavioral failure. A mutant of a Python file is never `KILLED` if it breaks the syntax or adds a warning of the compiler.
 - If a `TypeError` or an `AttributeError` starts in the mutated file, the tool keeps `KILLED` and adds a `WARNING` line. Unless that exception is the behavior under test, change the mutant until the code runs. The tool does not warn of another exception type, or of an exception that starts in another file.
 - If tracked files have uncommitted edits, a `WARNING` line under the `CANDIDATE` line names them. Such a run is not evidence for a commit.
 - The tool marks a run that is not evidence INVALID, or exits with status 2, and writes an `advice:` line. Follow the advice.
