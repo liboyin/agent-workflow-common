@@ -526,6 +526,28 @@ def test_total():
     assert 'M1 [INVALID]' in evidence.read_text(encoding='utf-8')
 
 
+@pytest.mark.parametrize('handler', [
+    'raise', "raise RuntimeError('cannot load') from error", "raise RuntimeError('cannot load') from None",
+], ids=['raised', 'wrapped', 'replaced'])
+def test_mutate_counts_no_code_that_a_warning_filter_rejects_as_a_kill(tmp_path, repo, handler):
+    """Under such a filter, a SyntaxWarning of the mutant is a SyntaxError, so its code never runs."""
+    (repo / 'pytest.ini').write_text('[pytest]\nfilterwarnings = error\n', encoding='utf-8')
+    (repo / 'tests/test_calc.py').write_text(f'''def test_add():
+    try:
+        from sample_app.calc import add
+    except SyntaxError as error:
+        {handler}
+    assert add(1, 2) == 3
+''', encoding='utf-8')
+    git(repo, 'add', 'pytest.ini', 'tests')
+    git(repo, 'commit', '-q', '-m', 'reject warnings')
+    status, evidence = run_batch(tmp_path, repo, ('M1', 'adds', CALC, 'a + b', "a + b if '\\q' else a", TESTS))
+    text = evidence.read_text(encoding='utf-8')
+    assert status == 1
+    assert 'M1 [INVALID]' in text
+    assert 'NON_BEHAVIORAL tests/test_calc.py::test_add: ' in text
+
+
 @pytest.mark.parametrize(('new', 'error'), [
     ('return a + missing', 'NameError'), ('import sample_app.missing', 'ModuleNotFoundError'),
 ])
@@ -568,8 +590,9 @@ def test_mutate_counts_a_syntax_error_in_another_file_of_the_copy_as_broken_code
 @pytest.mark.parametrize('failure', [
     "raise SyntaxError('broken PNG file')", "compile(data, '<string>', 'exec')", 'ast.parse(data)',
     'ast.parse(data, filename=ast.__file__)',
-    "raise DataError('broken XML file', (__file__, 1, 1, data))",
-], ids=['raised', 'compile', 'ast', 'file-outside-the-copy', 'library-type'])
+    "raise SyntaxError('no separator', ('record.dsl', 1, 1, data))",
+    'ElementTree.fromstring(data)',
+], ids=['raised', 'compile', 'ast', 'file-outside-the-copy', 'raised-with-a-name', 'library-type'])
 @pytest.mark.parametrize('target', ['code', 'setting'])
 def test_mutate_kills_a_mutant_that_lets_a_syntax_error_about_data_escape(tmp_path, repo, failure, target):
     """A SyntaxError that running code raises about its data is behavior, also if the mutated file is no Python."""
@@ -577,12 +600,9 @@ def test_mutate_kills_a_mutant_that_lets_a_syntax_error_about_data_escape(tmp_pa
     (repo / CALC).write_text(f'''import ast
 import builtins
 import pathlib
+from xml.etree import ElementTree
 
 CAUGHT = pathlib.Path(__file__).with_name('setting.ini').read_text().partition('= ')[2].split()[0]
-
-
-class DataError(SyntaxError):
-    """An error of a parser that names the data file, such as lxml's XMLSyntaxError."""
 
 
 def is_valid(data):
@@ -696,6 +716,34 @@ def test_add():
     assert status == 0
     assert 'TypeError' in text
     assert 'WARNING' not in text
+
+
+def test_mutate_kills_a_mutant_that_reports_a_syntax_error_in_a_data_file_wrongly(tmp_path, repo):
+    """The code under test can compile a file of the copy as data, and the error that replaces its own is behavior."""
+    (repo / 'sample_app/rules.txt').write_text('x =\n', encoding='utf-8')
+    (repo / CALC).write_text('''from pathlib import Path
+
+
+def check(path):
+    try:
+        compile(Path(path).read_text(), path, 'exec')
+    except SyntaxError as error:
+        raise ValueError('bad rules') from error
+''', encoding='utf-8')
+    (repo / 'tests/test_calc.py').write_text('''import pytest
+
+from sample_app.calc import check
+
+
+def test_refuses_bad_rules():
+    with pytest.raises(ValueError, match='bad rules'):
+        check('sample_app/rules.txt')
+''', encoding='utf-8')
+    git(repo, 'add', 'sample_app', 'tests')
+    git(repo, 'commit', '-q', '-m', 'check rules')
+    status, evidence = run_batch(tmp_path, repo, ('M1', 'refuses', CALC, 'raise ValueError', 'raise KeyError', TESTS))
+    assert status == 0
+    assert 'M1 [KILLED]' in evidence.read_text(encoding='utf-8')
 
 
 def test_mutate_kills_a_mutant_whose_failing_test_logged_an_error(tmp_path, repo):

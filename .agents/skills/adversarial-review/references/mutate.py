@@ -64,6 +64,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -95,6 +96,7 @@ _RANDOM_SEED = 20261108
 # once the runner, the sole holder of its write end, closes it or dies.
 _WATCHER = 'import os, signal, sys\nos.read(int(sys.argv[1]), 1)\nos.killpg(os.getpgrp(), signal.SIGKILL)\n'
 _PLUGIN = '''"""Verify that no module came from the original repository, and record why each test failed."""
+import dis
 import os
 import sys
 import threading
@@ -113,20 +115,48 @@ _MUTATED_FILE = (_COPY / os.environ['MUTATE_TARGET']).resolve()
 _COMPILER_ERRORS = (SyntaxError, IndentationError, TabError)
 
 
+def _is_compiler_error(error):
+    """Return whether Python's compiler raised the exception, rather than code that reports an error in its data.
+
+    The compiler raises no subclass that a library defines, and no raise statement starts its exceptions.
+    """
+    if type(error) not in _COMPILER_ERRORS or error.__traceback__ is None:
+        return False
+    frame = error.__traceback__
+    while frame.tb_next is not None:
+        frame = frame.tb_next
+    return frame.tb_frame.f_code.co_code[frame.tb_lasti] != dis.opmap['RAISE_VARARGS']
+
+
+def _hides_broken_mutant(error):
+    """Return whether the exception, or one that it replaced, is a compiler error that names the mutated file.
+
+    The warning filters of the tests can turn a SyntaxWarning into such an error, which the runner's own check of the
+    syntax does not see. Another file does not count here, because the code under test may compile it as data.
+    """
+    seen = set()
+    while error is not None and id(error) not in seen:
+        if _is_compiler_error(error) and isinstance(error.filename, str):
+            if _MUTATED_FILE in ((_COPY / error.filename).resolve(), Path(error.filename).resolve()):
+                return True
+        seen.add(id(error))
+        error = error.__context__ if error.__cause__ is None else error.__cause__
+    return False
+
+
 def _is_broken_code(error):
     """Return whether the exception shows code that cannot run, rather than a behavior of running code.
 
-    A SyntaxError counts if the compiler raised it for a file of the copy. The compiler never raises a library's own
-    subclass, which can name a data file, as lxml's XMLSyntaxError does. It names source without a file <string> or
-    the like. For a null byte it names nothing, so only the message tells. A relative name counts, because the
-    directory that it starts in can have changed.
+    A compiler error counts if its source can be a file of the copy. The compiler names source without a file <string>
+    or the like, and for a null byte it names nothing. A relative name counts, because the directory that it starts in
+    can have changed.
     """
-    if not isinstance(error, SyntaxError):
-        return isinstance(error, (ImportError, NameError))
-    if type(error) not in _COMPILER_ERRORS:
+    if isinstance(error, (ImportError, NameError)) or _hides_broken_mutant(error):
+        return True
+    if not _is_compiler_error(error):
         return False
     if not isinstance(error.filename, str):
-        return 'null bytes' in str(error)
+        return True
     if error.filename.startswith('<'):
         return False
     file = Path(error.filename)
@@ -436,9 +466,11 @@ def _breaks_syntax(name: str, old: str, new: str) -> bool:
 
 
 def _compiles(text: str) -> bool:
-    """Return whether the text of a file is valid Python source."""
+    """Return whether the text of a file is valid Python source, whatever this process does with a SyntaxWarning."""
     try:
-        compile(text.encode('utf-8'), '<mutant>', 'exec', dont_inherit=True)
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore')
+            compile(text.encode('utf-8'), '<mutant>', 'exec', dont_inherit=True)
     except (SyntaxError, ValueError):
         return False
     return True
@@ -623,7 +655,7 @@ def verdict(run: Run, breaks_syntax: bool = False) -> str:
     """Return KILLED, SURVIVED or INVALID; a run without verified provenance is never evidence.
 
     ``breaks_syntax`` says that the mutant broke the syntax of its file. No failure of that run is a kill, because
-    the code under test can wrap or swallow the SyntaxError.
+    the code under test can swallow the SyntaxError, or only a child process can meet it.
     """
     if run.provenance is None:
         return 'INVALID'
