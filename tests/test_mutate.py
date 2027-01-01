@@ -23,7 +23,7 @@ mutate = load('mutate')
 
 def write_mutants(path, *mutants):
     """Write a mutants file holding the given tuples."""
-    path.write_text(f'MUTANTS = {mutants!r}\n', encoding='utf-8')
+    path.write_text(f'MUTANTS = {list(mutants)!r}\n', encoding='utf-8')
     return path
 
 
