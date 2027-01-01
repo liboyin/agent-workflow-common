@@ -494,18 +494,33 @@ def test_add(monkeypatch, tmp_path):
     assert status == 1
     assert 'M1 [INVALID]' in text
     assert 'FAILED tests/test_calc.py::test_add' in text
-    assert 'advice: the mutant broke the syntax of its file' in text
+    assert 'NON_BEHAVIORAL tests/test_calc.py::test_add: ' in text
+    assert 'advice: the failure came from broken code' in text
 
 
-@pytest.mark.parametrize(('name', 'old', 'new', 'expected'), [
-    ('a.py', 'x = 1\n', 'x =\n', True), ('a.pyw', 'x = 1\n', 'x =\n', True),
-    ('a', '#!/usr/bin/env python3\nx = 1\n', '#!/usr/bin/env python3\nx =\n', True),
-    ('a.py', 'x = 1\n', 'x = 2\n', False), ('a.py', 'x = {{ one }} two\n', 'x = {{ one }} three\n', False),
-    ('a.ini', 'x = one\n', 'x = one two\n', False), ('a', '#!/bin/sh\nx = 1\n', '#!/bin/sh\nx = 1 2\n', False),
-], ids=['suffix', 'windowed', 'first-line', 'still-valid', 'template', 'setting', 'shell'])
-def test_breaks_syntax_only_if_valid_python_source_becomes_invalid(name, old, new, expected):
-    """A file that is no Python, or that did not compile before, has no syntax to break."""
-    assert mutate._breaks_syntax(name, old, new) is expected
+@pytest.mark.parametrize(('name', 'text', 'expected'), [
+    ('a.py', 'x = one\n', True), ('a.pyw', 'x = one\n', True), ('a', '#!/usr/bin/env python3\nx = one\n', True),
+    ('a.ini', 'x = one\n', False), ('a', '#!/bin/sh\nx = one\n', False), ('a', 'x = one\n# python\n', False),
+])
+def test_only_the_name_or_the_first_line_shows_that_a_file_is_python(name, text, expected):
+    """A setting or a shell script can look like Python source, but it has no Python syntax to break."""
+    assert mutate._is_python(name, text) is expected
+
+
+def test_mutate_kills_a_mutant_of_a_template_that_never_was_valid_python(tmp_path, repo):
+    """A file that did not compile before has no syntax to break, whatever its name."""
+    (repo / 'template.py').write_text('value = {{ name }} one\n', encoding='utf-8')
+    (repo / 'tests/test_calc.py').write_text('''from pathlib import Path
+
+
+def test_template():
+    assert Path('template.py').read_text().endswith('one\\n')
+''', encoding='utf-8')
+    git(repo, 'add', 'template.py', 'tests')
+    git(repo, 'commit', '-q', '-m', 'add a template')
+    status, evidence = run_batch(tmp_path, repo, ('M1', 'ends', 'template.py', '}} one', '}} two', TESTS))
+    assert status == 0
+    assert 'M1 [KILLED]' in evidence.read_text(encoding='utf-8')
 
 
 def test_mutate_counts_no_broken_syntax_of_a_script_without_a_suffix_as_a_kill(tmp_path, repo):
@@ -527,8 +542,9 @@ def test_total():
 
 
 @pytest.mark.parametrize('handler', [
-    'raise', "raise RuntimeError('cannot load') from error", "raise RuntimeError('cannot load') from None",
-], ids=['raised', 'wrapped', 'replaced'])
+    'raise', "raise RuntimeError('cannot load') from error", "raise ExceptionGroup('cannot load', [error])",
+    'add = lambda a, b: 0',
+], ids=['raised', 'wrapped', 'grouped', 'swallowed'])
 def test_mutate_counts_no_code_that_a_warning_filter_rejects_as_a_kill(tmp_path, repo, handler):
     """Under such a filter, a SyntaxWarning of the mutant is a SyntaxError, so its code never runs."""
     (repo / 'pytest.ini').write_text('[pytest]\nfilterwarnings = error\n', encoding='utf-8')
@@ -1521,7 +1537,7 @@ def test_mutate_runs_mutants_in_parallel_and_keeps_mutant_order(tmp_path, repo, 
     run_paths = {}
     expressions = ('a - b', 'b + a')
 
-    def observe(scratch, tree, owned, tests, timeout, *, exitfirst=False, mutated=''):
+    def observe(scratch, tree, owned, tests, timeout, *, exitfirst=False, mutated='', original=None):
         content = (tree / CALC).read_text(encoding='utf-8')
         for index, expression in enumerate(expressions):
             if expression in content:

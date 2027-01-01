@@ -64,7 +64,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -112,6 +111,9 @@ _WORKER_ERRORS = {}
 # Read once, before a test can change the environment. Without a mutant, this is the copy itself, which is no file.
 _COPY = Path(os.environ['MUTATE_SCRATCH'])
 _MUTATED_FILE = (_COPY / os.environ['MUTATE_TARGET']).resolve()
+# The mutated file before and after the replacement, or nothing if it is no Python source.
+_SOURCES = [Path(os.environ['MUTATE_ORIGINAL']), _MUTATED_FILE] if os.environ['MUTATE_ORIGINAL'] else []
+_SOURCES = [file.read_bytes() for file in _SOURCES]
 _COMPILER_ERRORS = (SyntaxError, IndentationError, TabError)
 
 
@@ -128,20 +130,23 @@ def _is_compiler_error(error):
     return frame.tb_frame.f_code.co_code[frame.tb_lasti] != dis.opmap['RAISE_VARARGS']
 
 
-def _hides_broken_mutant(error):
-    """Return whether the exception, or one that it replaced, is a compiler error that names the mutated file.
+def _compiles(source):
+    """Return whether the source is valid Python under the warning filters that are active now."""
+    try:
+        compile(source, str(_MUTATED_FILE), 'exec', dont_inherit=True)
+    except (SyntaxError, ValueError):
+        return False
+    return True
 
-    The warning filters of the tests can turn a SyntaxWarning into such an error, which the runner's own check of the
-    syntax does not see. Another file does not count here, because the code under test may compile it as data.
+
+def _mutant_breaks_syntax():
+    """Return whether the mutant turned valid Python source into invalid source.
+
+    No failure is a behavior of such a mutant, whatever the code under test made of the SyntaxError. The check runs in
+    the process of the tests, because their filters can turn a SyntaxWarning into an error. A file that did not
+    compile before, such as a template, cannot lose its syntax.
     """
-    seen = set()
-    while error is not None and id(error) not in seen:
-        if _is_compiler_error(error) and isinstance(error.filename, str):
-            if _MUTATED_FILE in ((_COPY / error.filename).resolve(), Path(error.filename).resolve()):
-                return True
-        seen.add(id(error))
-        error = error.__context__ if error.__cause__ is None else error.__cause__
-    return False
+    return [_compiles(source) for source in _SOURCES] == [True, False]
 
 
 def _is_broken_code(error):
@@ -151,7 +156,7 @@ def _is_broken_code(error):
     or the like, and for a null byte it names nothing. A relative name counts, because the directory that it starts in
     can have changed.
     """
-    if isinstance(error, (ImportError, NameError)) or _hides_broken_mutant(error):
+    if isinstance(error, (ImportError, NameError)) or _mutant_breaks_syntax():
         return True
     if not _is_compiler_error(error):
         return False
@@ -454,26 +459,13 @@ def _target_state(file: Path) -> tuple[str, int] | None:
         return handle.read(), stat.S_IMODE(file.stat().st_mode)
 
 
-def _breaks_syntax(name: str, old: str, new: str) -> bool:
-    """Return whether a change of a file's text from ``old`` to ``new`` turns valid Python source into invalid source.
+def _is_python(name: str, text: str) -> bool:
+    """Return whether the name or the first line of a file shows that it is Python source.
 
-    The name or the first line must show that the file is Python, because a setting such as ``key = word`` also
-    compiles. A file that did not compile before, such as a template, cannot lose its syntax.
+    The content alone does not decide, because a setting such as ``key = word`` also compiles.
     """
-    first = old.partition('\n')[0]
-    is_python = name.endswith(('.py', '.pyw')) or (first.startswith('#!') and 'python' in first)
-    return is_python and _compiles(old) and not _compiles(new)
-
-
-def _compiles(text: str) -> bool:
-    """Return whether the text of a file is valid Python source, whatever this process does with a SyntaxWarning."""
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter('ignore')
-            compile(text.encode('utf-8'), '<mutant>', 'exec', dont_inherit=True)
-    except (SyntaxError, ValueError):
-        return False
-    return True
+    first = text.partition('\n')[0]
+    return name.endswith(('.py', '.pyw')) or (first.startswith('#!') and 'python' in first)
 
 
 def replace_text(tree: Path, name: str, text: str, mode: int) -> None:
@@ -563,12 +555,13 @@ def load_mutants(path: Path) -> list[Mutant]:
 
 def run_tests(
     scratch: Scratch, tree: Path, owned: Path, tests: list[str], timeout: float, *, exitfirst: bool = False,
-    mutated: str = '',
+    mutated: str = '', original: Path | None = None,
 ) -> Run:
     """Run pytest in a fresh process whose environment is built from scratch rather than inherited.
 
     ``mutated`` is the root-relative path of the file that a mutant changed, so that the plugin can warn
-    of an exception that starts there. It is empty for a run without a mutant.
+    of an exception that starts there. It is empty for a run without a mutant. ``original`` is that file before the
+    change, if it is Python source, so that the plugin can tell whether the mutant broke the syntax.
 
     The process joins a process group that a watcher process leads, and the group is killed before this
     returns, after a timeout as after an exit, so that no process of the run outlives it. The watcher
@@ -582,7 +575,7 @@ def run_tests(
         'PYTHONUTF8': '1', 'PYTHONPATH': os.pathsep.join((str(tree), str(scratch.plugin))),
         'PYTHONDONTWRITEBYTECODE': '1', 'MUTATE_SCRATCH': str(tree), 'MUTATE_REPO': str(scratch.repo),
         'MUTATE_REPORT': str(report), 'MUTATE_PACKAGE': scratch.package,
-        'MUTATE_TARGET': mutated,
+        'MUTATE_TARGET': mutated, 'MUTATE_ORIGINAL': str(original or ''),
     }
     # --no-cov: the repository's coverage threshold applies to the whole suite, not to a selection.
     command = [
@@ -651,25 +644,19 @@ def _stop_group(group: int) -> None:
         os.killpg(group, signal.SIGKILL)
 
 
-def verdict(run: Run, breaks_syntax: bool = False) -> str:
-    """Return KILLED, SURVIVED or INVALID; a run without verified provenance is never evidence.
-
-    ``breaks_syntax`` says that the mutant broke the syntax of its file. No failure of that run is a kill, because
-    the code under test can swallow the SyntaxError, or only a child process can meet it.
-    """
+def verdict(run: Run) -> str:
+    """Return KILLED, SURVIVED or INVALID; a run without verified provenance is never evidence."""
     if run.provenance is None:
         return 'INVALID'
     if run.exit_code == 0:
         return 'SURVIVED'
     errored = any(line.startswith('ERROR') for line in run.failed)
-    broken = breaks_syntax or any(line.startswith('NON_BEHAVIORAL') for line in run.details)
+    broken = any(line.startswith('NON_BEHAVIORAL') for line in run.details)
     return 'KILLED' if run.exit_code == 1 and run.failed and run.details and not errored and not broken else 'INVALID'
 
 
-def advice(run: Run, breaks_syntax: bool = False) -> str:
+def advice(run: Run) -> str:
     """Return why a run is not evidence and what to change; the first reason that applies wins."""
-    if breaks_syntax:
-        return 'the mutant broke the syntax of its file. Change the mutant so that the code still runs.'
     if run.exit_code is None:
         return (
             'the run timed out. Select only the narrowest tests that observe the invariant: a mutant that removes '
@@ -782,7 +769,6 @@ def run_mutants(
         candidate: dict[str, tuple[str, int]] = {}
         # Keyed by position, so that two entries with the same name are judged apart.
         stale: dict[int, str] = {}
-        breaks_syntax: set[int] = set()
         for position, mutant in enumerate(mutants):
             state = _target_state(mutation_target(scratch.candidate, mutant.path))
             if state is None:
@@ -792,8 +778,6 @@ def run_mutants(
             if count != 1:
                 # Usually a fix rewrote the line; the mutant needs new text, and the rest are still worth a run.
                 stale[position] = f'the old text occurs {count} times in {mutant.path}'
-            elif _breaks_syntax(mutant.path, state[0], state[0].replace(mutant.old, mutant.new)):
-                breaks_syntax.add(position)
         if len(stale) == len(mutants):
             evidence.write_text(f'{scratch.identity}BASELINE none: every mutant is stale\n', encoding='utf-8')
             for position, mutant in enumerate(mutants):
@@ -829,6 +813,7 @@ def run_mutants(
                 replace_text(run_tree, mutant.path, original.replace(mutant.old, mutant.new), mode)
                 return position, mutant, run_tests(
                     scratch, run_tree, run_owned, mutant.tests, timeout, exitfirst=True, mutated=mutant.path,
+                    original=scratch.candidate / mutant.path if _is_python(mutant.path, original) else None,
                 )
             finally:
                 shutil.rmtree(run_tree.parent, ignore_errors=True)
@@ -846,14 +831,13 @@ def run_mutants(
                     not_killed += 1
                     _report(evidence, f'{mutant.name} [STALE] {mutant.invariant}\n  {stale[position]}')
                     continue
-                broken = position in breaks_syntax
-                result = verdict(run, broken)
+                result = verdict(run)
                 not_killed += result != 'KILLED'
                 _report(evidence, '\n  '.join((
                     f'{mutant.name} [{result}] {mutant.invariant}',
                     f'mutant: {mutant.path}: {mutant.old!r} -> {mutant.new!r}',
                     f'tests: {mutant.tests} exit={run.exit_code} {run.summary}', f'{run.provenance}', *run.failed[:8],
-                    *run.details[:8], *([f'advice: {advice(run, broken)}'] if result == 'INVALID' else []),
+                    *run.details[:8], *([f'advice: {advice(run)}'] if result == 'INVALID' else []),
                 )))
     return not_killed
 
