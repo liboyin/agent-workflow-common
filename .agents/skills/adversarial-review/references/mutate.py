@@ -134,15 +134,15 @@ def _is_broken_code(error):
     """Return whether the exception shows code that cannot run, rather than a behavior of running code.
 
     A compiler error counts if its source can be a file of the copy. The compiler names source without a file <string>
-    or the like, and for a null byte it names nothing. A relative name counts, because the directory that it starts in
-    can have changed.
+    or the like. For a null byte it names nothing, so only the message tells it from an error that a C function such as
+    Future.result() raises. A relative name counts, because the directory that it starts in can have changed.
     """
     if isinstance(error, (ImportError, NameError)):
         return True
     if not _is_compiler_error(error):
         return False
     if not isinstance(error.filename, str):
-        return True
+        return 'null bytes' in str(error)
     if error.filename.startswith('<'):
         return False
     file = Path(error.filename)
@@ -449,15 +449,15 @@ def _is_python(name: str, text: str) -> bool:
     return name.endswith(('.py', '.pyw')) or (first.startswith('#!') and 'python' in first)
 
 
-def _compiler_warnings(text: str) -> collections.Counter[tuple[type[Warning], str]] | None:
-    """Return the warnings of the compiler about Python source, or None if it does not compile."""
+def _compiler_warnings(text: str) -> collections.Counter[tuple[type[Warning], str, int]] | None:
+    """Return the warnings of the compiler about Python source, each with its line, or None if it does not compile."""
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter('always')
         try:
             compile(text.encode('utf-8'), '<mutant>', 'exec', dont_inherit=True)
         except (SyntaxError, ValueError):
             return None
-    return collections.Counter((warning.category, str(warning.message)) for warning in caught)
+    return collections.Counter((warning.category, str(warning.message), warning.lineno) for warning in caught)
 
 
 def rejection(name: str, old: str, new: str) -> str | None:
@@ -465,8 +465,9 @@ def rejection(name: str, old: str, new: str) -> str | None:
 
     The code under test can wrap or swallow a SyntaxError, and only a child process may meet it, so the failure of
     the test does not show that the mutated code never ran. Whether a warning of the compiler is an error depends on
-    the filters at the time of each import, which nothing shows afterwards, so a new one rejects the mutant too. A
-    file that did not compile before, such as a template, cannot lose its syntax.
+    the filters at the time of each import, which nothing shows afterwards, so a new one rejects the mutant too. One
+    that moved to another line is new, because a filter can name the line. A file that did not compile before, such as
+    a template, cannot lose its syntax.
     """
     before = _compiler_warnings(old) if _is_python(name, old) else None
     if before is None:
@@ -474,10 +475,10 @@ def rejection(name: str, old: str, new: str) -> str | None:
     after = _compiler_warnings(new)
     if after is None:
         return 'the mutant broke the syntax of its file. Change the mutant so that the code still runs.'
-    added = [message for _, message in after - before]
+    added = [f'{message!r} on line {line}' for _, message, line in after - before]
     if added:
         return (
-            f'the mutant adds a warning of the compiler, {added[0]!r}. A warning filter can make it a SyntaxError, '
+            f'the mutant adds a warning of the compiler, {added[0]}. A warning filter can make it a SyntaxError, '
             'and then the code never runs. Change the mutant so that it adds none.'
         )
     return None

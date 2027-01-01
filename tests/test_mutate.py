@@ -568,9 +568,12 @@ def test_add():
     assert 'advice: the mutant adds a warning of the compiler, ' in text
 
 
-@pytest.mark.parametrize(('new', 'result'), [('a - b', 'KILLED'), ('a +', 'INVALID')])
-def test_mutate_judges_a_mutant_of_a_file_that_already_has_a_warning(tmp_path, repo, new, result):
-    """A warning that the candidate has neither rejects a mutant nor hides that the mutant broke the syntax."""
+@pytest.mark.parametrize(('old', 'new', 'result'), [
+    ('a + b', 'a - b', 'KILLED'), ('a + b', 'a +', 'INVALID'),
+    ("'\\q'\n\n\ndef add(a, b):\n    return a + b", "''\n\n\ndef add(a, b):\n    return a - b or '\\q'", 'INVALID'),
+], ids=['behavior', 'broken-syntax', 'moved-warning'])
+def test_mutate_judges_a_mutant_of_a_file_that_already_has_a_warning(tmp_path, repo, old, new, result):
+    """A warning of the candidate rejects no mutant, hides no broken syntax, and makes up for no warning elsewhere."""
     (repo / CALC).write_text("ESCAPE = '\\q'\n\n\ndef add(a, b):\n    return a + b\n", encoding='utf-8')
     (repo / 'tests/test_calc.py').write_text('''import warnings
 
@@ -588,7 +591,7 @@ def test_add():
     (repo / 'pytest.ini').write_text('[pytest]\nfilterwarnings = error\n', encoding='utf-8')
     git(repo, 'add', 'pytest.ini', 'sample_app', 'tests')
     git(repo, 'commit', '-q', '-m', 'keep a warning')
-    _, evidence = run_batch(tmp_path, repo, ('M1', 'adds', CALC, 'a + b', new, TESTS))
+    _, evidence = run_batch(tmp_path, repo, ('M1', 'adds', CALC, old, new, TESTS))
     assert f'M1 [{result}]' in evidence.read_text(encoding='utf-8')
 
 
@@ -636,17 +639,28 @@ def test_mutate_counts_a_syntax_error_in_another_file_of_the_copy_as_broken_code
     'ast.parse(data, filename=ast.__file__)',
     "raise SyntaxError('no separator', ('record.dsl', 1, 1, data))",
     'ElementTree.fromstring(data)',
-], ids=['raised', 'compile', 'ast', 'file-outside-the-copy', 'raised-with-a-name', 'library-type'])
+    "raise_from_c(SyntaxError('bad'))", "raise_from_c(ElementTree.ParseError('bad', (__file__, 1, 1, data)))",
+], ids=[
+    'raised', 'compile', 'ast', 'file-outside-the-copy', 'raised-with-a-name', 'library-type', 'future',
+    'library-type-with-a-name',
+])
 @pytest.mark.parametrize('target', ['code', 'setting'])
 def test_mutate_kills_a_mutant_that_lets_a_syntax_error_about_data_escape(tmp_path, repo, failure, target):
     """A SyntaxError that running code raises about its data is behavior, also if the mutated file is no Python."""
     (repo / 'sample_app/setting.ini').write_text('caught = SyntaxError\n', encoding='utf-8')
     (repo / CALC).write_text(f'''import ast
+import asyncio
 import builtins
 import pathlib
 from xml.etree import ElementTree
 
 CAUGHT = pathlib.Path(__file__).with_name('setting.ini').read_text().partition('= ')[2].split()[0]
+
+
+def raise_from_c(error):
+    future = asyncio.Future(loop=asyncio.new_event_loop())
+    future.set_exception(error)
+    future.result()
 
 
 def is_valid(data):
